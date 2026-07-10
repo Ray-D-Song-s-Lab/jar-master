@@ -1,0 +1,121 @@
+package resourceutil
+
+import (
+	"embed"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"jarmanage-go/util/fileutil"
+	"jarmanage-go/util/logutil"
+)
+
+// InitResource 初始化运行时资源到 run/ 目录。
+// - GoLand 开发环境：磁盘上存在 resources/ webapp/，从磁盘拷贝（开发者可实时编辑）
+// - 生产环境（打包后）：磁盘上无源目录，从二进制内嵌资源解压（每次全新覆盖）
+func InitResource(resourcesFS, webappFS embed.FS) {
+	// resources
+	if dirExists("resources") {
+		if err := fileutil.CopyFolder("resources", "run/resources"); err != nil {
+			logutil.Error("CopyFolder resources → run/resources failed: %v", err)
+		} else {
+			logutil.Info("CopyFolder resources → run/resources success (dev mode)")
+		}
+	} else {
+		extractEmbeddedDir(resourcesFS, "resources", "run/resources")
+	}
+
+	// webapp
+	if dirExists("webapp") {
+		if err := fileutil.CopyFolder("webapp", "run/webapp"); err != nil {
+			logutil.Error("CopyFolder webapp → run/webapp failed: %v", err)
+		} else {
+			logutil.Info("CopyFolder webapp → run/webapp success (dev mode)")
+		}
+	} else {
+		extractEmbeddedDir(webappFS, "webapp", "run/webapp")
+	}
+}
+
+// dirExists 判断目录是否存在。
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// extractEmbeddedDir 将 embed.FS 中 srcRoot 目录完整解压到 dstRoot。
+// 每次调用都是全新覆盖：先 RemoveAll 清空目标，再逐文件写入。
+// 特殊处理：保留用户修改的 application-custom.yml，解压前后做备份恢复。
+func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string) {
+	// 保存用户修改的 application-custom.yml
+	var customYmlData []byte
+	if srcRoot == "resources" {
+		customYmlPath := filepath.Join(dstRoot, "application-custom.yml")
+		if data, err := os.ReadFile(customYmlPath); err == nil {
+			customYmlData = data
+			logutil.Info("Preserving user-modified application-custom.yml")
+		}
+	}
+
+	// 清理旧目录，保证全新覆盖
+	if err := os.RemoveAll(dstRoot); err != nil {
+		logutil.Error("Failed to clean %s: %v", dstRoot, err)
+	}
+
+	err := fs.WalkDir(efs, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		// 去掉 srcRoot 前缀得到相对路径
+		relPath := strings.TrimPrefix(path, srcRoot)
+		relPath = strings.TrimPrefix(relPath, "/")
+
+		// 根目录本身（即 srcRoot 目录，如 "resources"）
+		if relPath == "" {
+			return os.MkdirAll(dstRoot, 0755)
+		}
+
+		// 如果用户版本已被保留，跳过嵌入模板中的 application-custom.yml
+		if len(customYmlData) > 0 && relPath == "application-custom.yml" {
+			return nil
+		}
+
+		targetPath := filepath.Join(dstRoot, relPath)
+
+		if d.IsDir() {
+			return os.MkdirAll(targetPath, 0755)
+		}
+
+		data, err := efs.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(targetPath, data, 0644)
+	})
+
+	// 还原用户修改的 application-custom.yml
+	if len(customYmlData) > 0 {
+		customYmlPath := filepath.Join(dstRoot, "application-custom.yml")
+		if err := os.WriteFile(customYmlPath, customYmlData, 0644); err != nil {
+			logutil.Error("Failed to restore application-custom.yml: %v", err)
+		} else {
+			logutil.Info("Restored user-modified application-custom.yml")
+		}
+	}
+
+	if err != nil {
+		logutil.Error("extractEmbeddedDir %s → %s failed: %v", srcRoot, dstRoot, err)
+	} else {
+		logutil.Info("extractEmbeddedDir %s → %s success", srcRoot, dstRoot)
+	}
+}
+
+func GetStaticRootPath() string {
+	absPath, err := filepath.Abs("run/webapp/static")
+	if err != nil {
+		return ""
+	}
+	return absPath
+}

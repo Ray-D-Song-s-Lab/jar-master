@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <script src="../../js/load.js"></script>
+</head>
+
+<body>
+<div id="container">
+    <pre id="editor" class="ace_editor" style="min-height:670px">
+          <s:textarea class="ace_text-input"   cssStyle="width:100%;height:670px;"/>
+      </pre>
+    <div id="opcontainer">
+        <button class="layui-btn" onclick="HandleSave()">保存</button>
+        <button class="layui-btn layui-btn-primary" onclick="HandleClose()">关闭</button>
+    </div>
+</div>
+</body>
+<script src="../../plugin/editor/ace.js"></script>
+<script>
+    var editor;
+    $(function () {
+        LoadDetail();
+    })
+
+    function LoadDetail() {
+        var param = {
+            "prefix":GetUrlParamV2("prefix"),
+            "fileName":GetUrlParamV2("fileName")
+        }
+        HttpPost(JSON.stringify(param), 'api/nginx/file/detail', function (result) {
+            if (result.code == 0) {
+                initEditor(GetUrlParamV2("fileName"),result.data.obj)
+            }
+        })
+    }
+
+    function HandleSave() {
+        var param = {
+            "prefix":GetUrlParamV2("prefix"),
+            "fileName":GetUrlParamV2("fileName"),
+            "fileContent":editor.getValue()
+        }
+        HttpPost(JSON.stringify(param), 'api/nginx/file/update', function (result) {
+            if (result.code == 0) {
+                CloseDialog();
+            }
+        })
+    }
+
+    function HandleClose() {
+        CloseDialog();
+    }
+
+    function initEditor(fileName,value){
+        editor = ace.edit("editor");
+        editor.setTheme("ace/theme/monokai");
+        if(fileName.endsWith(".js")){
+            editor.session.setMode("ace/mode/javascript");
+        } else if(fileName.endsWith(".css")){
+            editor.session.setMode("ace/mode/css");
+        } else if(fileName.endsWith(".html")){
+            editor.session.setMode("ace/mode/html");
+        }
+        editor.setFontSize(15);
+        editor.setReadOnly(false);
+        editor.setOption("wrap", "free");
+        editor.setValue(value,-1);
+        ace.require("ace/ext/language_tools");
+        editor.setOptions({
+            enableBasicAutocompletion: true,
+            enableSnippets: true,
+            enableLiveAutocompletion: true
+        });
+    }
+</script>
+
+</html>

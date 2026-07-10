@@ -1,0 +1,231 @@
+//go:build windows
+
+package depoly
+
+import (
+	"encoding/xml"
+	"jarmanage-go/db/config"
+	"jarmanage-go/db/project"
+	"jarmanage-go/util/cmdutil"
+	"jarmanage-go/util/configutil"
+	"jarmanage-go/util/converutil"
+	"jarmanage-go/util/enviromentutil"
+	"jarmanage-go/util/fileutil"
+	"jarmanage-go/util/logutil"
+	"jarmanage-go/util/stringutil"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// winServiceXML WinSW 服务包装器 XML 结构（对应 deploy.xml）
+type winServiceXML struct {
+	XMLName     xml.Name   `xml:"service"`
+	ID          string     `xml:"id"`
+	Name        string     `xml:"name"`
+	Description string     `xml:"description"`
+	Executable  string     `xml:"executable"`
+	Arguments   string     `xml:"arguments"`
+	StartMode   string     `xml:"startmode"`
+	LogPath     string     `xml:"logpath"`
+	Log         *winLogXML `xml:"log"`
+	JarFilePath string     `xml:"jarFilePath"`
+	Port        string     `xml:"port"`
+	Depend      []string   `xml:"depend,omitempty"`
+}
+
+// winLogXML 日志配置 XML 结构
+type winLogXML struct {
+	Mode          string `xml:"mode,attr"`
+	SizeThreshold string `xml:"sizeThreshold,omitempty"`
+	KeepFiles     string `xml:"keepFiles,omitempty"`
+}
+
+// WindowsDepolyService Windows 系统部署服务实现（对应 Java WindowsDepolyService）
+type WindowsDepolyService struct{}
+
+// Install 安装服务：保存配置并注册为 Windows 服务
+func (s *WindowsDepolyService) Install(entity *project.Project) {
+	logutil.Info("WindowsDepolyService Install start: %s", entity.ServiceName)
+	// 保存或更新 JAVA_HOME 配置
+	cfg, err := config.SelectOne("JAVA_HOME")
+	javaHomePath := enviromentutil.GetJavaHome()
+	if err != nil || cfg == nil {
+		newCfg := config.Config{
+			ConfigID:    "JAVA_HOME",
+			ConfigValue: javaHomePath,
+		}
+		config.Insert(newCfg)
+	} else {
+		cfg.ConfigValue = javaHomePath
+		config.Update(*cfg)
+	}
+
+	// 复制 deploy.exe 和 deploy.xml 到部署目录
+	exePath := filepath.Join(entity.JarPackagePath, entity.ServiceName+".exe")
+	xmlPath := filepath.Join(entity.JarPackagePath, entity.ServiceName+".xml")
+
+	if _, err := os.Stat(exePath); os.IsNotExist(err) {
+		_ = fileutil.CopyFile(filepath.Join("run/resources", "windows", "deploy.exe"), exePath)
+	}
+	_ = fileutil.CopyFile(filepath.Join("run/resources", "windows", "deploy.xml"), xmlPath)
+
+	// 修改 XML 配置
+	s.saveConfig(entity)
+
+	// 执行安装命令
+	cmdutil.ExecuteWindowCommandWithPath(entity.ServiceName+".exe install", entity.JarPackagePath)
+	logutil.Info("WindowsDepolyService Install done: %s", entity.ServiceName)
+}
+
+// UnInstall 卸载 Windows 服务
+func (s *WindowsDepolyService) UnInstall(entity *project.Project) {
+	logutil.Info("WindowsDepolyService UnInstall: %s", entity.ServiceName)
+	cmdutil.ExecuteWindowCommandWithPath(entity.ServiceName+".exe uninstall", entity.JarPackagePath)
+}
+
+// Start 启动 Windows 服务
+func (s *WindowsDepolyService) Start(entity *project.Project) {
+	logutil.Info("WindowsDepolyService Start: %s", entity.ServiceName)
+	cmdutil.ExecuteWindowCommandWithPath(entity.ServiceName+".exe start", entity.JarPackagePath)
+}
+
+// Stop 停止 Windows 服务
+func (s *WindowsDepolyService) Stop(entity *project.Project) {
+	logutil.Info("WindowsDepolyService Stop: %s", entity.ServiceName)
+	cmdutil.ExecuteWindowCommandWithPath(entity.ServiceName+".exe stop", entity.JarPackagePath)
+}
+
+// GetStatus 获取 Windows 服务运行状态（通过 sc query）
+func (s *WindowsDepolyService) GetStatus(serviceName string) string {
+	status := UnInstall
+	resultFilePath := cmdutil.ExecuteWindowCommandStoreFile("sc query " + serviceName)
+	defer os.Remove(resultFilePath)
+
+	content, err := fileutil.ReadFileWithEncoding(resultFilePath, "GBK")
+	if err != nil {
+		return status
+	}
+
+	lines := strings.Split(content, "\n")
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(strings.ToUpper(trimmed), "STATE") {
+			colonIdx := strings.Index(trimmed, ":")
+			if colonIdx >= 0 && colonIdx+4 <= len(trimmed) {
+				stateCode := strings.TrimSpace(trimmed[colonIdx+1 : colonIdx+4])
+				switch stateCode {
+				case "1":
+					status = Stopped
+				case "2":
+					status = Startting
+				case "3":
+					status = Stopping
+				case "4":
+					status = Running
+				}
+			}
+		}
+	}
+	return status
+}
+
+// saveConfig 修改 WinSW XML 配置文件（对应 Java saveConfig）
+func (s *WindowsDepolyService) saveConfig(entity *project.Project) {
+	xmlPath := filepath.Join(entity.JarPackagePath, entity.ServiceName+".xml")
+
+	// 读取并解析 XML 模板
+	data, err := os.ReadFile(xmlPath)
+	if err != nil {
+		logutil.Error("saveConfig read XML error: %v, path: %s", err, xmlPath)
+		return
+	}
+
+	var svcXML winServiceXML
+	if err := xml.Unmarshal(data, &svcXML); err != nil {
+		logutil.Error("saveConfig unmarshal XML error: %v", err)
+		return
+	}
+
+	// 设置基本信息
+	svcXML.ID = entity.ServiceName
+	svcXML.Name = entity.ServiceName
+	svcXML.Description = entity.ProjectName
+	svcXML.StartMode = "Automatic"
+
+	// 设置可执行文件路径
+	if !stringutil.IsEmpty(entity.JavaHome) {
+		svcXML.Executable = filepath.Join(entity.JavaHome, "bin", "java")
+	} else {
+		svcXML.Executable = "java"
+	}
+
+	// 构建启动参数
+	absJarPath, _ := filepath.Abs(entity.JarPackagePath)
+	var argsBuilder strings.Builder
+
+	if !stringutil.IsEmpty(entity.DepolyBeforeParam) {
+		argsBuilder.WriteString(" " + entity.DepolyBeforeParam + " ")
+	}
+	argsBuilder.WriteString(" -jar " + filepath.Join(absJarPath, entity.ServiceName+".jar"))
+	if !stringutil.IsEmpty(entity.DepolyAfterParam) {
+		argsBuilder.WriteString(" " + entity.DepolyAfterParam + " ")
+	}
+	if !stringutil.IsEmpty(entity.DepolyPort) {
+		argsBuilder.WriteString("  --server.port=" + entity.DepolyPort)
+	}
+	svcXML.Arguments = strings.TrimSpace(argsBuilder.String())
+
+	// 设置依赖服务
+	if !stringutil.IsEmpty(entity.DependService) {
+		serviceList := strings.Split(entity.DependService, "|")
+		svcXML.Depend = make([]string, 0, len(serviceList))
+		for _, svc := range serviceList {
+			svc = strings.TrimSpace(svc)
+			if svc != "" {
+				svcXML.Depend = append(svcXML.Depend, svc)
+			}
+		}
+	} else {
+		svcXML.Depend = nil
+	}
+
+	// 设置 jar 文件路径和端口
+	svcXML.JarFilePath = filepath.Join(absJarPath, entity.ServiceName+".jar")
+	svcXML.Port = entity.DepolyPort
+
+	// 设置日志路径
+	svcXML.LogPath = filepath.Join(absJarPath, "deploylog")
+
+	// 设置日志滚动策略
+	logFileRoll := convertutil.Convert2Boolean(configutil.GetConfigValue("logFileRoll"))
+	logFileRollSize := convertutil.Convert2Int(configutil.GetConfigValue("logFileRollSize"))
+	logFileKeepFiles := convertutil.Convert2String(configutil.GetConfigValue("logFilekeepFiles"))
+
+	svcXML.Log = &winLogXML{}
+	if logFileRoll {
+		svcXML.Log.Mode = "roll-by-size"
+		svcXML.Log.SizeThreshold = convertutil.Convert2String(logFileRollSize * 1024)
+		svcXML.Log.KeepFiles = logFileKeepFiles
+	} else {
+		svcXML.Log.Mode = "reset"
+	}
+
+	// 写出 XML（UTF-8 编码，格式化）
+	output, err := xml.MarshalIndent(svcXML, "", "  ")
+	if err != nil {
+		return
+	}
+
+	// 添加 XML 声明
+	xmlContent := xml.Header + string(output)
+	_ = fileutil.WriteFileManageWithEncoding(xmlPath, xmlContent, "UTF-8")
+}
+
+// 确保 WindowsDepolyService 实现了 DepolyService 接口
+var _ DepolyService = (*WindowsDepolyService)(nil)
+
+// NewDepolyService 创建 Windows 部署服务实例（对应 Java DepolyServiceFactory）
+func NewDepolyService() DepolyService {
+	return &WindowsDepolyService{}
+}

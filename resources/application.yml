@@ -1,0 +1,19 @@
+jarmanage:
+  contextpath: /
+  port: 8555
+  username: admin
+  password: abcd@1234
+  backupcount: 5
+  uploadcount: 10
+  configFileExt: .yml,.properties,.xml
+  watchFileMaxSize: 5
+  menuList: Machine;JarManage;WarManage;Redis;Nginx;File;StaticDepoly;DynamicProxy;FireWall;Service;WebSSH
+  logFileRoll: true
+  logFileRollSize: 10
+  logFilekeepFiles: 20
+redis:
+  open: true
+  host: localhost
+  port: 6379
+  user:
+  password:

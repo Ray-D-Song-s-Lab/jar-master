@@ -1,0 +1,13 @@
+[Unit]
+Description=run [serviceName] service
+After=network.target
+[depolyAfter]
+
+[Service]
+Type=forking
+ExecStart=/bin/bash /etc/systemd/system/[serviceName]start.sh
+ExecStop=/bin/bash /etc/systemd/system/[serviceName]stop.sh
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

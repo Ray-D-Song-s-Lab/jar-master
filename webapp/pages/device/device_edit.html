@@ -1,0 +1,99 @@
+﻿<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <script src="../../js/load.js"></script>
+</head>
+
+<body>
+    <div id="container">
+        <div id="formcontainer">
+            <form class="layui-form layui-form-pane" id="editform" lay-filter="editform">
+                <div class="layui-row">
+                    <div class="layui-col-xs12">
+                        <div class="layui-form-item">
+                            <label class="layui-form-label required">主机名称</label>
+                            <div class="layui-input-block">
+                                <input type="text" name="deviceName" autocomplete="off" class="layui-input required">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="layui-row">
+                    <div class="layui-col-xs12">
+                        <div class="layui-form-item">
+                            <label class="layui-form-label required">访问地址</label>
+                            <div class="layui-input-block">
+                                <input type="text" name="deviceVisitAddress" autocomplete="off" class="layui-input required">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="layui-row">
+                    <div class="layui-col-xs12">
+                        <div class="layui-form-item">
+                            <label class="layui-form-label required">用户名</label>
+                            <div class="layui-input-block">
+                                <input type="text" name="deviceUserName" autocomplete="off" class="layui-input required">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="layui-row">
+                    <div class="layui-col-xs12">
+                        <div class="layui-form-item">
+                            <label class="layui-form-label required">密码</label>
+                            <div class="layui-input-block">
+                                <input type="text" name="devicePassword" autocomplete="off" class="layui-input required">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <div id="opcontainer">
+            <button class="layui-btn" onclick="HandleSave()">确认</button>
+            <button class="layui-btn layui-btn-primary" onclick="HandleClose()">关闭</button>
+        </div>
+    </div>
+</body>
+<script>
+    var FormDetail = null;
+    $(function () {
+        LoadDetail();
+    })
+
+    function LoadDetail() {
+        var param = {
+            deviceID: GetUrlParam("deviceID")
+        }
+        SetForm("editform", "api/device/detail", param, function (data) {
+            FormDetail = data;
+        })
+    }
+
+    function HandleSave() {
+        SubmitForm('editform', "api/device/update", BeforeSubmit, FormDetail, function (result, status) {
+            if (result.code == 0) {
+                OpenSuccess('保存成功', function (params) {
+                    CloseDialog();
+                })
+
+            } else {
+                OpenFail(result.msg);
+            }
+        })
+    }
+
+    function BeforeSubmit(data) {
+        return true;
+    }
+
+
+    function HandleClose() {
+        CloseDialog();
+    }
+</script>
+
+</html>

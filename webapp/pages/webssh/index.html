@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="../../plugin/xterm/xterm.css" />
+    <script src="../../js/load.js"></script>
+    <script src="../../js/webssh.js?v=1.0.0"></script>
+    <script src="../../plugin/xterm/xterm.js"></script>
+</head>
+
+<body>
+<div class="layui-fluid">
+    <div id="terminal" style="width:100%"></div>>
+    <div id="opcontainer">
+        <button class="layui-btn" onclick="HandleClose()">关闭</button>
+    </div>
+</div>
+<script>
+    var connectData = window.localStorage.getItem("connectData");
+    openTerminal(JSON.parse(connectData));
+
+    /** 计算适合当前容器的终端尺寸 */
+    function calcTermSize() {
+        var container = document.getElementById('terminal');
+        // xterm.js 默认等宽字体 ≈9.1px/字宽, ≈17px/行高
+        var cols = Math.floor((container.clientWidth - 10) / 9.1);
+        var rows = Math.floor((window.innerHeight - 120) / 14);
+        if (cols < 40) cols = 40;
+        if (rows < 10) rows = 24;
+        return { cols: cols, rows: rows };
+    }
+
+    function openTerminal(options){
+        var client = new WSSHClient();
+        var termSize = calcTermSize();
+        var term = new Terminal({
+            cols: termSize.cols,
+            rows: termSize.rows,
+            cursorBlink: true, // 光标闪烁
+            cursorStyle: "block", // 光标样式  null | 'block' | 'underline' | 'bar'
+            scrollback: 10000, //回滚
+            tabStopWidth: 8, //制表宽度
+            screenKeys: true
+        });
+
+        term.on('data', function (data) {
+            //键盘输入时的回调函数
+            client.sendClientData(data);
+        });
+        term.open(document.getElementById('terminal'));
+        //在页面上显示连接中...
+        term.write('Connecting...\r\n');
+        //执行连接操作
+        client.connect({
+            onError: function (error) {
+                //连接失败回调
+                term.write('Error: ' + error + '\r\n');
+            },
+            onConnect: function () {
+                //连接成功回调，同步终端尺寸到后端PTY
+                var size = calcTermSize();
+                term.resize(size.cols, size.rows);
+                options.cols = size.cols;
+                options.rows = size.rows;
+                client.sendInitData(options);
+            },
+            onClose: function () {
+                //连接关闭回调
+                term.write("\rconnection closed");
+                window.location.href = GetLocalRootPath()+"pages/webssh/config.html";
+            },
+            onData: function (data) {
+                //收到数据时回调
+                if (data.indexOf('\r\nlogout')>-1){
+                    window.localStorage.clear();
+                    window.location.href = GetLocalRootPath()+"pages/webssh/config.html";
+                }
+                term.write(data);
+            }
+        });
+
+        // 监听窗口大小变化，动态调整终端尺寸并同步到后端
+        window.addEventListener('resize', function() {
+            var size = calcTermSize();
+            term.resize(size.cols, size.rows);
+            client.sendResizeData(size.cols, size.rows);
+        });
+    }
+
+    function HandleClose(){
+         window.location.href = GetLocalRootPath()+"pages/webssh/config.html";
+    }
+</script>
+</body>

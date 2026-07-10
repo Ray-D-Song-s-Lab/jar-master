@@ -1,0 +1,287 @@
+package configutil
+
+import (
+	"gopkg.in/yaml.v3"
+	"jarmanage-go/util/logutil"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+)
+
+type AppConfig struct {
+	JarManage JarManageConfig `yaml:"jarmanage"`
+	Redis     RedisConfig     `yaml:"redis"`
+}
+
+type JarManageConfig struct {
+	ContextPath      string `yaml:"contextpath"`
+	Port             string `yaml:"port"`
+	Username         string `yaml:"username"`
+	Password         string `yaml:"password"`
+	BackupCount      int    `yaml:"backupcount"`
+	UploadCount      int    `yaml:"uploadcount"`
+	ConfigFileExt    string `yaml:"configFileExt"`
+	WatchFileMaxSize int    `yaml:"watchFileMaxSize"`
+	MenuList         string `yaml:"menuList"`
+	LogFileRoll      bool   `yaml:"logFileRoll"`
+	LogFileRollSize  int    `yaml:"logFileRollSize"`
+	LogFileKeepFiles int    `yaml:"logFilekeepFiles"`
+}
+
+type RedisConfig struct {
+	Open     bool   `yaml:"open"`
+	Host     string `yaml:"host"`
+	Port     string `yaml:"port"`
+	User     string `yaml:"user"`
+	Password string `yaml:"password"`
+}
+
+const (
+	defaultConfigPath = "run/resources/application.yml"
+	customConfigPath  = "run/resources/application-custom.yml"
+)
+
+var (
+	mu             sync.RWMutex
+	defaultConfig  *AppConfig
+	defaultModTime time.Time
+	customConfig   *AppConfig
+	customModTime  time.Time
+)
+
+// Init loads configuration files at startup.
+func Init() {
+	defaultConfig, defaultModTime = loadConfig(defaultConfigPath)
+	customConfig, customModTime = loadConfig(customConfigPath)
+	if customConfig == nil {
+		copyFile(defaultConfigPath, customConfigPath)
+		customConfig, customModTime = loadConfig(customConfigPath)
+	}
+	if customConfig == nil {
+		customConfig = defaultConfig
+	}
+}
+
+// loadConfig reads and parses a YAML config file, returning the parsed config
+// and its last modification time.
+func loadConfig(path string) (*AppConfig, time.Time) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, time.Time{}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, time.Time{}
+	}
+	var config AppConfig
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		logutil.Error("Failed to parse config %s: %v", path, err)
+		return nil, time.Time{}
+	}
+	return &config, info.ModTime()
+}
+
+// needsReload checks whether any config file has been modified on disk
+// since it was last loaded. This is a fast check using only os.Stat.
+func needsReload() bool {
+	if info, err := os.Stat(defaultConfigPath); err == nil {
+		if !info.ModTime().Equal(defaultModTime) {
+			return true
+		}
+	}
+	if info, err := os.Stat(customConfigPath); err == nil {
+		if !info.ModTime().Equal(customModTime) {
+			return true
+		}
+	}
+	return false
+}
+
+// reloadIfNeeded re-reads config files that have changed on disk.
+// Must be called with mu write lock held.
+func reloadIfNeeded() {
+	if info, err := os.Stat(defaultConfigPath); err == nil {
+		if !info.ModTime().Equal(defaultModTime) {
+			if cfg, mt := loadConfig(defaultConfigPath); cfg != nil {
+				defaultConfig = cfg
+				defaultModTime = mt
+			}
+		}
+	}
+	if info, err := os.Stat(customConfigPath); err == nil {
+		if !info.ModTime().Equal(customModTime) {
+			if cfg, mt := loadConfig(customConfigPath); cfg != nil {
+				customConfig = cfg
+				customModTime = mt
+			}
+		}
+	}
+}
+
+// ensureFresh checks if config files have changed and reloads them if needed.
+// Uses double-checked locking: fast path reads modTime without lock,
+// only acquires write lock when a reload is actually needed.
+func ensureFresh() {
+	if !needsReload() {
+		return
+	}
+	mu.Lock()
+	reloadIfNeeded()
+	mu.Unlock()
+}
+
+// GetConfigValue returns the value of a configuration key by name.
+// It always reads the latest file content from disk (reloading if the file
+// has been modified), then falls back from custom config to default config.
+func GetConfigValue(name string) string {
+	ensureFresh()
+
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if customConfig != nil {
+		if v := getFieldValue(&customConfig.JarManage, name); v != "" {
+			return v
+		}
+	}
+	if defaultConfig != nil {
+		if v := getFieldValue(&defaultConfig.JarManage, name); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// GetRedisConfig returns the Redis configuration, always reading the latest
+// file content from disk.
+func GetRedisConfig() RedisConfig {
+	ensureFresh()
+
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if customConfig != nil && customConfig.Redis.Host != "" {
+		return customConfig.Redis
+	}
+	if defaultConfig != nil {
+		return defaultConfig.Redis
+	}
+	return RedisConfig{}
+}
+
+// GetFullConfig returns the complete AppConfig, always reading the latest
+// file content from disk.
+func GetFullConfig() *AppConfig {
+	ensureFresh()
+
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if customConfig != nil {
+		return customConfig
+	}
+	return defaultConfig
+}
+
+// UpdateCustomConfig updates the custom configuration in memory and persists
+// it to the application-custom.yml file on disk.
+func UpdateCustomConfig(data map[string]interface{}) error {
+	mu.Lock()
+	defer mu.Unlock()
+
+	if customConfig == nil {
+		customConfig = &AppConfig{}
+	}
+	if jm, ok := data["jarmanage"].(map[string]interface{}); ok {
+		if v, ok := jm["contextpath"].(string); ok {
+			customConfig.JarManage.ContextPath = v
+		}
+		if v, ok := jm["port"].(string); ok {
+			customConfig.JarManage.Port = v
+		}
+		if v, ok := jm["username"].(string); ok {
+			customConfig.JarManage.Username = v
+		}
+		if v, ok := jm["password"].(string); ok {
+			customConfig.JarManage.Password = v
+		}
+		if v, ok := jm["backupcount"].(int); ok {
+			customConfig.JarManage.BackupCount = v
+		}
+		if v, ok := jm["uploadcount"].(int); ok {
+			customConfig.JarManage.UploadCount = v
+		}
+		if v, ok := jm["configFileExt"].(string); ok {
+			customConfig.JarManage.ConfigFileExt = v
+		}
+		if v, ok := jm["menuList"].(string); ok {
+			customConfig.JarManage.MenuList = v
+		}
+	}
+	if rd, ok := data["redis"].(map[string]interface{}); ok {
+		if v, ok := rd["open"].(bool); ok {
+			customConfig.Redis.Open = v
+		}
+		if v, ok := rd["host"].(string); ok {
+			customConfig.Redis.Host = v
+		}
+		if v, ok := rd["port"].(string); ok {
+			customConfig.Redis.Port = v
+		}
+		if v, ok := rd["password"].(string); ok {
+			customConfig.Redis.Password = v
+		}
+	}
+	dataBytes, err := yaml.Marshal(customConfig)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(customConfigPath, dataBytes, 0644); err != nil {
+		return err
+	}
+	// Update modTime to match the freshly written file, so subsequent reads
+	// won't unnecessarily reload it.
+	if info, err := os.Stat(customConfigPath); err == nil {
+		customModTime = info.ModTime()
+	}
+	return nil
+}
+
+func getFieldValue(config *JarManageConfig, name string) string {
+	switch name {
+	case "contextpath":
+		return config.ContextPath
+	case "port":
+		return config.Port
+	case "username":
+		return config.Username
+	case "password":
+		return config.Password
+	case "backupcount":
+		return strconv.Itoa(config.BackupCount)
+	case "uploadcount":
+		return strconv.Itoa(config.UploadCount)
+	case "configFileExt":
+		return config.ConfigFileExt
+	case "menuList":
+		return config.MenuList
+	case "watchFileMaxSize":
+		return strconv.Itoa(config.WatchFileMaxSize)
+	case "logFileRoll":
+		return strconv.FormatBool(config.LogFileRoll)
+	case "logFileRollSize":
+		return strconv.Itoa(config.LogFileRollSize)
+	case "logFilekeepFiles":
+		return strconv.Itoa(config.LogFileKeepFiles)
+	}
+	return ""
+}
+
+func copyFile(src, dst string) {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return
+	}
+	os.WriteFile(dst, data, 0644)
+}

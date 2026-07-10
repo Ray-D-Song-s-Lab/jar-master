@@ -1,0 +1,1 @@
+cd [jarPackagePath];chmod u+x [serviceName].sh;./[serviceName].sh start

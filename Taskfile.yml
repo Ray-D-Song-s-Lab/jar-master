@@ -1,0 +1,62 @@
+version: "3"
+
+vars:
+  APP_NAME: jarmanage
+  BUILD_DIR: build
+
+tasks:
+  default:
+    desc: Build all release binaries
+    cmds:
+      - task: build:all
+
+  clean:
+    desc: Clean build directory
+    cmds:
+      - '{{if eq OS "windows"}}cmd /c "if exist {{.BUILD_DIR}} rmdir /s /q {{.BUILD_DIR}} & mkdir {{.BUILD_DIR}}"{{else}}rm -rf {{.BUILD_DIR}} && mkdir -p {{.BUILD_DIR}}{{end}}'
+
+  dev:
+    desc: Run locally in development mode (foreground, hot-editable webapp/resources)
+    cmds:
+      - go run .
+
+  build:all:
+    desc: Cross-compile Windows amd64, Linux amd64, and Linux arm64
+    deps: [clean]
+    cmds:
+      - task: build:windows
+      - task: build:linux-amd64
+      - task: build:linux-arm64
+
+  build:local:
+    desc: Build for current platform
+    deps: [clean]
+    cmds:
+      - go build -o {{.BUILD_DIR}}/{{.APP_NAME}} .
+
+  build:windows:
+    internal: true
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: "0"
+    cmds:
+      - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-windows-amd64.exe .
+
+  build:linux-amd64:
+    internal: true
+    env:
+      GOOS: linux
+      GOARCH: amd64
+      CGO_ENABLED: "0"
+    cmds:
+      - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-linux-amd64 .
+
+  build:linux-arm64:
+    internal: true
+    env:
+      GOOS: linux
+      GOARCH: arm64
+      CGO_ENABLED: "0"
+    cmds:
+      - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-linux-arm64 .

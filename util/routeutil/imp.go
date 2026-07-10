@@ -1,0 +1,182 @@
+package routeutil
+
+import (
+	"jarmanage-go/api/appconfig"
+	"jarmanage-go/api/command"
+	"jarmanage-go/api/config"
+	"jarmanage-go/api/depoly"
+	"jarmanage-go/api/depolyversion"
+	"jarmanage-go/api/device"
+	"jarmanage-go/api/firewall"
+	"jarmanage-go/api/group"
+	"jarmanage-go/api/machine"
+	"jarmanage-go/api/manage"
+	"jarmanage-go/api/nginx"
+	"jarmanage-go/api/nginxfile"
+	"jarmanage-go/api/pfmanage"
+	"jarmanage-go/api/project"
+	"jarmanage-go/api/proxy"
+	"jarmanage-go/api/redis"
+	"jarmanage-go/api/service"
+	"jarmanage-go/api/staticfile"
+	"jarmanage-go/api/systemfile"
+	"jarmanage-go/api/war"
+	"jarmanage-go/api/websocket"
+	"jarmanage-go/util/configutil"
+
+	"github.com/gin-gonic/gin"
+)
+
+func InitRouter(r *gin.Engine) {
+
+	contextpath := configutil.GetConfigValue("contextpath")
+	if contextpath == "/" {
+		contextpath = ""
+	}
+
+	// ========== Phase 1：简单CRUD模块 ==========
+	r.POST(contextpath+"/api/project/list", project.ListHandler)
+	r.POST(contextpath+"/api/project/detail", project.DetailHandler)
+	r.POST(contextpath+"/api/project/insert", project.InsertHandler)
+	r.POST(contextpath+"/api/project/update", project.UpdateHandler)
+	r.POST(contextpath+"/api/project/delete", project.DeleteHandler)
+
+	r.POST(contextpath+"/api/war/list", war.ListHandler)
+	r.POST(contextpath+"/api/war/detail", war.DetailHandler)
+	r.POST(contextpath+"/api/war/insert", war.InsertHandler)
+	r.POST(contextpath+"/api/war/update", war.UpdateHandler)
+	r.POST(contextpath+"/api/war/delete", war.DeleteHandler)
+
+	r.POST(contextpath+"/api/group/list", group.ListHandler)
+	r.POST(contextpath+"/api/group/detail", group.DetailHandler)
+	r.POST(contextpath+"/api/group/insert", group.InsertHandler)
+	r.POST(contextpath+"/api/group/update", group.UpdateHandler)
+	r.POST(contextpath+"/api/group/delete", group.DeleteHandler)
+
+	r.POST(contextpath+"/api/command/list", command.ListHandler)
+	r.POST(contextpath+"/api/command/detail", command.DetailHandler)
+	r.POST(contextpath+"/api/command/insert", command.InsertHandler)
+	r.POST(contextpath+"/api/command/update", command.UpdateHandler)
+	r.POST(contextpath+"/api/command/delete", command.DeleteHandler)
+	r.POST(contextpath+"/api/command/execute", command.ExecuteHandler)
+
+	r.POST(contextpath+"/api/device/list", device.ListHandler)
+	r.POST(contextpath+"/api/device/detail", device.DetailHandler)
+	r.POST(contextpath+"/api/device/insert", device.InsertHandler)
+	r.POST(contextpath+"/api/device/update", device.UpdateHandler)
+	r.POST(contextpath+"/api/device/delete", device.DeleteHandler)
+	r.GET(contextpath+"/sp/device/check", device.CheckHeartHandler)
+
+	r.POST(contextpath+"/api/firewall/list", firewall.ListHandler)
+	r.POST(contextpath+"/api/firewall/insert", firewall.InsertHandler)
+	r.POST(contextpath+"/api/firewall/delete", firewall.DeleteHandler)
+
+	r.POST(contextpath+"/api/proxy/list", proxy.ListHandler)
+	r.POST(contextpath+"/api/proxy/detail", proxy.DetailHandler)
+	r.POST(contextpath+"/api/proxy/insert", proxy.InsertHandler)
+	r.POST(contextpath+"/api/proxy/update", proxy.UpdateHandler)
+	r.POST(contextpath+"/api/proxy/delete", proxy.DeleteHandler)
+
+	// ========== Phase 2：部署相关模块（12+5=17端点的）==========
+	r.POST(contextpath+"/api/depoly/upload", depoly.UploadHandler)
+	r.POST(contextpath+"/api/depoly/install", depoly.InstallHandler)
+	r.POST(contextpath+"/api/depoly/start", depoly.StartHandler)
+	r.POST(contextpath+"/api/depoly/stop", depoly.StopHandler)
+	r.POST(contextpath+"/api/depoly/uninstall", depoly.UninstallHandler)
+	r.POST(contextpath+"/api/depoly/replaceStart", depoly.ReplaceStartHandler)
+	r.POST(contextpath+"/api/depoly/getProjectInfo", depoly.GetProjectInfoHandler)
+	r.POST(contextpath+"/api/depoly/getRunningLog", depoly.GetRunningLogHandler)
+	r.POST(contextpath+"/api/depoly/getBackUpList", depoly.GetBackUpListHandler)
+	r.POST(contextpath+"/api/depoly/recoverBackUp", depoly.RecoverBackUpHandler)
+	r.POST(contextpath+"/api/depoly/checkLock", depoly.CheckLockHandler)
+	r.POST(contextpath+"/api/depoly/uploadpre", depoly.UploadPreHandler)
+
+	r.POST(contextpath+"/api/depolyversion/list", depolyversion.ListHandler)
+	r.POST(contextpath+"/api/depolyversion/detail", depolyversion.DetailHandler)
+	r.POST(contextpath+"/api/depolyversion/update", depolyversion.UpdateHandler)
+	r.POST(contextpath+"/api/depolyversion/delete", depolyversion.DeleteHandler)
+	r.POST(contextpath+"/api/depolyversion/recover", depolyversion.RecoverHandler)
+
+	// ========== Phase 3：文件管理模块（30端点的）==========
+	r.POST(contextpath+"/api/pfmanage/list", pfmanage.ListHandler)
+	r.POST(contextpath+"/api/pfmanage/detail", pfmanage.DetailHandler)
+	r.GET(contextpath+"/api/pfmanage/download", pfmanage.DownloadHandler)
+
+	r.POST(contextpath+"/api/system/file/list", systemfile.ListHandler)
+	r.POST(contextpath+"/api/system/file/detail", systemfile.DetailHandler)
+	r.POST(contextpath+"/api/system/file/update", systemfile.UpdateHandler)
+	r.POST(contextpath+"/api/system/file/delete", systemfile.DeleteHandler)
+	r.GET(contextpath+"/api/system/file/download", systemfile.DownloadHandler)
+	r.POST(contextpath+"/api/system/file/upload", systemfile.UploadHandler)
+	r.POST(contextpath+"/api/system/file/add", systemfile.AddHandler)
+	r.POST(contextpath+"/api/system/file/rename", systemfile.RenameHandler)
+	r.POST(contextpath+"/api/system/file/zip", systemfile.ZipHandler)
+	r.POST(contextpath+"/api/system/file/unzip", systemfile.UnzipHandler)
+
+	r.POST(contextpath+"/api/nginx/file/list", nginxfile.ListHandler)
+	r.POST(contextpath+"/api/nginx/file/detail", nginxfile.DetailHandler)
+	r.POST(contextpath+"/api/nginx/file/update", nginxfile.UpdateHandler)
+	r.POST(contextpath+"/api/nginx/file/delete", nginxfile.DeleteHandler)
+	r.GET(contextpath+"/api/nginx/file/download", nginxfile.DownloadHandler)
+	r.POST(contextpath+"/api/nginx/file/upload", nginxfile.UploadHandler)
+	r.POST(contextpath+"/api/nginx/file/zip", nginxfile.ZipHandler)
+	r.POST(contextpath+"/api/nginx/file/unzip", nginxfile.UnzipHandler)
+	r.POST(contextpath+"/api/nginx/file/progress", nginxfile.ProgressHandler)
+
+	r.POST(contextpath+"/api/static/file/list", staticfile.ListHandler)
+	r.POST(contextpath+"/api/static/file/detail", staticfile.DetailHandler)
+	r.POST(contextpath+"/api/static/file/update", staticfile.UpdateHandler)
+	r.POST(contextpath+"/api/static/file/delete", staticfile.DeleteHandler)
+	r.GET(contextpath+"/api/static/file/download", staticfile.DownloadHandler)
+	r.POST(contextpath+"/api/static/file/upload", staticfile.UploadHandler)
+	r.POST(contextpath+"/api/static/file/zip", staticfile.ZipHandler)
+	r.POST(contextpath+"/api/static/file/unzip", staticfile.UnzipHandler)
+
+	// ========== Phase 4：配置管理模块（9端点的）==========
+	r.POST(contextpath+"/api/config/list", config.ListHandler)
+	r.POST(contextpath+"/api/config/detail", config.DetailHandler)
+	r.POST(contextpath+"/api/config/update", config.UpdateHandler)
+	r.POST(contextpath+"/api/config/delete", config.DeleteHandler)
+	r.GET(contextpath+"/api/config/download", config.DownloadHandler)
+	r.POST(contextpath+"/api/config/upload", config.UploadHandler)
+	r.POST(contextpath+"/api/config/system", config.SystemHandler)
+
+	r.POST(contextpath+"/api/app/config/detail", appconfig.DetailHandler)
+	r.POST(contextpath+"/api/app/config/update", appconfig.UpdateHandler)
+
+	// ========== Phase 5：Nginx管理模块（4端点的）==========
+	r.POST(contextpath+"/api/nginx/home/detail", nginx.HomeDetailHandler)
+	r.POST(contextpath+"/api/nginx/home/save", nginx.HomeSaveHandler)
+	r.POST(contextpath+"/api/nginx/config/detail", nginx.ConfigDetailHandler)
+	r.POST(contextpath+"/api/nginx/config/update", nginx.ConfigUpdateHandler)
+
+	// ========== Phase 6：Redis管理模块（11端点的）==========
+	r.POST(contextpath+"/api/redis/getDataBaseInfo", redis.GetDataBaseInfoHandler)
+	r.POST(contextpath+"/api/redis/getDataBaseKeyList", redis.GetDataBaseKeyListHandler)
+	r.POST(contextpath+"/api/redis/addKey", redis.AddKeyHandler)
+	r.POST(contextpath+"/api/redis/getValueDetail", redis.GetValueDetailHandler)
+	r.POST(contextpath+"/api/redis/updateStringValue", redis.UpdateStringValueHandler)
+	r.POST(contextpath+"/api/redis/addRow", redis.AddRowHandler)
+	r.POST(contextpath+"/api/redis/deleteRow", redis.DeleteRowHandler)
+	r.POST(contextpath+"/api/redis/updateRow", redis.UpdateRowHandler)
+	r.POST(contextpath+"/api/redis/deleteKey", redis.DeleteKeyHandler)
+	r.POST(contextpath+"/api/redis/updateExpire", redis.UpdateExpireHandler)
+	r.POST(contextpath+"/api/redis/flushDB", redis.FlushDBHandler)
+
+	// ========== Phase 7：服务器监控模块（2端点的）==========
+	r.POST(contextpath+"/api/machine/detail", machine.DetailHandler)
+	r.POST(contextpath+"/api/machine/refresh", machine.RefreshHandler)
+
+	// ========== Phase 8：服务管理模块（3端点的）==========
+	r.POST(contextpath+"/api/service/list", service.ListHandler)
+	r.POST(contextpath+"/api/service/start", service.StartHandler)
+	r.POST(contextpath+"/api/service/stop", service.StopHandler)
+
+	// ========== Phase 9：导入/导出模块（3端点的）==========
+	r.POST(contextpath+"/api/manage/export", manage.ExportHandler)
+	r.POST(contextpath+"/api/manage/import", manage.ImportHandler)
+	r.GET(contextpath+"/api/manage/read", manage.ReadHandler)
+
+	// ========== Phase 11：WebSSH WebSocket ==========
+	r.GET(contextpath+"/websocket/ssh", websocket.SSHHandler)
+}

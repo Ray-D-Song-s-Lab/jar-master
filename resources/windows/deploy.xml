@@ -1,0 +1,15 @@
+<service>
+  <id>manager</id>
+  <name>manager</name>
+  <description>manager</description>
+  <executable></executable>
+  <!--jar存放路径-->
+  <arguments>-jar "F:\manager\manager.jar"</arguments>
+  <startmode>Automatic</startmode>
+  <!--项目运行日志-->
+  <logpath>D:logs\log</logpath>
+  <log>
+  </log>
+  <jarFilePath></jarFilePath>
+  <port></port>
+</service>
