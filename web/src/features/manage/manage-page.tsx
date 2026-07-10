@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Alert, App, Button, Input, Progress, Radio, Space, Table, Typography } from 'antd'
+import { Alert, App, Button, Input, Progress, Radio, Space, Table } from 'antd'
 import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { listProjects } from '../projects/api.ts'
@@ -45,8 +45,7 @@ export function ManagePage() {
 
   return (
     <Space orientation="vertical" size="large" className="w-full">
-      <div className="flex items-center justify-between gap-4">
-        <Typography.Title level={2} className="!mb-0">导入导出</Typography.Title>
+      <div className="flex items-center justify-end gap-4">
         <Radio.Group value={type} onChange={event => changeType(event.target.value)} options={[{ label: 'Jar 项目', value: 'jar' }, { label: 'War 项目', value: 'war' }]} />
       </div>
       <Space wrap>

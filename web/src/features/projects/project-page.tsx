@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Spin, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Spin, Tag } from 'antd'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { listGroups } from '../groups/api.ts'
@@ -81,8 +81,7 @@ export function ProjectPage() {
   })
   const search = () => setFilters({ projectName, groupGuid: groupGuid.join('|'), projectStatus })
   return <Space orientation="vertical" size="large" className="w-full">
-    <div className="flex flex-wrap items-center justify-between gap-4">
-      <Typography.Title level={2} className="!mb-0">Jar 包部署</Typography.Title>
+    <div className="flex flex-wrap items-center justify-end gap-4">
       <Space wrap>
         <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
         <Button onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>

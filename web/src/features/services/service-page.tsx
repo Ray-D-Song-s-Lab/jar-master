@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Input, Space, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Input, Space, Table, Tag } from 'antd'
 import { useState } from 'react'
 import { listServices, startService, stopService } from './api.ts'
 import type { Service } from './api.ts'
@@ -31,7 +31,6 @@ export function ServicePage() {
 
   return (
     <Space orientation="vertical" size="large" className="w-full">
-      <Typography.Title level={2} className="!mb-0">服务管理</Typography.Title>
       <Space.Compact className="max-w-md">
         <Input value={searchInput} placeholder="服务名称" onChange={event => setSearchInput(event.target.value)} onPressEnter={search} />
         <Button type="primary" onClick={search}>搜索</Button>

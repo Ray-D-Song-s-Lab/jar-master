@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Tag } from 'antd'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CommandModal } from '../commands/command-modal.tsx'
@@ -84,8 +84,7 @@ export function WarPage() {
   const search = () => setFilters({ projectName: name, groupGuid: groups.join('|'), projectStatus: status })
   return (
     <Space orientation="vertical" size="large" className="w-full">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Typography.Title level={2} className="!mb-0">War 包部署</Typography.Title>
+      <div className="flex flex-wrap items-center justify-end gap-4">
         <Space wrap>
           <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
           <Button onClick={() => navigate('/console/manage?type=war')}>导入导出</Button>

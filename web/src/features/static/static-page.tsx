@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Table, Typography } from 'antd'
+import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Table } from 'antd'
 import { useRef, useState } from 'react'
 import { downloadUrl, post, upload } from '../../api/client.ts'
 import Editor from '@monaco-editor/react'
@@ -73,7 +73,6 @@ export function StaticPage() {
   const parts = prefix.split('/').filter(Boolean)
   return (
     <Space orientation="vertical" size="large" className="w-full">
-      <Typography.Title level={2} className="!mb-0">静态部署</Typography.Title>
       <Space wrap>
         <Button onClick={() => setPrefix('')}>根目录</Button>
         {parts.map((part, index) => <Button key={`${part}-${index}`} type="link" onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}>{part}</Button>)}

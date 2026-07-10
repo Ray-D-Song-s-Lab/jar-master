@@ -69,7 +69,7 @@ export function NginxFiles() {
   })
   const parts = prefix.split('/').filter(Boolean)
   return (
-    <Space orientation="vertical" className="mt-4 w-full">
+    <Space orientation="vertical" size="middle" className="w-full">
       <Space wrap>
         <Button onClick={() => setPrefix('')}>站点根目录</Button>
         {parts.map((part, index) => <Button key={`${part}-${index}`} type="link" onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}>{part}</Button>)}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Typography } from 'antd'
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Table } from 'antd'
 import { useState } from 'react'
 import { deleteGroup, listGroups, saveGroup } from './api.ts'
 import type { Group } from './api.ts'
@@ -56,8 +56,7 @@ export function GroupPage() {
   })
   return (
     <Space orientation="vertical" size="large" className="w-full">
-      <div className="flex items-center justify-between gap-4">
-        <Typography.Title level={2} className="!mb-0">分类管理</Typography.Title>
+      <div className="flex items-center justify-end gap-4">
         <Button type="primary" onClick={() => setEditingGroup(null)}>新建分类</Button>
       </div>
       {groupsQuery.error ? <Alert type="error" message={groupsQuery.error.message} /> : (

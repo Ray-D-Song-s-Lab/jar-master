@@ -1,6 +1,6 @@
 import '@xterm/xterm/css/xterm.css'
 import { Terminal } from '@xterm/xterm'
-import { Alert, Button, Card, Form, Input, InputNumber, Space, Typography } from 'antd'
+import { Alert, Button, Card, Form, Input, InputNumber, Space } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { getLocalWebSocketUrl } from '../../api/device-target.ts'
 
@@ -45,8 +45,7 @@ function SshTerminal({ options, onClose }: { options: ConnectionOptions; onClose
   }, [options, onClose])
   return (
     <Space orientation="vertical" style={{ width: '100%', height: '100%', display: 'flex' }}>
-      <div className="flex items-center justify-between">
-        <Typography.Title level={2} className="!mb-0">SSH 终端</Typography.Title>
+      <div className="flex items-center justify-end">
         <Button onClick={onClose}>关闭终端</Button>
       </div>
       {error && <Alert type="error" message={error} />}

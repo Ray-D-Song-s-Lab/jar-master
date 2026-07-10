@@ -221,8 +221,7 @@ export function RedisPage() {
       </Layout.Sider>
       <Layout.Content className="p-6">
         <Space orientation="vertical" size="large" className="w-full">
-          <div className="flex items-center justify-between">
-            <Typography.Title level={2} className="!mb-0">Redis 管理</Typography.Title>
+          <div className="flex items-center justify-end">
             <Space>
               <Button type="primary" onClick={() => setAdding(true)}>添加 Key</Button>
               <Popconfirm title="确认清空当前数据库？" okText="清空" cancelText="取消" onConfirm={() => flushMutation.mutate()}>

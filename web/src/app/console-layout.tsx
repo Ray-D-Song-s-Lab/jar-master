@@ -1,7 +1,7 @@
-import { DesktopOutlined, SwapOutlined } from '@ant-design/icons'
+import { CloseOutlined, SwapOutlined } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
 import type { MenuProps } from 'antd'
-import { Breadcrumb, Layout, Menu, Spin, Tabs, theme, Typography } from 'antd'
+import { Breadcrumb, Button, Layout, Menu, Spin, theme, Typography } from 'antd'
 import { useDocumentTitle } from '@uidotdev/usehooks'
 import { createElement, useCallback, useMemo, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
@@ -18,11 +18,6 @@ interface ConsoleTab {
   path: string
 }
 
-const headerItems: MenuProps['items'] = [
-  { key: 'console', icon: createElement(DesktopOutlined), label: '运维控制台' },
-  { key: 'devices', icon: createElement(SwapOutlined), label: '切换主机' },
-]
-
 const panelCache = new Map<string, React.ReactNode>()
 
 function TabPanel({ tabKey, active }: { tabKey: string; active: boolean }) {
@@ -30,7 +25,7 @@ function TabPanel({ tabKey, active }: { tabKey: string; active: boolean }) {
     panelCache.set(tabKey, renderConsolePage(tabKey))
   }
   return (
-    <div style={{ height: '100%', overflow: 'auto', paddingTop: 8, display: active ? 'block' : 'none' }}>
+    <div style={{ height: '100%', overflow: 'auto', display: active ? 'block' : 'none' }}>
       {panelCache.get(tabKey)}
     </div>
   )
@@ -77,10 +72,6 @@ export function ConsoleLayout() {
 
   const currentActiveKey = activeMenuItem?.tag ?? activeKey
 
-  const handleHeaderClick: MenuProps['onClick'] = ({ key }) => {
-    if (key === 'devices') navigate('/devices')
-  }
-
   const handleSiderClick: MenuProps['onClick'] = ({ key }) => {
     const item = menuItems.find(menuItem => menuItem.tag === key)
     if (item) openTab(item)
@@ -93,8 +84,7 @@ export function ConsoleLayout() {
     navigate(tab.path)
   }
 
-  const handleTabEdit = (targetKey: string | React.MouseEvent | React.KeyboardEvent, action: 'add' | 'remove') => {
-    if (action !== 'remove' || typeof targetKey !== 'string') return
+  const closeTab = useCallback((targetKey: string) => {
     panelCache.delete(targetKey)
     const nextTabs = tabs.filter(tab => tab.key !== targetKey)
     setTabs(nextTabs)
@@ -107,6 +97,25 @@ export function ConsoleLayout() {
     }
     setActiveKey(undefined)
     navigate(menuItems[0]?.path ?? '/devices', { replace: true })
+  }, [currentActiveKey, menuItems, navigate, tabs, visibleTabs])
+
+  const tabMenuItems = useMemo<MenuProps['items']>(() => visibleTabs.map(tab => ({
+    key: tab.key,
+    label: (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        {tab.label}
+        <CloseOutlined
+          onClick={event => {
+            event.stopPropagation()
+            closeTab(tab.key)
+          }}
+        />
+      </span>
+    ),
+  })), [closeTab, visibleTabs])
+
+  const handleTabMenuClick: MenuProps['onClick'] = ({ key }) => {
+    handleTabChange(key)
   }
 
   const activePageName = activeMenuItem?.name ?? ''
@@ -118,18 +127,19 @@ export function ConsoleLayout() {
   return (
     <Layout style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <ConsoleTitle version={configQuery.data?.version} />
-      <Header style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-        <Typography.Title level={4} style={{ color: '#fff', margin: 0, marginRight: 24, whiteSpace: 'nowrap' }}>
-          JarManage{configQuery.data?.version ? ` ${configQuery.data.version}` : ''}
+      <Header style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '0 16px', flexShrink: 0 }}>
+        <Typography.Title level={4} style={{ color: '#fff', margin: 0, whiteSpace: 'nowrap', flexShrink: 0 }}>
+          ARGUS
         </Typography.Title>
         <Menu
           theme="dark"
           mode="horizontal"
-          selectedKeys={['console']}
-          items={headerItems}
-          style={{ flex: 1, minWidth: 0 }}
-          onClick={handleHeaderClick}
+          selectedKeys={currentActiveKey ? [currentActiveKey] : []}
+          items={tabMenuItems}
+          style={{ flex: 1, minWidth: 0, borderBottom: 'none' }}
+          onClick={handleTabMenuClick}
         />
+        <Button ghost icon={<SwapOutlined />} style={{ flexShrink: 0 }} onClick={() => navigate('/devices')}>切换主机</Button>
       </Header>
       <Layout style={{ flex: 1, minHeight: 0 }}>
         <Sider width={200} style={{ background: colorBgContainer }}>
@@ -156,7 +166,7 @@ export function ConsoleLayout() {
           <Breadcrumb
             style={{ margin: '16px 0', flexShrink: 0 }}
             items={[
-              { title: 'JarManage' },
+              { title: 'ARGUS' },
               { title: device.deviceName },
               ...(activePageName ? [{ title: activePageName }] : []),
             ]}
@@ -165,30 +175,16 @@ export function ConsoleLayout() {
             style={{
               flex: 1,
               minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              padding: 16,
+              padding: '12px 16px 16px',
               margin: 0,
               background: colorBgContainer,
               borderRadius: borderRadiusLG,
-              overflow: 'hidden',
+              overflow: 'auto',
             }}
           >
-            <Tabs
-              hideAdd
-              type="editable-card"
-              destroyOnHidden={false}
-              activeKey={currentActiveKey}
-              style={{ flex: 1, minHeight: 0 }}
-              items={visibleTabs.map(tab => ({
-                key: tab.key,
-                label: tab.label,
-                closable: true,
-                children: <TabPanel tabKey={tab.key} active={tab.key === currentActiveKey} />,
-              }))}
-              onChange={handleTabChange}
-              onEdit={handleTabEdit}
-            />
+            {visibleTabs.map(tab => (
+              <TabPanel key={tab.key} tabKey={tab.key} active={tab.key === currentActiveKey} />
+            ))}
           </Content>
         </Layout>
       </Layout>

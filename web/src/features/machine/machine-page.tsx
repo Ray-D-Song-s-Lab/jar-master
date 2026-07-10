@@ -16,7 +16,13 @@ export function MachinePage() {
     queryFn: getMachineUsage,
     refetchInterval: refreshEnabled ? 2_000 : false,
   })
-  if (detailQuery.isLoading || usageQuery.isLoading) return <Spin />
+  if (detailQuery.isLoading || usageQuery.isLoading) {
+    return (
+      <div className="flex h-full min-h-48 items-center justify-center">
+        <Spin size="large" />
+      </div>
+    )
+  }
   if (detailQuery.error || usageQuery.error) return <Alert type="error" message={(detailQuery.error ?? usageQuery.error)?.message} />
 
   const detail = detailQuery.data
@@ -25,8 +31,7 @@ export function MachinePage() {
 
   return (
     <Space orientation="vertical" size="large" className="w-full">
-      <div className="flex items-center justify-between gap-4">
-        <Typography.Title level={2} className="!mb-0">服务器监控</Typography.Title>
+      <div className="flex items-center justify-end gap-4">
         <Space wrap>
           <Button onClick={() => setConfigType('base')}>查看标准配置</Button>
           <Button danger onClick={() => setConfigType('custom')}>编辑个性化配置</Button>
