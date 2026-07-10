@@ -1,0 +1,55 @@
+export const LOCAL_DEVICE_ID = 'localhost'
+
+const storageKey = 'jarmanage-device'
+
+export interface DeviceTarget {
+  deviceID: string
+  deviceName: string
+  deviceVisitAddress: string
+  deviceUserName: string
+  devicePassword: string
+}
+
+function getContextPath() {
+  const cookie = document.cookie.split('; ').find(item => item.startsWith('jarmanage-contextPath='))
+  return cookie ? decodeURIComponent(cookie.split('=').slice(1).join('=')) : '/'
+}
+
+function withTrailingSlash(value: string) {
+  return value.endsWith('/') ? value : `${value}/`
+}
+
+export function getLocalBaseUrl() {
+  return new URL(getContextPath(), window.location.origin).toString()
+}
+
+export function getActiveDevice() {
+  const value = sessionStorage.getItem(storageKey)
+  return value ? JSON.parse(value) as DeviceTarget : null
+}
+
+export function setActiveDevice(device: DeviceTarget | null) {
+  if (device) {
+    sessionStorage.setItem(storageKey, JSON.stringify(device))
+  } else {
+    sessionStorage.removeItem(storageKey)
+  }
+}
+
+export function getApiBaseUrl() {
+  const device = getActiveDevice()
+  return device?.deviceID === LOCAL_DEVICE_ID ? getLocalBaseUrl() : device ? withTrailingSlash(device.deviceVisitAddress) : getLocalBaseUrl()
+}
+
+export function getAuthorization() {
+  const device = getActiveDevice()
+  return device && device.deviceID !== LOCAL_DEVICE_ID
+    ? `Basic ${btoa(`${device.deviceUserName}:${device.devicePassword}`)}`
+    : undefined
+}
+
+export function getWebSocketUrl(path: string) {
+  const baseUrl = new URL(path, getApiBaseUrl())
+  baseUrl.protocol = baseUrl.protocol === 'https:' ? 'wss:' : 'ws:'
+  return baseUrl.toString()
+}
