@@ -25,32 +25,11 @@ const PAGE_COMPONENTS: Record<string, ComponentType> = {
   FireWall: FirewallPage,
   Service: ServicePage,
   WebSSH: SshPage,
-}
-
-const EXTRA_PAGE_COMPONENTS: Record<string, ComponentType> = {
-  '/console/groups': GroupPage,
-  '/console/manage': ManagePage,
-}
-
-const EXTRA_PAGE_LABELS: Record<string, string> = {
-  '/console/groups': '分类管理',
-  '/console/manage': '导入导出',
-}
-
-export function isExtraConsolePath(path: string) {
-  return path in EXTRA_PAGE_COMPONENTS
-}
-
-export function getExtraPageLabel(path: string) {
-  return EXTRA_PAGE_LABELS[path] ?? path
+  Groups: GroupPage,
+  Manage: ManagePage,
 }
 
 export function renderConsolePage(tag: string): ReactNode {
   const Component = PAGE_COMPONENTS[tag]
-  return Component ? <Component /> : null
-}
-
-export function renderConsolePageByPath(path: string): ReactNode {
-  const Component = EXTRA_PAGE_COMPONENTS[path]
   return Component ? <Component /> : null
 }

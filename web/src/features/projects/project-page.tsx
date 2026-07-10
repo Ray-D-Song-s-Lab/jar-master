@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Spin, Tag, Typography } from 'antd'
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { listGroups } from '../groups/api.ts'
 import { listServices } from '../services/api.ts'
 import { deleteProject, listProjects, saveProject } from './api.ts'
@@ -10,6 +11,8 @@ import { CommandModal } from '../commands/command-modal.tsx'
 import { ConfigModal } from '../configs/config-modal.tsx'
 import { VersionModal } from '../versions/version-modal.tsx'
 import { ProjectFileModal } from '../project-files/project-file-modal.tsx'
+import { ProjectInfoModal } from './project-info-modal.tsx'
+import { ServiceAddressLink } from '../shared/service-address.tsx'
 
 interface ProjectFormValues extends Omit<Project, 'projectID' | 'groupGuid' | 'dependService' | 'sortNum'> {
   sortNum: number
@@ -58,9 +61,10 @@ function ProjectModal({ project, onClose }: { project: Project | null; onClose: 
   </Modal>
 }
 
-const statusColor: Record<string, string> = { 未上传: 'default', 未安装: 'warning', 已停止: 'error', 运行中: 'success' }
+const statusColor: Record<string, string> = { 未上传: 'default', 未安装: 'warning', 已停止: 'error', 运行中: 'success', 启动中: 'processing', 停止中: 'processing' }
 
 export function ProjectPage() {
+  const navigate = useNavigate()
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const groupsQuery = useQuery({ queryKey: ['groups'], queryFn: listGroups })
@@ -77,8 +81,15 @@ export function ProjectPage() {
   })
   const search = () => setFilters({ projectName, groupGuid: groupGuid.join('|'), projectStatus })
   return <Space orientation="vertical" size="large" className="w-full">
-    <div className="flex items-center justify-between gap-4"><Typography.Title level={2} className="!mb-0">Jar 包部署</Typography.Title><Button type="primary" onClick={() => setEditingProject(null)}>新增项目</Button></div>
-    <div className="flex flex-wrap gap-2"><Input className="w-52" value={projectName} placeholder="项目名称" onChange={event => setProjectName(event.target.value)} onPressEnter={search} /><Select className="min-w-52" mode="multiple" allowClear value={groupGuid} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroupGuid} /><Select className="w-32" allowClear value={projectStatus || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中'].map(value => ({ value }))} onChange={value => setProjectStatus(value ?? '')} /><Button type="primary" onClick={search}>搜索</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <Typography.Title level={2} className="!mb-0">Jar 包部署</Typography.Title>
+      <Space wrap>
+        <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
+        <Button onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>
+        <Button type="primary" onClick={() => setEditingProject(null)}>新增项目</Button>
+      </Space>
+    </div>
+    <div className="flex flex-wrap gap-2"><Input className="w-52" value={projectName} placeholder="项目名称" onChange={event => setProjectName(event.target.value)} onPressEnter={search} /><Select className="min-w-52" mode="multiple" allowClear value={groupGuid} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroupGuid} /><Select className="w-32" allowClear value={projectStatus || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setProjectStatus(value ?? '')} /><Button type="primary" onClick={search}>搜索</Button></div>
     {projectsQuery.isLoading ? <Spin /> : projectsQuery.error ? <Alert type="error" message={projectsQuery.error.message} /> : <div className="grid gap-4 xl:grid-cols-2">{projectsQuery.data?.map(project => <ProjectCard key={project.projectID} project={project} deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID} onEdit={() => setEditingProject(project)} onDelete={() => deleteMutation.mutate(project.projectID)} />)}</div>}
     {editingProject !== undefined && <ProjectModal project={editingProject} onClose={() => setEditingProject(undefined)} />}
   </Space>
@@ -89,10 +100,14 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
   const [configsOpen, setConfigsOpen] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
+  const transitional = project.projectStatus === '启动中' || project.projectStatus === '停止中'
   return <Card title={project.projectName} extra={<Tag color={statusColor[project.projectStatus]}>{project.projectStatus}</Tag>}>
     <Descriptions size="small" column={2} items={[
       { key: 'service', label: '服务名称', children: project.serviceName },
       { key: 'port', label: '端口', children: project.depolyPort || '-' },
+      { key: 'address', label: '服务地址', children: project.depolyPort ? <ServiceAddressLink port={project.depolyPort} /> : '-' },
+      { key: 'jdk', label: 'JDK 路径', children: project.javaHome || '-' },
       { key: 'group', label: '分类', children: project.groupName || '-' },
       { key: 'sort', label: '排序', children: project.sortNum },
       { key: 'created', label: '创建时间', children: project.createDate },
@@ -100,7 +115,8 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
       { key: 'dependencies', label: '服务依赖', span: 2, children: project.dependService || '-' },
       { key: 'remark', label: '部署备注', span: 2, children: project.depolyRemark || '-' },
     ]} />
-    {(project.projectStatus === '未上传' || project.projectStatus === '未安装') && <Space className="mt-4"><Button onClick={onEdit}>编辑</Button><Popconfirm title="确认删除此项目？" okText="删除" cancelText="取消" onConfirm={onDelete}><Button danger loading={deleting}>删除</Button></Popconfirm></Space>}
+    {!transitional && (project.projectStatus === '未上传' || project.projectStatus === '未安装') && <Space className="mt-4"><Button onClick={onEdit}>编辑</Button><Popconfirm title="确认删除此项目？" okText="删除" cancelText="取消" onConfirm={onDelete}><Button danger loading={deleting}>删除</Button></Popconfirm></Space>}
+    {!transitional && !['未上传', '未安装'].includes(project.projectStatus) && <Space className="mt-4"><Button onClick={() => setInfoOpen(true)}>修改信息</Button></Space>}
     <DeploymentActions project={project} />
     <Button className="mt-4" onClick={() => setCommandsOpen(true)}>项目脚本（{project.commandCount}）</Button>
     <Button className="ml-2 mt-4" onClick={() => setConfigsOpen(true)}>配置文件（{project.configFileCount}）</Button>
@@ -110,5 +126,6 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
     {configsOpen && <ConfigModal projectID={project.projectID} onClose={() => setConfigsOpen(false)} />}
     {versionsOpen && <VersionModal projectID={project.projectID} onClose={() => setVersionsOpen(false)} />}
     {filesOpen && <ProjectFileModal projectID={project.projectID} onClose={() => setFilesOpen(false)} />}
+    {infoOpen && <ProjectInfoModal projectID={project.projectID} onClose={() => setInfoOpen(false)} />}
   </Card>
 }

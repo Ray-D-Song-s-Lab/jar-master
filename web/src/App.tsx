@@ -2,7 +2,7 @@ import { App as AntdApp, ConfigProvider, theme } from 'antd'
 import { useDocumentTitle } from '@uidotdev/usehooks'
 import { Navigate, Route, Routes } from 'react-router'
 import { ConsoleLayout } from './app/console-layout.tsx'
-import { ConsoleHome, NotFound } from './app/pages.tsx'
+import { ConsoleHome, NotFound, RedisConfigError, RedisDisabledError, ServerError } from './app/pages.tsx'
 import { DevicePage } from './features/devices/device-page.tsx'
 import { MachinePage } from './features/machine/machine-page.tsx'
 import { GroupPage } from './features/groups/group-page.tsx'
@@ -47,6 +47,9 @@ function App() {
             <Route path="nginx" element={<NginxPage />} />
             <Route path="static" element={<StaticPage />} />
           </Route>
+          <Route path="/error/500" element={<ServerError />} />
+          <Route path="/error/602" element={<RedisDisabledError />} />
+          <Route path="/error/603" element={<RedisConfigError />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </AntdApp>

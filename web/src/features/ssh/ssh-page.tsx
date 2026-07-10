@@ -6,6 +6,17 @@ import { getLocalWebSocketUrl } from '../../api/device-target.ts'
 
 interface ConnectionOptions { host: string; port: number; username: string; password: string; operate: 'connect' }
 
+const storageKey = 'jarmanage-ssh-connect'
+
+function loadSavedConnection(): Partial<ConnectionOptions> | undefined {
+  const value = localStorage.getItem(storageKey)
+  return value ? JSON.parse(value) as Partial<ConnectionOptions> : undefined
+}
+
+function saveConnection(values: ConnectionOptions) {
+  localStorage.setItem(storageKey, JSON.stringify(values))
+}
+
 function SshTerminal({ options, onClose }: { options: ConnectionOptions; onClose: () => void }) {
   const terminalRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string>()
@@ -47,6 +58,28 @@ function SshTerminal({ options, onClose }: { options: ConnectionOptions; onClose
 export function SshPage() {
   const [form] = Form.useForm<ConnectionOptions>()
   const [options, setOptions] = useState<ConnectionOptions>()
+  const saved = loadSavedConnection()
+
   if (options) return <SshTerminal options={options} onClose={() => setOptions(undefined)} />
-  return <Card className="mx-auto max-w-xl" title="SSH 终端"><Form form={form} layout="vertical" initialValues={{ port: 22, username: 'root' }} onFinish={values => setOptions({ ...values, operate: 'connect' })}><Form.Item label="主机" name="host" rules={[{ required: true, message: '请输入主机地址' }]}><Input autoFocus /></Form.Item><Form.Item label="端口" name="port" rules={[{ required: true, message: '请输入端口' }]}><InputNumber className="w-full" min={1} max={65535} /></Form.Item><Form.Item label="账号" name="username" rules={[{ required: true, message: '请输入账号' }]}><Input autoComplete="username" /></Form.Item><Form.Item label="密码" name="password" rules={[{ required: true, message: '请输入密码' }]}><Input.Password autoComplete="current-password" /></Form.Item><Button htmlType="submit" type="primary">连接</Button></Form></Card>
+
+  return (
+    <Card className="mx-auto max-w-xl" title="SSH 终端">
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ port: saved?.port ?? 22, username: saved?.username ?? 'root', host: saved?.host ?? '', password: saved?.password ?? '' }}
+        onFinish={values => {
+          const connection = { ...values, operate: 'connect' as const }
+          saveConnection(connection)
+          setOptions(connection)
+        }}
+      >
+        <Form.Item label="主机" name="host" rules={[{ required: true, message: '请输入主机地址' }]}><Input autoFocus /></Form.Item>
+        <Form.Item label="端口" name="port" rules={[{ required: true, message: '请输入端口' }]}><InputNumber className="w-full" min={1} max={65535} /></Form.Item>
+        <Form.Item label="账号" name="username" rules={[{ required: true, message: '请输入账号' }]}><Input autoComplete="username" /></Form.Item>
+        <Form.Item label="密码" name="password" rules={[{ required: true, message: '请输入密码' }]}><Input.Password autoComplete="current-password" /></Form.Item>
+        <Button htmlType="submit" type="primary">连接</Button>
+      </Form>
+    </Card>
+  )
 }

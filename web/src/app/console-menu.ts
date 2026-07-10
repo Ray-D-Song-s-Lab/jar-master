@@ -7,9 +7,11 @@ import {
   ConsoleSqlOutlined,
   DesktopOutlined,
   FileOutlined,
+  ImportOutlined,
   SafetyOutlined,
   SettingOutlined,
   ShareAltOutlined,
+  TeamOutlined,
 } from '@ant-design/icons'
 
 export interface ConsoleMenuItem {
@@ -33,11 +35,20 @@ export const CONSOLE_MENU_ITEMS: ConsoleMenuItem[] = [
   { tag: 'WebSSH', name: 'SSH终端', path: '/console/ssh', icon: ConsoleSqlOutlined },
 ]
 
+export const EXTRA_CONSOLE_MENU_ITEMS: ConsoleMenuItem[] = [
+  { tag: 'Groups', name: '分类管理', path: '/console/groups', icon: TeamOutlined },
+  { tag: 'Manage', name: '导入导出', path: '/console/manage', icon: ImportOutlined },
+]
+
 export function filterMenuItems(menuList: string) {
   const enabled = new Set(menuList.split(';').map(item => item.trim()).filter(Boolean))
   return CONSOLE_MENU_ITEMS.filter(item => enabled.has(item.tag))
 }
 
-export function findMenuItemByPath(path: string, menuItems = CONSOLE_MENU_ITEMS) {
+export function getConsoleMenuItems(menuList: string) {
+  return [...filterMenuItems(menuList), ...EXTRA_CONSOLE_MENU_ITEMS]
+}
+
+export function findMenuItemByPath(path: string, menuItems: ConsoleMenuItem[]) {
   return menuItems.find(item => item.path === path)
 }

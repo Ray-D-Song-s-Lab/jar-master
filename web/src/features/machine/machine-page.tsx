@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Descriptions, Progress, Space, Spin, Switch, Table, Typography } from 'antd'
+import { Alert, Button, Card, Descriptions, Progress, Space, Spin, Switch, Table, Typography } from 'antd'
 import { useState } from 'react'
+import { AppConfigModal } from '../app-config/app-config-modal.tsx'
 import { getMachineDetail, getMachineUsage } from './api.ts'
 import type { MachineDetail } from './api.ts'
 
@@ -8,6 +9,7 @@ const formatGb = (value: number) => `${value} GB`
 
 export function MachinePage() {
   const [refreshEnabled, setRefreshEnabled] = useState(false)
+  const [configType, setConfigType] = useState<'base' | 'custom'>()
   const detailQuery = useQuery({ queryKey: ['machine', 'detail'], queryFn: getMachineDetail })
   const usageQuery = useQuery({
     queryKey: ['machine', 'usage'],
@@ -25,7 +27,12 @@ export function MachinePage() {
     <Space orientation="vertical" size="large" className="w-full">
       <div className="flex items-center justify-between gap-4">
         <Typography.Title level={2} className="!mb-0">服务器监控</Typography.Title>
-        <Space><Typography.Text>自动刷新</Typography.Text><Switch checked={refreshEnabled} onChange={setRefreshEnabled} /></Space>
+        <Space wrap>
+          <Button onClick={() => setConfigType('base')}>查看标准配置</Button>
+          <Button danger onClick={() => setConfigType('custom')}>编辑个性化配置</Button>
+          <Typography.Text>自动刷新</Typography.Text>
+          <Switch checked={refreshEnabled} onChange={setRefreshEnabled} />
+        </Space>
       </div>
       <Card title="服务器信息">
         <Descriptions column={{ xs: 1, sm: 2 }} items={[
@@ -59,6 +66,7 @@ export function MachinePage() {
           ]}
         />
       </Card>
+      {configType && <AppConfigModal type={configType} onClose={() => setConfigType(undefined)} />}
     </Space>
   )
 }

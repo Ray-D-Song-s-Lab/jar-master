@@ -27,5 +27,6 @@ export interface ProjectSummary extends Project {
 }
 
 export const listProjects = (params: Pick<ProjectSummary, 'projectName' | 'groupGuid' | 'projectStatus'>) => post<{ obj: ProjectSummary[] }>('api/project/list', params).then(data => data.obj)
+export const getProject = (projectID: string) => post<{ obj: Project }>('api/project/detail', { projectID }).then(data => data.obj)
 export const saveProject = (project: Project) => post<void>(project.projectID ? 'api/project/update' : 'api/project/insert', project)
 export const deleteProject = (projectID: string) => post<void>('api/project/delete', { projectID })
