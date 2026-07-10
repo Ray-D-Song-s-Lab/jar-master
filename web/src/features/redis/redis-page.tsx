@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Form, Input, InputNumber, Layout, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Form, Input, InputNumber, Menu, Modal, Popconfirm, Select, Space, Spin, Table, Tag, Typography, theme } from 'antd'
+import type { MenuProps } from 'antd'
 import { useEffect, useState } from 'react'
 import {
   addRedisKey,
@@ -181,6 +182,7 @@ function ValueModal({ dbIndex, redisKey, onClose }: { dbIndex: number; redisKey:
 export function RedisPage() {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
+  const { token: { colorBorderSecondary } } = theme.useToken()
   const [dbIndex, setDbIndex] = useState(0)
   const [pattern, setPattern] = useState('')
   const [search, setSearch] = useState('')
@@ -209,65 +211,117 @@ export function RedisPage() {
     onError: error => message.error(error.message),
   })
 
+  const dbMenuItems: MenuProps['items'] = dbsQuery.data?.map(db => ({
+    key: String(db.dbIndex),
+    label: `${db.dbName} [${db.keyCount}]`,
+  }))
+
+  const handleDbSelect: MenuProps['onClick'] = ({ key }) => {
+    setDbIndex(Number(key))
+    setPageIndex(1)
+  }
+
+  const handleSearch = () => {
+    setSearch(pattern)
+    setPageIndex(1)
+  }
+
   return (
-    <Layout style={{ minHeight: 480 }}>
-      <Layout.Sider width={180} theme="light" className="border-r">
-        <Typography.Title level={5} className="p-3">数据库</Typography.Title>
-        {dbsQuery.data?.map(db => (
-          <Button key={db.dbIndex} className="w-full !text-left" type={db.dbIndex === dbIndex ? 'primary' : 'text'} onClick={() => { setDbIndex(db.dbIndex); setPageIndex(1) }}>
-            {db.dbName} [{db.keyCount}]
-          </Button>
-        ))}
-      </Layout.Sider>
-      <Layout.Content className="p-6">
-        <Space orientation="vertical" size="large" className="w-full">
-          <div className="flex items-center justify-end">
-            <Space>
-              <Button type="primary" onClick={() => setAdding(true)}>添加 Key</Button>
-              <Popconfirm title="确认清空当前数据库？" okText="清空" cancelText="取消" onConfirm={() => flushMutation.mutate()}>
-                <Button danger loading={flushMutation.isPending}>清除 DB</Button>
-              </Popconfirm>
-            </Space>
+    <div
+      className="flex h-full min-h-0"
+      style={{ margin: '-12px -16px -16px', height: 'calc(100% + 28px)' }}
+    >
+      <aside
+        className="flex w-44 shrink-0 flex-col"
+        style={{ borderRight: `1px solid ${colorBorderSecondary}` }}
+      >
+        <div className="px-4 py-3">
+          <Typography.Text type="secondary">数据库</Typography.Text>
+        </div>
+        {dbsQuery.isLoading ? (
+          <div className="flex flex-1 items-center justify-center py-8">
+            <Spin />
           </div>
+        ) : dbsQuery.error ? (
+          <div className="px-3">
+            <Alert type="error" message={dbsQuery.error.message} />
+          </div>
+        ) : (
+          <Menu
+            mode="inline"
+            selectedKeys={[String(dbIndex)]}
+            items={dbMenuItems}
+            style={{ flex: 1, borderInlineEnd: 0, overflow: 'auto' }}
+            onClick={handleDbSelect}
+          />
+        )}
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Space.Compact>
-            <Input value={pattern} placeholder="Key 模式，例如 user:*" onChange={event => setPattern(event.target.value)} onPressEnter={() => { setSearch(pattern); setPageIndex(1) }} />
-            <Button type="primary" onClick={() => { setSearch(pattern); setPageIndex(1) }}>搜索</Button>
-          </Space.Compact>
-          {keysQuery.error ? <Alert type="error" message={keysQuery.error.message} /> : (
-            <Table<RedisKey>
-              loading={keysQuery.isLoading}
-              dataSource={keysQuery.data?.rows}
-              rowKey="key"
-              pagination={{
-                current: pageIndex,
-                pageSize,
-                total: keysQuery.data?.total ?? 0,
-                showSizeChanger: false,
-                onChange: setPageIndex,
-              }}
-              columns={[
-                { title: 'Key', dataIndex: 'key' },
-                { title: '类型', dataIndex: 'keyType', width: 120 },
-                { title: '过期时间', dataIndex: 'keyExpire', width: 160 },
-                {
-                  title: '操作',
-                  width: 180,
-                  render: (_, key) => (
-                    <Space>
-                      <Button size="small" onClick={() => setEditing(key)}>查看/编辑</Button>
-                      <Popconfirm title="确认删除此 Key？" okText="删除" cancelText="取消" onConfirm={() => deleteMutation.mutate(key.key)}>
-                        <Button danger size="small">删除</Button>
-                      </Popconfirm>
-                    </Space>
-                  ),
-                },
-              ]}
+            <Input
+              className="w-80"
+              value={pattern}
+              placeholder="Key 模式，例如 user:*"
+              onChange={event => setPattern(event.target.value)}
+              onPressEnter={handleSearch}
             />
-          )}
-        </Space>
-      </Layout.Content>
+            <Button type="primary" onClick={handleSearch}>搜索</Button>
+          </Space.Compact>
+          <Space>
+            <Button type="primary" onClick={() => setAdding(true)}>添加 Key</Button>
+            <Popconfirm title="确认清空当前数据库？" okText="清空" cancelText="取消" onConfirm={() => flushMutation.mutate()}>
+              <Button danger loading={flushMutation.isPending}>清除 DB</Button>
+            </Popconfirm>
+          </Space>
+        </div>
+        {keysQuery.error ? (
+          <Alert type="error" message={keysQuery.error.message} />
+        ) : (
+          <Table<RedisKey>
+            loading={keysQuery.isLoading}
+            dataSource={keysQuery.data?.rows}
+            rowKey="key"
+            locale={{ emptyText: '暂无数据' }}
+            pagination={{
+              current: pageIndex,
+              pageSize,
+              total: keysQuery.data?.total ?? 0,
+              showSizeChanger: false,
+              onChange: setPageIndex,
+            }}
+            columns={[
+              { title: 'Key', dataIndex: 'key', ellipsis: true },
+              {
+                title: '类型',
+                dataIndex: 'keyType',
+                width: 100,
+                render: value => <Tag>{value}</Tag>,
+              },
+              {
+                title: '过期时间',
+                dataIndex: 'keyExpire',
+                width: 120,
+                render: value => value === -1 ? '永久' : value,
+              },
+              {
+                title: '操作',
+                width: 180,
+                render: (_, key) => (
+                  <Space>
+                    <Button size="small" onClick={() => setEditing(key)}>查看/编辑</Button>
+                    <Popconfirm title="确认删除此 Key？" okText="删除" cancelText="取消" onConfirm={() => deleteMutation.mutate(key.key)}>
+                      <Button danger size="small">删除</Button>
+                    </Popconfirm>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        )}
+      </div>
       {editing && <ValueModal dbIndex={dbIndex} redisKey={editing} onClose={() => setEditing(undefined)} />}
       {adding && <AddKeyModal dbIndex={dbIndex} onClose={() => setAdding(false)} />}
-    </Layout>
+    </div>
   )
 }
