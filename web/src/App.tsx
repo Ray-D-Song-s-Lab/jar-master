@@ -10,6 +10,7 @@ import { ServicePage } from './features/services/service-page.tsx'
 import { ProxyPage } from './features/proxies/proxy-page.tsx'
 import { FirewallPage } from './features/firewall/firewall-page.tsx'
 import { ProjectPage } from './features/projects/project-page.tsx'
+import { WarPage } from './features/wars/war-page.tsx'
 
 function Title() {
   useDocumentTitle('JarManage')
@@ -32,6 +33,7 @@ function App() {
             <Route path="proxies" element={<ProxyPage />} />
             <Route path="firewall" element={<FirewallPage />} />
             <Route path="projects" element={<ProjectPage />} />
+            <Route path="wars" element={<WarPage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

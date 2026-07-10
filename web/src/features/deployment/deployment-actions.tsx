@@ -1,8 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Input, Modal, Progress, Select, Space, Spin, Switch, Typography } from 'antd'
 import { useRef, useState } from 'react'
-import type { ProjectSummary } from '../projects/api.ts'
 import { deployAction, getBackups, getDeploymentInfo, getRunningLog, recoverBackup, uploadDeployment, uploadPreDeployment } from './api.ts'
+
+export interface DeploymentProject {
+  projectID: string
+  projectStatus: string
+  lastDepolyDate: string
+  depolyType: string
+}
 
 function UploadButton({ accept, onUpload }: { accept: string; onUpload: (file: File, onProgress: (percent: number) => void) => Promise<void> }) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -43,7 +49,7 @@ function BackupModal({ projectID, onClose }: { projectID: string; onClose: () =>
   return <Modal destroyOnHidden open title="还原备份" okText="还原" okButtonProps={{ disabled: !backup, loading: mutation.isPending }} onCancel={onClose} onOk={() => mutation.mutate()}>{backupsQuery.isLoading ? <Spin /> : backupsQuery.error ? <Alert type="error" message={backupsQuery.error.message} /> : <Space direction="vertical" className="w-full"><Typography.Text type="secondary">上传新部署包时自动备份旧部署包，只保留最新 {backupsQuery.data?.backupcount} 条记录。</Typography.Text><Select value={backup} placeholder="选择备份" options={backupsQuery.data?.obj.map(value => ({ value }))} onChange={setBackup} /></Space>}</Modal>
 }
 
-export function DeploymentActions({ project }: { project: ProjectSummary }) {
+export function DeploymentActions({ project }: { project: DeploymentProject }) {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const [logOpen, setLogOpen] = useState(false)
@@ -55,5 +61,5 @@ export function DeploymentActions({ project }: { project: ProjectSummary }) {
     onError: error => message.error(error.message),
   })
   const status = project.projectStatus
-  return <><Space className="mt-4" wrap>{(status === '未上传' || status === '未安装' || status === '已停止') && <UploadButton accept=".jar" onUpload={(file, progress) => uploadDeployment(project.projectID, file, progress)} />}{status === '未安装' && <Button loading={actionMutation.isPending} onClick={() => actionMutation.mutate('install')}>安装</Button>}{status === '已停止' && <><Button loading={actionMutation.isPending} onClick={() => actionMutation.mutate('start')}>启动</Button><Button danger loading={actionMutation.isPending} onClick={() => actionMutation.mutate('uninstall')}>卸载</Button><Button onClick={() => setBackupOpen(true)}>还原备份</Button></>}{status === '运行中' && <><Button danger loading={actionMutation.isPending} onClick={() => actionMutation.mutate('stop')}>停止</Button><Button onClick={() => setPreUploadOpen(true)}>先传后更</Button></>}{project.lastDepolyDate && <Button onClick={() => setLogOpen(true)}>日志</Button>}</Space>{logOpen && <LogModal projectID={project.projectID} onClose={() => setLogOpen(false)} />}{preUploadOpen && <PreUploadModal projectID={project.projectID} onClose={() => setPreUploadOpen(false)} />}{backupOpen && <BackupModal projectID={project.projectID} onClose={() => setBackupOpen(false)} />}</>
+  return <><Space className="mt-4" wrap>{(status === '未上传' || status === '未安装' || status === '已停止') && <UploadButton accept={project.depolyType === 'war' ? '.war' : '.jar'} onUpload={(file, progress) => uploadDeployment(project.projectID, file, progress)} />}{status === '未安装' && <Button loading={actionMutation.isPending} onClick={() => actionMutation.mutate('install')}>安装</Button>}{status === '已停止' && <><Button loading={actionMutation.isPending} onClick={() => actionMutation.mutate('start')}>启动</Button><Button danger loading={actionMutation.isPending} onClick={() => actionMutation.mutate('uninstall')}>卸载</Button><Button onClick={() => setBackupOpen(true)}>还原备份</Button></>}{status === '运行中' && <><Button danger loading={actionMutation.isPending} onClick={() => actionMutation.mutate('stop')}>停止</Button><Button onClick={() => setPreUploadOpen(true)}>先传后更</Button></>}{project.lastDepolyDate && <Button onClick={() => setLogOpen(true)}>日志</Button>}</Space>{logOpen && <LogModal projectID={project.projectID} onClose={() => setLogOpen(false)} />}{preUploadOpen && <PreUploadModal projectID={project.projectID} onClose={() => setPreUploadOpen(false)} />}{backupOpen && <BackupModal projectID={project.projectID} onClose={() => setBackupOpen(false)} />}</>
 }
