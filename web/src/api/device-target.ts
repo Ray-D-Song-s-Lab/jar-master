@@ -10,6 +10,14 @@ export interface DeviceTarget {
   devicePassword: string
 }
 
+const localDevice: DeviceTarget = {
+  deviceID: LOCAL_DEVICE_ID,
+  deviceName: '本机',
+  deviceVisitAddress: '',
+  deviceUserName: '',
+  devicePassword: '',
+}
+
 function getContextPath() {
   const cookie = document.cookie.split('; ').find(item => item.startsWith('jarmanage-contextPath='))
   return cookie ? decodeURIComponent(cookie.split('=').slice(1).join('=')) : '/'
@@ -25,7 +33,7 @@ export function getLocalBaseUrl() {
 
 export function getActiveDevice() {
   const value = sessionStorage.getItem(storageKey)
-  return value ? JSON.parse(value) as DeviceTarget : null
+  return value ? JSON.parse(value) as DeviceTarget : localDevice
 }
 
 export function setActiveDevice(device: DeviceTarget | null) {
@@ -38,12 +46,12 @@ export function setActiveDevice(device: DeviceTarget | null) {
 
 export function getApiBaseUrl() {
   const device = getActiveDevice()
-  return device?.deviceID === LOCAL_DEVICE_ID ? getLocalBaseUrl() : device ? withTrailingSlash(device.deviceVisitAddress) : getLocalBaseUrl()
+  return device.deviceID === LOCAL_DEVICE_ID ? getLocalBaseUrl() : withTrailingSlash(device.deviceVisitAddress)
 }
 
 export function getAuthorization() {
   const device = getActiveDevice()
-  return device && device.deviceID !== LOCAL_DEVICE_ID
+  return device.deviceID !== LOCAL_DEVICE_ID
     ? `Basic ${btoa(`${device.deviceUserName}:${device.devicePassword}`)}`
     : undefined
 }

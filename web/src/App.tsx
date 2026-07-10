@@ -1,14 +1,28 @@
-import { Button } from 'antd'
-import { useState } from 'react'
+import { App as AntdApp, ConfigProvider } from 'antd'
+import { useDocumentTitle } from '@uidotdev/usehooks'
+import { Navigate, Route, Routes } from 'react-router'
+import { ConsoleLayout } from './app/console-layout.tsx'
+import { ConsoleHome, NotFound } from './app/pages.tsx'
+
+function Title() {
+  useDocumentTitle('JarManage')
+  return null
+}
 
 function App() {
-  const [count, setCount] = useState(0)
-
   return (
-    <>
-      <h1 className='text-red-300'>{count}</h1>
-      <Button onClick={() => setCount(prev => prev + 1)} type='primary'>add</Button>
-    </>
+    <ConfigProvider theme={{ token: { colorPrimary: '#1677ff', borderRadius: 6 } }}>
+      <AntdApp>
+        <Title />
+        <Routes>
+          <Route path="/" element={<Navigate to="/console" replace />} />
+          <Route path="/console" element={<ConsoleLayout />}>
+            <Route index element={<ConsoleHome />} />
+          </Route>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </AntdApp>
+    </ConfigProvider>
   )
 }
 
