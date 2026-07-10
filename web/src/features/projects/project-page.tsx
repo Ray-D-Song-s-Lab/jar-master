@@ -9,6 +9,7 @@ import { DeploymentActions } from '../deployment/deployment-actions.tsx'
 import { CommandModal } from '../commands/command-modal.tsx'
 import { ConfigModal } from '../configs/config-modal.tsx'
 import { VersionModal } from '../versions/version-modal.tsx'
+import { ProjectFileModal } from '../project-files/project-file-modal.tsx'
 
 interface ProjectFormValues extends Omit<Project, 'projectID' | 'groupGuid' | 'dependService' | 'sortNum'> {
   sortNum: number
@@ -87,6 +88,7 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
   const [commandsOpen, setCommandsOpen] = useState(false)
   const [configsOpen, setConfigsOpen] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
   return <Card title={project.projectName} extra={<Tag color={statusColor[project.projectStatus]}>{project.projectStatus}</Tag>}>
     <Descriptions size="small" column={2} items={[
       { key: 'service', label: '服务名称', children: project.serviceName },
@@ -102,9 +104,11 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
     <DeploymentActions project={project} />
     <Button className="mt-4" onClick={() => setCommandsOpen(true)}>项目脚本（{project.commandCount}）</Button>
     <Button className="ml-2 mt-4" onClick={() => setConfigsOpen(true)}>配置文件（{project.configFileCount}）</Button>
+    <Button className="ml-2 mt-4" onClick={() => setFilesOpen(true)}>项目文件</Button>
     {(project.projectStatus === '未安装' || project.projectStatus === '已停止') && <Button className="ml-2 mt-4" onClick={() => setVersionsOpen(true)}>版本管理</Button>}
     {commandsOpen && <CommandModal projectID={project.projectID} onClose={() => setCommandsOpen(false)} />}
     {configsOpen && <ConfigModal projectID={project.projectID} onClose={() => setConfigsOpen(false)} />}
     {versionsOpen && <VersionModal projectID={project.projectID} onClose={() => setVersionsOpen(false)} />}
+    {filesOpen && <ProjectFileModal projectID={project.projectID} onClose={() => setFilesOpen(false)} />}
   </Card>
 }
