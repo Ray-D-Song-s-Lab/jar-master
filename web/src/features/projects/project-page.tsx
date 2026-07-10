@@ -5,6 +5,7 @@ import { listGroups } from '../groups/api.ts'
 import { listServices } from '../services/api.ts'
 import { deleteProject, listProjects, saveProject } from './api.ts'
 import type { Project, ProjectSummary } from './api.ts'
+import { DeploymentActions } from '../deployment/deployment-actions.tsx'
 
 interface ProjectFormValues extends Omit<Project, 'projectID' | 'groupGuid' | 'dependService' | 'sortNum'> {
   sortNum: number
@@ -92,5 +93,6 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
       { key: 'remark', label: '部署备注', span: 2, children: project.depolyRemark || '-' },
     ]} />
     {(project.projectStatus === '未上传' || project.projectStatus === '未安装') && <Space className="mt-4"><Button onClick={onEdit}>编辑</Button><Popconfirm title="确认删除此项目？" okText="删除" cancelText="取消" onConfirm={onDelete}><Button danger loading={deleting}>删除</Button></Popconfirm></Space>}
+    <DeploymentActions project={project} />
   </Card>
 }
