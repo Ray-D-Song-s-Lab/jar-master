@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Space, Spin, Typography } from 'antd'
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Space, Typography } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { LOCAL_DEVICE_ID, setActiveDevice } from '../../api/device-target.ts'
@@ -104,7 +105,7 @@ export function DevicePage() {
         </div>
         <Button type="primary" onClick={() => setEditingDevice(null)}>新增主机</Button>
       </div>
-      {devicesQuery.isLoading ? <Spin /> : devicesQuery.error ? <Alert type="error" message={devicesQuery.error.message} /> : (
+      {devicesQuery.isLoading ? <CenteredSpin variant="section" /> : devicesQuery.error ? <Alert type="error" message={devicesQuery.error.message} /> : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {devices.map(device => (
             <Card key={device.deviceID} title={device.deviceName}>

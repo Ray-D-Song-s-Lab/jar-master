@@ -1,6 +1,7 @@
 import Editor from '@monaco-editor/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Form, Input, Modal, Space, Spin, Switch, Typography } from 'antd'
+import { Alert, App, Button, Form, Input, Modal, Space, Switch, Typography } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useEffect, useState } from 'react'
 import { post } from '../../api/client.ts'
 import { NginxFiles } from './nginx-files.tsx'
@@ -25,7 +26,7 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
   })
   return (
     <Modal destroyOnHidden open width={1100} title="编辑 nginx.conf" okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => mutation.mutate()}>
-      {query.isLoading ? <Spin /> : query.error ? <Alert type="error" message={query.error.message} /> : (
+      {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? <Alert type="error" message={query.error.message} /> : (
         <>
           <Space className="mb-3">
             <Typography.Text>保存后重载服务</Typography.Text>

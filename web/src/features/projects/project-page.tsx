@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Spin, Tag } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Tag } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { listGroups } from '../groups/api.ts'
@@ -42,7 +43,7 @@ function ProjectModal({ project, onClose }: { project: Project | null; onClose: 
   })
   const initialValues: ProjectFormValues = project ? { ...project, sortNum: Number(project.sortNum), groupGuid: split(project.groupGuid), dependService: split(project.dependService) } : defaults
   return <Modal destroyOnHidden width={820} open title={project ? '修改项目' : '新增项目'} okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => form.validateFields().then(values => mutation.mutate(values))}>
-    {groupsQuery.isLoading || servicesQuery.isLoading ? <Spin /> : <Form form={form} layout="vertical" initialValues={initialValues}>
+    {groupsQuery.isLoading || servicesQuery.isLoading ? <CenteredSpin variant="modal" /> : <Form form={form} layout="vertical" initialValues={initialValues}>
       <div className="grid gap-x-4 sm:grid-cols-2">
         <Form.Item label="所属分类" name="groupGuid"><Select mode="multiple" allowClear options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} /></Form.Item>
         <Form.Item label="服务隔离" name="needWatch" rules={[{ required: true }]}><Radio.Group options={[{ label: '是', value: '1' }, { label: '否', value: '2' }]} /></Form.Item>
@@ -89,7 +90,7 @@ export function ProjectPage() {
       </Space>
     </div>
     <div className="flex flex-wrap gap-2"><Input className="w-52" value={projectName} placeholder="项目名称" onChange={event => setProjectName(event.target.value)} onPressEnter={search} /><Select className="min-w-52" mode="multiple" allowClear value={groupGuid} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroupGuid} /><Select className="w-32" allowClear value={projectStatus || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setProjectStatus(value ?? '')} /><Button type="primary" onClick={search}>搜索</Button></div>
-    {projectsQuery.isLoading ? <Spin /> : projectsQuery.error ? <Alert type="error" message={projectsQuery.error.message} /> : <div className="grid gap-4 xl:grid-cols-2">{projectsQuery.data?.map(project => <ProjectCard key={project.projectID} project={project} deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID} onEdit={() => setEditingProject(project)} onDelete={() => deleteMutation.mutate(project.projectID)} />)}</div>}
+    {projectsQuery.isLoading ? <CenteredSpin variant="section" /> : projectsQuery.error ? <Alert type="error" message={projectsQuery.error.message} /> : <div className="grid gap-4 xl:grid-cols-2">{projectsQuery.data?.map(project => <ProjectCard key={project.projectID} project={project} deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID} onEdit={() => setEditingProject(project)} onDelete={() => deleteMutation.mutate(project.projectID)} />)}</div>}
     {editingProject !== undefined && <ProjectModal project={editingProject} onClose={() => setEditingProject(undefined)} />}
   </Space>
 }

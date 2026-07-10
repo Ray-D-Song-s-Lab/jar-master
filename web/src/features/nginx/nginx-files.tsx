@@ -1,6 +1,7 @@
 import Editor from '@monaco-editor/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Spin, Table } from 'antd'
+import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Table } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useRef, useState } from 'react'
 import { downloadUrl, post, upload } from '../../api/client.ts'
 import { getZipProgress } from '../files/system-api.ts'
@@ -28,7 +29,7 @@ function FileEditor({ prefix, fileName, onClose }: { prefix: string; fileName: s
   })
   return (
     <Modal destroyOnHidden open width={1100} title={fileName} okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => mutation.mutate()}>
-      {query.isLoading ? <Spin /> : query.error ? <Alert type="error" message={query.error.message} /> : (
+      {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? <Alert type="error" message={query.error.message} /> : (
         <Editor height="65vh" language={language(fileName)} theme="vs-dark" value={content ?? query.data} onChange={value => setContent(value ?? '')} options={{ minimap: { enabled: false }, wordWrap: 'on' }} />
       )}
     </Modal>

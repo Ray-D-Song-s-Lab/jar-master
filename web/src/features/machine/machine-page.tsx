@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Card, Descriptions, Progress, Space, Spin, Switch, Table, Typography } from 'antd'
+import { Alert, Button, Card, Descriptions, Progress, Space, Switch, Table, Typography } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useState } from 'react'
 import { AppConfigModal } from '../app-config/app-config-modal.tsx'
 import { getMachineDetail, getMachineUsage } from './api.ts'
@@ -16,13 +17,7 @@ export function MachinePage() {
     queryFn: getMachineUsage,
     refetchInterval: refreshEnabled ? 2_000 : false,
   })
-  if (detailQuery.isLoading || usageQuery.isLoading) {
-    return (
-      <div className="flex h-full min-h-48 items-center justify-center">
-        <Spin size="large" />
-      </div>
-    )
-  }
+  if (detailQuery.isLoading || usageQuery.isLoading) return <CenteredSpin />
   if (detailQuery.error || usageQuery.error) return <Alert type="error" message={(detailQuery.error ?? usageQuery.error)?.message} />
 
   const detail = detailQuery.data

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Form, Input, InputNumber, Modal, Select, Spin } from 'antd'
+import { Alert, App, Form, Input, InputNumber, Modal, Select } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useEffect } from 'react'
 import { listGroups } from '../groups/api.ts'
 import { getWar, saveWar, type WarProject } from '../wars/api.ts'
@@ -64,7 +65,7 @@ export function ProjectInfoModal({ projectID, kind = 'jar', onClose }: { project
       onCancel={onClose}
       onOk={() => form.validateFields().then(values => mutation.mutate(values))}
     >
-      {detailQuery.isLoading || groupsQuery.isLoading ? <Spin /> : detailQuery.error ? <Alert type="error" message={detailQuery.error.message} /> : (
+      {detailQuery.isLoading || groupsQuery.isLoading ? <CenteredSpin variant="modal" /> : detailQuery.error ? <Alert type="error" message={detailQuery.error.message} /> : (
         <Form form={form} layout="vertical">
           <Form.Item label="所属分类" name="groupGuid">
             <Select mode="multiple" allowClear options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} />

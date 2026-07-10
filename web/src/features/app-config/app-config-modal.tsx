@@ -1,6 +1,7 @@
 import Editor from '@monaco-editor/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Alert, App, Modal, Spin } from 'antd'
+import { Alert, App, Modal } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useState } from 'react'
 import { getAppConfig, saveAppConfig } from './api.ts'
 
@@ -27,7 +28,7 @@ export function AppConfigModal({ type, onClose }: { type: 'base' | 'custom'; onC
       onCancel={onClose}
       onOk={() => mutation.mutate()}
     >
-      {query.isLoading ? <Spin /> : query.error ? <Alert type="error" message={query.error.message} /> : (
+      {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? <Alert type="error" message={query.error.message} /> : (
         <Editor
           height="65vh"
           language="yaml"

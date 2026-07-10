@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Tag } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Tag } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CommandModal } from '../commands/command-modal.tsx'
@@ -40,7 +41,7 @@ function WarModal({ project, onClose }: { project: WarProject | null; onClose: (
   const initial: WarForm = project ? { ...project, groupGuid: split(project.groupGuid), dependService: split(project.dependService), sortNum: Number(project.sortNum), initMemorySize: Number(project.initMemorySize), maxMemorySize: Number(project.maxMemorySize) } : defaults
   return (
     <Modal destroyOnHidden width={820} open title={project ? '修改项目' : '新增项目'} okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => form.validateFields().then(values => mutation.mutate(values))}>
-      {groupsQuery.isLoading || servicesQuery.isLoading ? <Spin /> : (
+      {groupsQuery.isLoading || servicesQuery.isLoading ? <CenteredSpin variant="modal" /> : (
         <Form form={form} layout="vertical" initialValues={initial}>
           <div className="grid gap-x-4 sm:grid-cols-2">
             <Form.Item label="所属分类" name="groupGuid"><Select mode="multiple" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} /></Form.Item>
@@ -97,7 +98,7 @@ export function WarPage() {
         <Select className="w-32" allowClear value={status || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setStatus(value ?? '')} />
         <Button type="primary" onClick={search}>搜索</Button>
       </div>
-      {warsQuery.isLoading ? <Spin /> : warsQuery.error ? <Alert type="error" message={warsQuery.error.message} /> : (
+      {warsQuery.isLoading ? <CenteredSpin variant="section" /> : warsQuery.error ? <Alert type="error" message={warsQuery.error.message} /> : (
         <div className="grid gap-4 xl:grid-cols-2">
           {warsQuery.data?.map(project => (
             <WarCard key={project.projectID} project={project} deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID} onEdit={() => setEditing(project)} onDelete={() => deleteMutation.mutate(project.projectID)} />

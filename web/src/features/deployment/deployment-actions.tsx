@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Input, Modal, Progress, Select, Space, Spin, Switch, Typography } from 'antd'
+import { Alert, App, Button, Input, Modal, Progress, Select, Space, Switch, Typography } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useRef, useState } from 'react'
 import { deployAction, getBackups, getDeploymentInfo, getRunningLog, recoverBackup, uploadDeployment, uploadPreDeployment } from './api.ts'
 
@@ -38,7 +39,7 @@ function PreUploadModal({ projectID, onClose }: { projectID: string; onClose: ()
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['projects'] }); message.success('替换并启动成功'); onClose() },
     onError: error => message.error(error.message),
   })
-  return <Modal destroyOnHidden open title="先传后更" onCancel={onClose} footer={null}>{infoQuery.isLoading ? <Spin /> : infoQuery.error ? <Alert type="error" message={infoQuery.error.message} /> : infoQuery.data && <Space orientation="vertical" className="w-full"><Input readOnly value={infoQuery.data.preFilePath} addonBefore="预上传文件" /><Input readOnly value={infoQuery.data.status} addonBefore="部署状态" /><UploadButton accept=".jar,.war" onUpload={(file, progress) => uploadPreDeployment(projectID, file, progress)} />{infoQuery.data.status === '运行中' && <Button danger onClick={() => deployAction('stop', projectID).then(() => infoQuery.refetch())}>停止服务</Button>}{infoQuery.data.status === '已停止' && infoQuery.data.preFilePath !== '未上传' && <Button type="primary" loading={mutation.isPending} onClick={() => mutation.mutate()}>替换启动</Button>}</Space>}</Modal>
+  return <Modal destroyOnHidden open title="先传后更" onCancel={onClose} footer={null}>{infoQuery.isLoading ? <CenteredSpin variant="modal" /> : infoQuery.error ? <Alert type="error" message={infoQuery.error.message} /> : infoQuery.data && <Space orientation="vertical" className="w-full"><Input readOnly value={infoQuery.data.preFilePath} addonBefore="预上传文件" /><Input readOnly value={infoQuery.data.status} addonBefore="部署状态" /><UploadButton accept=".jar,.war" onUpload={(file, progress) => uploadPreDeployment(projectID, file, progress)} />{infoQuery.data.status === '运行中' && <Button danger onClick={() => deployAction('stop', projectID).then(() => infoQuery.refetch())}>停止服务</Button>}{infoQuery.data.status === '已停止' && infoQuery.data.preFilePath !== '未上传' && <Button type="primary" loading={mutation.isPending} onClick={() => mutation.mutate()}>替换启动</Button>}</Space>}</Modal>
 }
 
 function BackupModal({ projectID, onClose }: { projectID: string; onClose: () => void }) {
@@ -46,7 +47,7 @@ function BackupModal({ projectID, onClose }: { projectID: string; onClose: () =>
   const [backup, setBackup] = useState<string>()
   const { message } = App.useApp()
   const mutation = useMutation({ mutationFn: () => recoverBackup(projectID, backup ?? ''), onSuccess: () => { message.success('还原成功'); onClose() }, onError: error => message.error(error.message) })
-  return <Modal destroyOnHidden open title="还原备份" okText="还原" okButtonProps={{ disabled: !backup, loading: mutation.isPending }} onCancel={onClose} onOk={() => mutation.mutate()}>{backupsQuery.isLoading ? <Spin /> : backupsQuery.error ? <Alert type="error" message={backupsQuery.error.message} /> : <Space orientation="vertical" className="w-full"><Typography.Text type="secondary">上传新部署包时自动备份旧部署包，只保留最新 {backupsQuery.data?.backupcount} 条记录。</Typography.Text><Select value={backup} placeholder="选择备份" options={backupsQuery.data?.obj.map(value => ({ value }))} onChange={setBackup} /></Space>}</Modal>
+  return <Modal destroyOnHidden open title="还原备份" okText="还原" okButtonProps={{ disabled: !backup, loading: mutation.isPending }} onCancel={onClose} onOk={() => mutation.mutate()}>{backupsQuery.isLoading ? <CenteredSpin variant="modal" /> : backupsQuery.error ? <Alert type="error" message={backupsQuery.error.message} /> : <Space orientation="vertical" className="w-full"><Typography.Text type="secondary">上传新部署包时自动备份旧部署包，只保留最新 {backupsQuery.data?.backupcount} 条记录。</Typography.Text><Select value={backup} placeholder="选择备份" options={backupsQuery.data?.obj.map(value => ({ value }))} onChange={setBackup} /></Space>}</Modal>
 }
 
 export function DeploymentActions({ project }: { project: DeploymentProject }) {

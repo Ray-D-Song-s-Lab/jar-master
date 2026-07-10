@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Table } from 'antd'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useRef, useState } from 'react'
 import { downloadUrl, post, upload } from '../../api/client.ts'
 import Editor from '@monaco-editor/react'
@@ -24,7 +25,7 @@ function Edit({ prefix, fileName, onClose }: { prefix: string; fileName: string;
   })
   return (
     <Modal destroyOnHidden open width={1100} title={fileName} okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => mutation.mutate()}>
-      {query.isLoading ? <Alert type="info" message="加载中" /> : query.error ? <Alert type="error" message={query.error.message} /> : (
+      {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? <Alert type="error" message={query.error.message} /> : (
         <Editor height="65vh" language={fileName.endsWith('.html') ? 'html' : fileName.endsWith('.css') ? 'css' : 'plaintext'} theme="vs-dark" value={content ?? query.data} onChange={value => setContent(value ?? '')} />
       )}
     </Modal>
