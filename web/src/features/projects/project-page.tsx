@@ -6,6 +6,7 @@ import { listServices } from '../services/api.ts'
 import { deleteProject, listProjects, saveProject } from './api.ts'
 import type { Project, ProjectSummary } from './api.ts'
 import { DeploymentActions } from '../deployment/deployment-actions.tsx'
+import { CommandModal } from '../commands/command-modal.tsx'
 
 interface ProjectFormValues extends Omit<Project, 'projectID' | 'groupGuid' | 'dependService' | 'sortNum'> {
   sortNum: number
@@ -81,6 +82,7 @@ export function ProjectPage() {
 }
 
 function ProjectCard({ project, deleting, onEdit, onDelete }: { project: ProjectSummary; deleting: boolean; onEdit: () => void; onDelete: () => void }) {
+  const [commandsOpen, setCommandsOpen] = useState(false)
   return <Card title={project.projectName} extra={<Tag color={statusColor[project.projectStatus]}>{project.projectStatus}</Tag>}>
     <Descriptions size="small" column={2} items={[
       { key: 'service', label: '服务名称', children: project.serviceName },
@@ -94,5 +96,7 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
     ]} />
     {(project.projectStatus === '未上传' || project.projectStatus === '未安装') && <Space className="mt-4"><Button onClick={onEdit}>编辑</Button><Popconfirm title="确认删除此项目？" okText="删除" cancelText="取消" onConfirm={onDelete}><Button danger loading={deleting}>删除</Button></Popconfirm></Space>}
     <DeploymentActions project={project} />
+    <Button className="mt-4" onClick={() => setCommandsOpen(true)}>项目脚本（{project.commandCount}）</Button>
+    {commandsOpen && <CommandModal projectID={project.projectID} onClose={() => setCommandsOpen(false)} />}
   </Card>
 }
