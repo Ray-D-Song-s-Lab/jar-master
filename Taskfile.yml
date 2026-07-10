@@ -28,7 +28,7 @@ tasks:
       - task: build:linux-amd64
       - task: build:linux-arm64
 
-  build:local:
+  build:
     desc: Build for current platform
     deps: [clean]
     cmds:
