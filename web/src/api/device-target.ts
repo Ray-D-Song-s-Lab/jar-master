@@ -57,7 +57,15 @@ export function getAuthorization() {
 }
 
 export function getWebSocketUrl(path: string) {
-  const baseUrl = new URL(path, getApiBaseUrl())
+  return toWebSocketUrl(path, getApiBaseUrl())
+}
+
+export function getLocalWebSocketUrl(path: string) {
+  return toWebSocketUrl(path, getLocalBaseUrl())
+}
+
+function toWebSocketUrl(path: string, base: string) {
+  const baseUrl = new URL(path, base)
   baseUrl.protocol = baseUrl.protocol === 'https:' ? 'wss:' : 'ws:'
   return baseUrl.toString()
 }

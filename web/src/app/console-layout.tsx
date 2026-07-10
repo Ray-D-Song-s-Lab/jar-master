@@ -19,6 +19,7 @@ export function ConsoleLayout() {
           <Link className="text-slate-300 hover:text-white" to="/console/firewall">防火墙</Link>
           <Link className="text-slate-300 hover:text-white" to="/console/projects">Jar 部署</Link>
           <Link className="text-slate-300 hover:text-white" to="/console/wars">War 部署</Link>
+          <Link className="text-slate-300 hover:text-white" to="/console/ssh">SSH 终端</Link>
           <Link className="text-slate-300 hover:text-white" to="/devices">切换主机</Link>
         </nav>
       </Header>
