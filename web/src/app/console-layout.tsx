@@ -15,6 +15,7 @@ export function ConsoleLayout() {
           <Link className="text-slate-300 hover:text-white" to="/console/machine">服务器监控</Link>
           <Link className="text-slate-300 hover:text-white" to="/console/groups">分类管理</Link>
           <Link className="text-slate-300 hover:text-white" to="/console/services">服务管理</Link>
+          <Link className="text-slate-300 hover:text-white" to="/console/proxies">动态代理</Link>
           <Link className="text-slate-300 hover:text-white" to="/devices">切换主机</Link>
         </nav>
       </Header>
