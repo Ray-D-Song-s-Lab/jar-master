@@ -30,7 +30,7 @@ export function ServicePage() {
   }
 
   return (
-    <Space direction="vertical" size="large" className="w-full">
+    <Space orientation="vertical" size="large" className="w-full">
       <Typography.Title level={2} className="!mb-0">服务管理</Typography.Title>
       <Space.Compact className="max-w-md">
         <Input value={searchInput} placeholder="服务名称" onChange={event => setSearchInput(event.target.value)} onPressEnter={search} />

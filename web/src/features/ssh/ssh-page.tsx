@@ -32,7 +32,16 @@ function SshTerminal({ options, onClose }: { options: ConnectionOptions; onClose
     observer.observe(container)
     return () => { observer.disconnect(); onData.dispose(); socket.close(); terminal.dispose() }
   }, [options, onClose])
-  return <Space direction="vertical" className="w-full"><div className="flex items-center justify-between"><Typography.Title level={2} className="!mb-0">SSH 终端</Typography.Title><Button onClick={onClose}>关闭终端</Button></div>{error && <Alert type="error" message={error} />}<div ref={terminalRef} className="h-[calc(100vh-180px)] w-full bg-black p-2" /></Space>
+  return (
+    <Space orientation="vertical" style={{ width: '100%', height: '100%', display: 'flex' }}>
+      <div className="flex items-center justify-between">
+        <Typography.Title level={2} className="!mb-0">SSH 终端</Typography.Title>
+        <Button onClick={onClose}>关闭终端</Button>
+      </div>
+      {error && <Alert type="error" message={error} />}
+      <div ref={terminalRef} style={{ flex: 1, minHeight: 0, width: '100%', background: '#000', padding: 8 }} />
+    </Space>
+  )
 }
 
 export function SshPage() {

@@ -108,7 +108,7 @@ export function DevicePage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {devices.map(device => (
             <Card key={device.deviceID} title={device.deviceName}>
-              <Space direction="vertical" className="w-full" size="middle">
+              <Space orientation="vertical" className="w-full" size="middle">
                 <Typography.Text type="secondary">{device.deviceVisitAddress || '本机'}</Typography.Text>
                 <Space wrap>
                   <Button loading={connectMutation.isPending && connectMutation.variables === device.deviceID} type="primary" onClick={() => connectMutation.mutate(device.deviceID)}>进入管理</Button>

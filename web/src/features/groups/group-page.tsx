@@ -55,7 +55,7 @@ export function GroupPage() {
     onError: error => message.error(error.message),
   })
   return (
-    <Space direction="vertical" size="large" className="w-full">
+    <Space orientation="vertical" size="large" className="w-full">
       <div className="flex items-center justify-between gap-4">
         <Typography.Title level={2} className="!mb-0">分类管理</Typography.Title>
         <Button type="primary" onClick={() => setEditingGroup(null)}>新建分类</Button>

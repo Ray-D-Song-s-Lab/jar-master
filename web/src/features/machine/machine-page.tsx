@@ -22,7 +22,7 @@ export function MachinePage() {
   if (!detail || !usage) return null
 
   return (
-    <Space direction="vertical" size="large" className="w-full">
+    <Space orientation="vertical" size="large" className="w-full">
       <div className="flex items-center justify-between gap-4">
         <Typography.Title level={2} className="!mb-0">服务器监控</Typography.Title>
         <Space><Typography.Text>自动刷新</Typography.Text><Switch checked={refreshEnabled} onChange={setRefreshEnabled} /></Space>

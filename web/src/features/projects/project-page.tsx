@@ -76,7 +76,7 @@ export function ProjectPage() {
     onError: error => message.error(error.message),
   })
   const search = () => setFilters({ projectName, groupGuid: groupGuid.join('|'), projectStatus })
-  return <Space direction="vertical" size="large" className="w-full">
+  return <Space orientation="vertical" size="large" className="w-full">
     <div className="flex items-center justify-between gap-4"><Typography.Title level={2} className="!mb-0">Jar 包部署</Typography.Title><Button type="primary" onClick={() => setEditingProject(null)}>新增项目</Button></div>
     <div className="flex flex-wrap gap-2"><Input className="w-52" value={projectName} placeholder="项目名称" onChange={event => setProjectName(event.target.value)} onPressEnter={search} /><Select className="min-w-52" mode="multiple" allowClear value={groupGuid} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroupGuid} /><Select className="w-32" allowClear value={projectStatus || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中'].map(value => ({ value }))} onChange={value => setProjectStatus(value ?? '')} /><Button type="primary" onClick={search}>搜索</Button></div>
     {projectsQuery.isLoading ? <Spin /> : projectsQuery.error ? <Alert type="error" message={projectsQuery.error.message} /> : <div className="grid gap-4 xl:grid-cols-2">{projectsQuery.data?.map(project => <ProjectCard key={project.projectID} project={project} deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID} onEdit={() => setEditingProject(project)} onDelete={() => deleteMutation.mutate(project.projectID)} />)}</div>}

@@ -44,7 +44,7 @@ export function FirewallPage() {
     onError: error => message.error(error.message),
   })
   const search = () => { setPageIndex(1); setRuleName(input) }
-  return <Space direction="vertical" size="large" className="w-full">
+  return <Space orientation="vertical" size="large" className="w-full">
     <div className="flex items-center justify-between gap-4"><Typography.Title level={2} className="!mb-0">防火墙管理</Typography.Title><Button type="primary" onClick={() => setAdding(true)}>新增规则</Button></div>
     <Space.Compact className="max-w-md"><Input value={input} placeholder="规则名称" onChange={event => setInput(event.target.value)} onPressEnter={search} /><Button type="primary" onClick={search}>搜索</Button></Space.Compact>
     {rulesQuery.error ? <Alert type="error" message={rulesQuery.error.message} /> : <Table<FirewallRule>

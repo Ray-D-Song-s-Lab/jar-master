@@ -1,4 +1,4 @@
-import { App as AntdApp, ConfigProvider } from 'antd'
+import { App as AntdApp, ConfigProvider, theme } from 'antd'
 import { useDocumentTitle } from '@uidotdev/usehooks'
 import { Navigate, Route, Routes } from 'react-router'
 import { ConsoleLayout } from './app/console-layout.tsx'
@@ -25,8 +25,8 @@ function Title() {
 
 function App() {
   return (
-    <ConfigProvider theme={{ token: { colorPrimary: '#1677ff', borderRadius: 6 } }}>
-      <AntdApp>
+    <ConfigProvider theme={{ algorithm: theme.compactAlgorithm, token: { colorPrimary: '#1677ff', borderRadius: 6 } }}>
+      <AntdApp style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
         <Title />
         <Routes>
           <Route path="/" element={<Navigate to="/devices" replace />} />

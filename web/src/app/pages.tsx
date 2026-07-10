@@ -6,7 +6,7 @@ export function ConsoleHome() {
   const device = getActiveDevice()
   return (
     <Card title="当前主机">
-      <Space direction="vertical">
+      <Space orientation="vertical">
         <Typography.Text>{device.deviceName}</Typography.Text>
         <Typography.Text type="secondary">{device.deviceVisitAddress || '本机'}</Typography.Text>
       </Space>
