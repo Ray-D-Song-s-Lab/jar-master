@@ -1,0 +1,10 @@
+import { post } from '../../api/client.ts'
+export interface RedisDb { dbIndex: number; dbName: string; keyCount: number }
+export interface RedisKey { key: string; keyType: string; keyExpire: number }
+export const listRedisDbs = () => post<{ obj: RedisDb[] }>('api/redis/getDataBaseInfo').then(data => data.obj)
+export const listRedisKeys = (dbIndex: number, pattern: string, pageIndex: number, pageSize: number) => post<{ rows: RedisKey[]; total: number }>('api/redis/getDataBaseKeyList', { dbIndex, pattern, pageIndex, pageSize })
+export const deleteRedisKey = (dbIndex: number, key: string) => post<void>('api/redis/deleteKey', { dbIndex, key })
+export const flushRedisDb = (dbIndex: number) => post<void>('api/redis/flushDB', { dbIndex })
+export const getRedisValue = (dbIndex: number, key: string) => post<{ key: string; keyExpire: number; keyType: string; value: unknown }>('api/redis/getValueDetail', { dbIndex, key })
+export const updateRedisString = (dbIndex: number, key: string, keyExpire: number, value: string) => post<void>('api/redis/updateStringValue', { dbIndex, key, keyExpire, value })
+export const addRedisKey = (dbIndex: number, values: { key: string; keyType: string; keyExpire: number; value: string; hashKey?: string; score?: number }) => post<void>('api/redis/addKey', { dbIndex, ...values })
