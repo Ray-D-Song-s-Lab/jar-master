@@ -5,6 +5,7 @@ import { ConsoleLayout } from './app/console-layout.tsx'
 import { ConsoleHome, NotFound } from './app/pages.tsx'
 import { DevicePage } from './features/devices/device-page.tsx'
 import { MachinePage } from './features/machine/machine-page.tsx'
+import { GroupPage } from './features/groups/group-page.tsx'
 
 function Title() {
   useDocumentTitle('JarManage')
@@ -22,6 +23,7 @@ function App() {
           <Route path="/console" element={<ConsoleLayout />}>
             <Route index element={<ConsoleHome />} />
             <Route path="machine" element={<MachinePage />} />
+            <Route path="groups" element={<GroupPage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
