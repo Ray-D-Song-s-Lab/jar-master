@@ -13,6 +13,7 @@ import { ProjectPage } from './features/projects/project-page.tsx'
 import { WarPage } from './features/wars/war-page.tsx'
 import { SshPage } from './features/ssh/ssh-page.tsx'
 import { ManagePage } from './features/manage/manage-page.tsx'
+import { SystemFilePage } from './features/files/system-file-page.tsx'
 
 function Title() {
   useDocumentTitle('JarManage')
@@ -38,6 +39,7 @@ function App() {
             <Route path="wars" element={<WarPage />} />
             <Route path="ssh" element={<SshPage />} />
             <Route path="manage" element={<ManagePage />} />
+            <Route path="files" element={<SystemFilePage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
