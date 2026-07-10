@@ -1,22 +1,22 @@
 import { ApiError } from './error'
-import { getApiBaseUrl, getAuthorization } from './device-target'
+import { getApiBaseUrl, getAuthorization, getLocalBaseUrl } from './device-target'
 import type { ApiResponse } from './types'
 
-type RequestBody = Record<string, unknown> | FormData | undefined
+type RequestBody = object | FormData | undefined
 
 interface RequestOptions extends Omit<RequestInit, 'body' | 'method'> {
   signal?: AbortSignal
 }
 
-function getUrl(path: string) {
-  return new URL(path.replace(/^\//, ''), getApiBaseUrl()).toString()
+function getUrl(path: string, baseUrl = getApiBaseUrl()) {
+  return new URL(path.replace(/^\//, ''), baseUrl).toString()
 }
 
-function headers(body: RequestBody) {
+function headers(body: RequestBody, includeAuthorization = true) {
   const authorization = getAuthorization()
   return {
     ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json;charset=utf-8' }),
-    ...(authorization ? { Authorization: authorization } : {}),
+    ...(includeAuthorization && authorization ? { Authorization: authorization } : {}),
   }
 }
 
@@ -27,17 +27,25 @@ function assertSuccess<T>(response: ApiResponse<T>) {
   return response.data
 }
 
-export async function post<T>(path: string, body?: RequestBody, options?: RequestOptions) {
-  const response = await fetch(getUrl(path), {
+async function request<T>(path: string, body: RequestBody, options: RequestOptions | undefined, baseUrl?: string, local = false) {
+  const response = await fetch(getUrl(path, baseUrl), {
     ...options,
     method: 'POST',
-    headers: { ...headers(body), ...options?.headers },
+    headers: { ...headers(body, !local), ...options?.headers },
     body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
   })
   if (!response.ok) {
     throw new ApiError(`请求失败（${response.status}）`, response.status)
   }
   return assertSuccess(await response.json() as ApiResponse<T>)
+}
+
+export function post<T>(path: string, body?: RequestBody, options?: RequestOptions) {
+  return request<T>(path, body, options)
+}
+
+export function postLocal<T>(path: string, body?: RequestBody, options?: RequestOptions) {
+  return request<T>(path, body, options, getLocalBaseUrl(), true)
 }
 
 export function downloadUrl(path: string, params: Record<string, string | number | undefined>) {

@@ -3,6 +3,7 @@ import { useDocumentTitle } from '@uidotdev/usehooks'
 import { Navigate, Route, Routes } from 'react-router'
 import { ConsoleLayout } from './app/console-layout.tsx'
 import { ConsoleHome, NotFound } from './app/pages.tsx'
+import { DevicePage } from './features/devices/device-page.tsx'
 
 function Title() {
   useDocumentTitle('JarManage')
@@ -15,7 +16,8 @@ function App() {
       <AntdApp>
         <Title />
         <Routes>
-          <Route path="/" element={<Navigate to="/console" replace />} />
+          <Route path="/" element={<Navigate to="/devices" replace />} />
+          <Route path="/devices" element={<DevicePage />} />
           <Route path="/console" element={<ConsoleLayout />}>
             <Route index element={<ConsoleHome />} />
           </Route>
