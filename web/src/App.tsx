@@ -8,6 +8,7 @@ import { MachinePage } from './features/machine/machine-page.tsx'
 import { GroupPage } from './features/groups/group-page.tsx'
 import { ServicePage } from './features/services/service-page.tsx'
 import { ProxyPage } from './features/proxies/proxy-page.tsx'
+import { FirewallPage } from './features/firewall/firewall-page.tsx'
 
 function Title() {
   useDocumentTitle('JarManage')
@@ -28,6 +29,7 @@ function App() {
             <Route path="groups" element={<GroupPage />} />
             <Route path="services" element={<ServicePage />} />
             <Route path="proxies" element={<ProxyPage />} />
+            <Route path="firewall" element={<FirewallPage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
