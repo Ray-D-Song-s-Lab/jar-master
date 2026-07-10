@@ -1,5 +1,5 @@
 import { Layout, Typography } from 'antd'
-import { Outlet } from 'react-router'
+import { Link, Outlet } from 'react-router'
 import { getActiveDevice } from '../api/device-target.ts'
 
 const { Header, Content } = Layout
@@ -11,6 +11,10 @@ export function ConsoleLayout() {
       <Header className="flex items-center bg-slate-900 px-6">
         <Typography.Text className="!text-lg !text-white">JarManage</Typography.Text>
         <Typography.Text className="ml-3 !text-slate-300">{device.deviceName}</Typography.Text>
+        <nav className="ml-auto flex gap-4">
+          <Link className="text-slate-300 hover:text-white" to="/console/machine">服务器监控</Link>
+          <Link className="text-slate-300 hover:text-white" to="/devices">切换主机</Link>
+        </nav>
       </Header>
       <Content className="p-6">
         <Outlet />
