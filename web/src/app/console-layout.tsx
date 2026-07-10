@@ -24,6 +24,7 @@ export function ConsoleLayout() {
           <Link className="text-slate-300 hover:text-white" to="/console/files">文件管理</Link>
           <Link className="text-slate-300 hover:text-white" to="/console/redis">Redis</Link>
           <Link className="text-slate-300 hover:text-white" to="/console/nginx">Nginx</Link>
+          <Link className="text-slate-300 hover:text-white" to="/console/static">静态部署</Link>
           <Link className="text-slate-300 hover:text-white" to="/devices">切换主机</Link>
         </nav>
       </Header>

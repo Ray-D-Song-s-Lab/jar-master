@@ -16,6 +16,7 @@ import { ManagePage } from './features/manage/manage-page.tsx'
 import { SystemFilePage } from './features/files/system-file-page.tsx'
 import { RedisPage } from './features/redis/redis-page.tsx'
 import { NginxPage } from './features/nginx/nginx-page.tsx'
+import { StaticPage } from './features/static/static-page.tsx'
 
 function Title() {
   useDocumentTitle('JarManage')
@@ -44,6 +45,7 @@ function App() {
             <Route path="files" element={<SystemFilePage />} />
             <Route path="redis" element={<RedisPage />} />
             <Route path="nginx" element={<NginxPage />} />
+            <Route path="static" element={<StaticPage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
