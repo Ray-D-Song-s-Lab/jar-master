@@ -55,10 +55,8 @@ export function GroupPage() {
     onError: error => message.error(error.message),
   })
   return (
-    <Space orientation="vertical" size="large" className="w-full">
-      <div className="flex items-center justify-end gap-4">
-        <Button type="primary" onClick={() => setEditingGroup(null)}>新建分类</Button>
-      </div>
+    <Space orientation="vertical" size="middle" className="w-full">
+      <Button type="primary" onClick={() => setEditingGroup(null)}>新建分类</Button>
       {groupsQuery.error ? <Alert type="error" message={groupsQuery.error.message} /> : (
         <Table<Group>
           loading={groupsQuery.isLoading}

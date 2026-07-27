@@ -47,9 +47,9 @@ export function ProxyPage() {
     onError: error => message.error(error.message),
   })
   const search = () => { setPageIndex(1); setProxyName(input) }
-  return <Space orientation="vertical" size="large" className="w-full">
-    <div className="flex items-center justify-end gap-4"><Button type="primary" onClick={() => setEditingProxy(null)}>新增代理</Button></div>
+  return <Space orientation="vertical" size="middle" className="w-full">
     <Space.Compact className="max-w-md"><Input value={input} placeholder="代理名称" onChange={event => setInput(event.target.value)} onPressEnter={search} /><Button type="primary" onClick={search}>搜索</Button></Space.Compact>
+    <Button type="primary" onClick={() => setEditingProxy(null)}>新增代理</Button>
     {proxiesQuery.error ? <Alert type="error" message={proxiesQuery.error.message} /> : <Table<ProxyRule>
       loading={proxiesQuery.isLoading} dataSource={proxiesQuery.data?.rows} rowKey="proxyID"
       pagination={{ current: pageIndex, pageSize, total: proxiesQuery.data?.total, showSizeChanger: false, onChange: setPageIndex }}

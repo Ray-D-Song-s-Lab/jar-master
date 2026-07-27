@@ -9,6 +9,8 @@ import { getActiveDevice } from '../api/device-target.ts'
 import { getSystemConfig } from '../features/system/api.ts'
 import { getConsoleMenuItems, type ConsoleMenuItem, findMenuItemByPath } from './console-menu.ts'
 import { renderConsolePage } from './console-pages.tsx'
+import { resetDeviceSession } from './device-session.ts'
+import { deleteConsolePanel, getConsolePanel } from './console-panel-cache.ts'
 
 const { Header, Content, Sider } = Layout
 
@@ -18,15 +20,10 @@ interface ConsoleTab {
   path: string
 }
 
-const panelCache = new Map<string, React.ReactNode>()
-
 function TabPanel({ tabKey, active }: { tabKey: string; active: boolean }) {
-  if (!panelCache.has(tabKey)) {
-    panelCache.set(tabKey, renderConsolePage(tabKey))
-  }
   return (
     <div style={{ height: '100%', overflow: 'auto', display: active ? 'block' : 'none' }}>
-      {panelCache.get(tabKey)}
+      {getConsolePanel(tabKey, () => renderConsolePage(tabKey))}
     </div>
   )
 }
@@ -85,7 +82,7 @@ export function ConsoleLayout() {
   }
 
   const closeTab = useCallback((targetKey: string) => {
-    panelCache.delete(targetKey)
+    deleteConsolePanel(targetKey)
     const nextTabs = tabs.filter(tab => tab.key !== targetKey)
     setTabs(nextTabs)
     if (currentActiveKey !== targetKey) return
@@ -139,7 +136,7 @@ export function ConsoleLayout() {
           style={{ flex: 1, minWidth: 0, borderBottom: 'none' }}
           onClick={handleTabMenuClick}
         />
-        <Button ghost icon={<SwapOutlined />} style={{ flexShrink: 0 }} onClick={() => navigate('/devices')}>切换主机</Button>
+        <Button ghost icon={<SwapOutlined />} style={{ flexShrink: 0 }} onClick={() => { resetDeviceSession(); navigate('/devices') }}>切换主机</Button>
       </Header>
       <Layout style={{ flex: 1, minHeight: 0 }}>
         <Sider width={200} style={{ background: colorBgContainer }}>

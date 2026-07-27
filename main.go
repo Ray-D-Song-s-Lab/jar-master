@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/kardianos/service"
@@ -119,24 +120,53 @@ func buildEngine() *gin.Engine {
 			return
 		}
 		contextpath := configutil.GetConfigValue("contextpath")
-		var vistpath string
-		if contextpath == "/" {
-			vistpath = filepath.Join("run/webapp", c.Request.URL.Path)
-		} else {
-			vistpath = filepath.Join("run/webapp", stringutil.ReplacePrefix(c.Request.URL.Path, contextpath, ""))
+		relPath := c.Request.URL.Path
+		if contextpath != "/" {
+			relPath = stringutil.ReplacePrefix(relPath, contextpath, "")
 		}
-		if _, err := os.Stat(vistpath); err == nil {
+		vistpath := filepath.Join("run/webapp", relPath)
+		if info, err := os.Stat(vistpath); err == nil && !info.IsDir() {
 			c.File(vistpath)
 			return
 		}
-		c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"pages/error/404.html")
+		if shouldServeSpaFallback(relPath) {
+			indexPath := filepath.Join("run/webapp", "index.html")
+			if _, err := os.Stat(indexPath); err == nil {
+				c.File(indexPath)
+				return
+			}
+		}
+		c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"error/404")
 	})
 
 	// 500 处理
 	r.Use(gin.CustomRecovery(func(c *gin.Context, recovered interface{}) {
 		logutil.Error("500 Internal Server Error: %v", recovered)
-		c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"pages/error/500.html")
+		c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"error/500")
 	}))
 
 	return r
+}
+
+// shouldServeSpaFallback 判断未知路径是否应回退到 React index.html。
+func shouldServeSpaFallback(relPath string) bool {
+	if relPath == "" || relPath == "/" {
+		return true
+	}
+	if !strings.HasPrefix(relPath, "/") {
+		relPath = "/" + relPath
+	}
+	apiPrefixes := []string{"/api/", "/websocket/", "/sp/"}
+	for _, prefix := range apiPrefixes {
+		if strings.HasPrefix(relPath, prefix) {
+			return false
+		}
+		if relPath == strings.TrimSuffix(prefix, "/") {
+			return false
+		}
+	}
+	if strings.HasPrefix(relPath, "/static/") {
+		return false
+	}
+	return true
 }

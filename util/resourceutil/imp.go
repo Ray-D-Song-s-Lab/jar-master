@@ -12,7 +12,7 @@ import (
 )
 
 // InitResource 初始化运行时资源到 run/ 目录。
-// - GoLand 开发环境：磁盘上存在 resources/ webapp/，从磁盘拷贝（开发者可实时编辑）
+// - GoLand 开发环境：磁盘上存在 resources/ web/dist/，从磁盘拷贝（开发者可实时编辑）
 // - 生产环境（打包后）：磁盘上无源目录，从二进制内嵌资源解压（每次全新覆盖）
 func InitResource(resourcesFS, webappFS embed.FS) {
 	// resources
@@ -26,15 +26,26 @@ func InitResource(resourcesFS, webappFS embed.FS) {
 		extractEmbeddedDir(resourcesFS, "resources", "run/resources")
 	}
 
-	// webapp
-	if dirExists("webapp") {
-		if err := fileutil.CopyFolder("webapp", "run/webapp"); err != nil {
-			logutil.Error("CopyFolder webapp → run/webapp failed: %v", err)
+	// React 前端（web/dist → run/webapp）
+	const webDistSrc = "web/dist"
+	const webappDst = "run/webapp"
+	if dirExists(webDistSrc) {
+		if err := fileutil.CopyFolder(webDistSrc, webappDst); err != nil {
+			logutil.Error("CopyFolder %s → %s failed: %v", webDistSrc, webappDst, err)
 		} else {
-			logutil.Info("CopyFolder webapp → run/webapp success (dev mode)")
+			logutil.Info("CopyFolder %s → %s success (dev mode)", webDistSrc, webappDst)
 		}
 	} else {
-		extractEmbeddedDir(webappFS, "webapp", "run/webapp")
+		extractEmbeddedDir(webappFS, webDistSrc, webappDst)
+	}
+	ensureStaticDeployDir(webappDst)
+}
+
+// ensureStaticDeployDir 保证静态部署目录存在（用户上传的独立站点）。
+func ensureStaticDeployDir(webappRoot string) {
+	staticDir := filepath.Join(webappRoot, "static")
+	if err := os.MkdirAll(staticDir, 0755); err != nil {
+		logutil.Error("Failed to create static deploy dir %s: %v", staticDir, err)
 	}
 }
 

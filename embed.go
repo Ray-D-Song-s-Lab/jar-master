@@ -5,5 +5,5 @@ import "embed"
 //go:embed resources/*
 var embeddedResources embed.FS
 
-//go:embed webapp/*
+//go:embed web/dist/*
 var embeddedWebapp embed.FS

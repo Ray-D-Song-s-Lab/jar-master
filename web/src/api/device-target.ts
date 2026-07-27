@@ -23,6 +23,12 @@ function getContextPath() {
   return cookie ? decodeURIComponent(cookie.split('=').slice(1).join('=')) : '/'
 }
 
+export function getRouterBasename() {
+  const contextPath = getContextPath()
+  if (contextPath === '/') return undefined
+  return contextPath.replace(/\/$/, '')
+}
+
 function withTrailingSlash(value: string) {
   return value.endsWith('/') ? value : `${value}/`
 }

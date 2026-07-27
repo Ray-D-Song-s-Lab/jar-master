@@ -81,15 +81,18 @@ export function ProjectPage() {
     onError: error => message.error(error.message),
   })
   const search = () => setFilters({ projectName, groupGuid: groupGuid.join('|'), projectStatus })
-  return <Space orientation="vertical" size="large" className="w-full">
-    <div className="flex flex-wrap items-center justify-end gap-4">
-      <Space wrap>
-        <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
-        <Button onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>
-        <Button type="primary" onClick={() => setEditingProject(null)}>新增项目</Button>
-      </Space>
-    </div>
-    <div className="flex flex-wrap gap-2"><Input className="w-52" value={projectName} placeholder="项目名称" onChange={event => setProjectName(event.target.value)} onPressEnter={search} /><Select className="min-w-52" mode="multiple" allowClear value={groupGuid} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroupGuid} /><Select className="w-32" allowClear value={projectStatus || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setProjectStatus(value ?? '')} /><Button type="primary" onClick={search}>搜索</Button></div>
+  return <Space orientation="vertical" size="middle" className="w-full">
+    <Space wrap>
+      <Input style={{ width: 200 }} value={projectName} placeholder="项目名称" onChange={event => setProjectName(event.target.value)} onPressEnter={search} />
+      <Select style={{ width: 200 }} mode="multiple" allowClear value={groupGuid} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroupGuid} />
+      <Select style={{ width: 120 }} allowClear value={projectStatus || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setProjectStatus(value ?? '')} />
+      <Button type="primary" onClick={search}>搜索</Button>
+    </Space>
+    <Space wrap>
+      <Button type="primary" onClick={() => setEditingProject(null)}>新增项目</Button>
+      <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
+      <Button onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>
+    </Space>
     {projectsQuery.isLoading ? <CenteredSpin variant="section" /> : projectsQuery.error ? <Alert type="error" message={projectsQuery.error.message} /> : <div className="grid gap-4 xl:grid-cols-2">{projectsQuery.data?.map(project => <ProjectCard key={project.projectID} project={project} deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID} onEdit={() => setEditingProject(project)} onDelete={() => deleteMutation.mutate(project.projectID)} />)}</div>}
     {editingProject !== undefined && <ProjectModal project={editingProject} onClose={() => setEditingProject(undefined)} />}
   </Space>

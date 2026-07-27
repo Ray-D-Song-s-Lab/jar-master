@@ -30,10 +30,7 @@ func LoginMiddleware() gin.HandlerFunc {
 		username := configutil.GetConfigValue("username")
 		password := configutil.GetConfigValue("password")
 
-		if strings.HasPrefix(c.Request.URL.Path, "/api") || strings.HasPrefix(c.Request.URL.Path, "/css") ||
-			strings.HasPrefix(c.Request.URL.Path, "/js") || strings.HasPrefix(c.Request.URL.Path, "/images") ||
-			strings.HasPrefix(c.Request.URL.Path, "/pages") || strings.HasPrefix(c.Request.URL.Path, "/plugin") ||
-			strings.Contains(c.Request.URL.Path, "/main.html") || strings.Contains(c.Request.URL.Path, "/index.html") {
+		if needsAuth(c.Request.URL.Path) {
 			needAuth = true
 		}
 
@@ -63,14 +60,16 @@ func LoginMiddleware() gin.HandlerFunc {
 }
 
 // RedisOpenCheckMiddleware Redis连接检查中间件，对应Java的 RedisOpenCheckFilter
-// 仅拦截 /pages/redis/ 路径下的请求
+// 拦截旧版 /pages/redis/ 与 React /console/redis 路径
 func RedisOpenCheckMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		contextPath := configutil.GetConfigValue("contextpath")
-		redisPath := contextPath + "pages/redis/"
+		legacyRedisPath := contextPath + "pages/redis/"
+		reactRedisPath := contextPath + "console/redis"
 
-		// 只检查 /pages/redis/ 路径
-		if !strings.HasPrefix(c.Request.URL.Path, redisPath) {
+		isLegacyRedis := strings.HasPrefix(c.Request.URL.Path, legacyRedisPath)
+		isReactRedis := c.Request.URL.Path == reactRedisPath || strings.HasPrefix(c.Request.URL.Path, reactRedisPath+"/")
+		if !isLegacyRedis && !isReactRedis {
 			c.Next()
 			return
 		}
@@ -78,15 +77,36 @@ func RedisOpenCheckMiddleware() gin.HandlerFunc {
 		cfg := configutil.GetRedisConfig()
 		if cfg.Open {
 			if !redisutil.CheckConnect() {
-				c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"pages/error/603.html")
+				c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"error/603")
 				c.Abort()
 				return
 			}
 			c.Next()
 		} else {
-			c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"pages/error/602.html")
+			c.Redirect(http.StatusFound, commonutil.GetRooptPath(c.Request)+"error/602")
 			c.Abort()
 			return
 		}
 	}
+}
+
+// needsAuth 判断请求路径是否需要 Basic 认证（兼容可配置 context path）。
+func needsAuth(path string) bool {
+	contextPath := configutil.GetConfigValue("contextpath")
+	if contextPath != "/" {
+		path = strings.TrimPrefix(path, contextPath)
+	}
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return strings.HasPrefix(path, "/api") ||
+		strings.HasPrefix(path, "/assets") ||
+		strings.HasPrefix(path, "/devices") ||
+		strings.HasPrefix(path, "/console") ||
+		strings.HasPrefix(path, "/error") ||
+		path == "/" ||
+		strings.HasSuffix(path, "/index.html")
 }

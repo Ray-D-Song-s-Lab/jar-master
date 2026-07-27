@@ -84,20 +84,18 @@ export function WarPage() {
   })
   const search = () => setFilters({ projectName: name, groupGuid: groups.join('|'), projectStatus: status })
   return (
-    <Space orientation="vertical" size="large" className="w-full">
-      <div className="flex flex-wrap items-center justify-end gap-4">
-        <Space wrap>
-          <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
-          <Button onClick={() => navigate('/console/manage?type=war')}>导入导出</Button>
-          <Button type="primary" onClick={() => setEditing(null)}>新增项目</Button>
-        </Space>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Input className="w-52" value={name} placeholder="项目名称" onChange={event => setName(event.target.value)} onPressEnter={search} />
-        <Select className="min-w-52" mode="multiple" value={groups} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroups} />
-        <Select className="w-32" allowClear value={status || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setStatus(value ?? '')} />
+    <Space orientation="vertical" size="middle" className="w-full">
+      <Space wrap>
+        <Input style={{ width: 200 }} value={name} placeholder="项目名称" onChange={event => setName(event.target.value)} onPressEnter={search} />
+        <Select style={{ width: 200 }} mode="multiple" value={groups} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroups} />
+        <Select style={{ width: 120 }} allowClear value={status || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setStatus(value ?? '')} />
         <Button type="primary" onClick={search}>搜索</Button>
-      </div>
+      </Space>
+      <Space wrap>
+        <Button type="primary" onClick={() => setEditing(null)}>新增项目</Button>
+        <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
+        <Button onClick={() => navigate('/console/manage?type=war')}>导入导出</Button>
+      </Space>
       {warsQuery.isLoading ? <CenteredSpin variant="section" /> : warsQuery.error ? <Alert type="error" message={warsQuery.error.message} /> : (
         <div className="grid gap-4 xl:grid-cols-2">
           {warsQuery.data?.map(project => (

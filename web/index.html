@@ -2,9 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      (function () {
+        var match = document.cookie.match(/(?:^|; )jarmanage-contextPath=([^;]*)/)
+        var base = match ? decodeURIComponent(match[1]) : '/'
+        if (base.charAt(base.length - 1) !== '/') base += '/'
+        var el = document.createElement('base')
+        el.href = base
+        document.head.prepend(el)
+      })()
+    </script>
+    <link rel="icon" type="image/svg+xml" href="./icons.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>web</title>
+    <title>JarManage</title>
   </head>
   <body>
     <div id="root"></div>

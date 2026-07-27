@@ -5,11 +5,12 @@ import { BrowserRouter } from 'react-router'
 import './index.css'
 import App from './App.tsx'
 import { queryClient } from './app/query-client.ts'
+import { getRouterBasename } from './api/device-target.ts'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={getRouterBasename()}>
         <App />
       </BrowserRouter>
     </QueryClientProvider>

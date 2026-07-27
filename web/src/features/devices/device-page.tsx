@@ -4,6 +4,7 @@ import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { LOCAL_DEVICE_ID, setActiveDevice } from '../../api/device-target.ts'
+import { resetDeviceSession } from '../../app/device-session.ts'
 import { deleteDevice, getDevice, listDevices, saveDevice } from './api.ts'
 import type { Device } from './api.ts'
 
@@ -90,6 +91,7 @@ export function DevicePage() {
       }
     },
     onSuccess: device => {
+      resetDeviceSession()
       setActiveDevice(device.deviceID === LOCAL_DEVICE_ID ? null : device)
       navigate('/console')
     },
@@ -98,12 +100,12 @@ export function DevicePage() {
 
   return (
     <main className="mx-auto max-w-6xl p-6">
-      <div className="mb-6 flex items-center justify-between gap-4">
-        <div>
-          <Typography.Title level={2} className="!mb-1">主机管理</Typography.Title>
-          <Typography.Text type="secondary">选择要管理的 JarManage 主机。</Typography.Text>
+      <div className="mb-6">
+        <Typography.Title level={2} className="!mb-1">主机管理</Typography.Title>
+        <Typography.Text type="secondary">选择要管理的 JarManage 主机。</Typography.Text>
+        <div className="mt-4">
+          <Button type="primary" onClick={() => setEditingDevice(null)}>新增主机</Button>
         </div>
-        <Button type="primary" onClick={() => setEditingDevice(null)}>新增主机</Button>
       </div>
       {devicesQuery.isLoading ? <CenteredSpin variant="section" /> : devicesQuery.error ? <Alert type="error" message={devicesQuery.error.message} /> : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

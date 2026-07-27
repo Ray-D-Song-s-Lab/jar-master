@@ -268,13 +268,11 @@ export function RedisPage() {
             />
             <Button type="primary" onClick={handleSearch}>搜索</Button>
           </Space.Compact>
-          <Space>
-            <Button type="primary" onClick={() => setAdding(true)}>添加 Key</Button>
-            <Popconfirm title="确认清空当前数据库？" okText="清空" cancelText="取消" onConfirm={() => flushMutation.mutate()}>
-              <Button danger loading={flushMutation.isPending}>清除 DB</Button>
-            </Popconfirm>
-          </Space>
+          <Popconfirm title="确认清空当前数据库？" okText="清空" cancelText="取消" onConfirm={() => flushMutation.mutate()}>
+            <Button danger loading={flushMutation.isPending}>清除 DB</Button>
+          </Popconfirm>
         </div>
+        <Button type="primary" onClick={() => setAdding(true)}>添加 Key</Button>
         {keysQuery.error ? (
           <Alert type="error" message={keysQuery.error.message} />
         ) : (

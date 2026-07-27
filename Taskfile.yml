@@ -15,14 +15,29 @@ tasks:
     cmds:
       - '{{if eq OS "windows"}}cmd /c "if exist {{.BUILD_DIR}} rmdir /s /q {{.BUILD_DIR}} & mkdir {{.BUILD_DIR}}"{{else}}rm -rf {{.BUILD_DIR}} && mkdir -p {{.BUILD_DIR}}{{end}}'
 
+  build:web:
+    desc: Build React frontend to web/dist
+    dir: web
+    cmds:
+      - pnpm install
+      - pnpm build
+
+  dev:web:
+    desc: Run Vite dev server with API proxy (frontend hot reload)
+    dir: web
+    cmds:
+      - pnpm install
+      - pnpm dev
+
   dev:
-    desc: Run locally in development mode (foreground, hot-editable webapp/resources)
+    desc: Run locally in development mode (builds React, then starts Go server)
+    deps: [build:web]
     cmds:
       - go run .
 
   build:all:
     desc: Cross-compile Windows amd64, Linux amd64, and Linux arm64
-    deps: [clean]
+    deps: [clean, build:web]
     cmds:
       - task: build:windows
       - task: build:linux-amd64
@@ -30,7 +45,7 @@ tasks:
 
   build:
     desc: Build for current platform
-    deps: [clean]
+    deps: [clean, build:web]
     cmds:
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}} .
 
