@@ -225,7 +225,8 @@ func writeRedisConf(port string, log *strings.Builder) error {
 port %s
 dir %s
 daemonize %s
-`, port, filepath.ToSlash(dataDir), daemonize)
+pidfile %s
+`, port, filepath.ToSlash(dataDir), daemonize, filepath.ToSlash(filepath.Join(dataDir, "redis.pid")))
 	if err := fileutil.WriteFileManage(confFile, content); err != nil {
 		return fmt.Errorf("写入 redis.conf 失败: %w", err)
 	}

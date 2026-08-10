@@ -8,6 +8,7 @@ export interface DeviceTarget {
   deviceVisitAddress: string
   deviceUserName: string
   devicePassword: string
+  deviceSessionToken?: string
 }
 
 const localDevice: DeviceTarget = {
@@ -42,6 +43,10 @@ export function getActiveDevice() {
   return value ? JSON.parse(value) as DeviceTarget : localDevice
 }
 
+export function isLocalDevice() {
+  return getActiveDevice().deviceID === LOCAL_DEVICE_ID
+}
+
 export function setActiveDevice(device: DeviceTarget | null) {
   if (device) {
     sessionStorage.setItem(storageKey, JSON.stringify(device))
@@ -55,11 +60,12 @@ export function getApiBaseUrl() {
   return device.deviceID === LOCAL_DEVICE_ID ? getLocalBaseUrl() : withTrailingSlash(device.deviceVisitAddress)
 }
 
-export function getAuthorization() {
+export function getSessionAuthorization() {
   const device = getActiveDevice()
-  return device.deviceID !== LOCAL_DEVICE_ID
-    ? `Basic ${btoa(`${device.deviceUserName}:${device.devicePassword}`)}`
-    : undefined
+  if (device.deviceID !== LOCAL_DEVICE_ID && device.deviceSessionToken) {
+    return `Bearer ${device.deviceSessionToken}`
+  }
+  return undefined
 }
 
 export function getWebSocketUrl(path: string) {

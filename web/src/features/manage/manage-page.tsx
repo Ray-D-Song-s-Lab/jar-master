@@ -2,6 +2,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Alert, App, Button, Input, Progress, Radio, Space, Table } from 'antd'
 import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { downloadFile } from '../../api/client.ts'
+import { isLocalDevice } from '../../api/device-target.ts'
 import { listProjects } from '../projects/api.ts'
 import { listWars } from '../wars/api.ts'
 import { exportDownloadUrl, exportProjects, importProjects } from './api.ts'
@@ -29,7 +31,14 @@ export function ManagePage() {
   })
   const exportMutation = useMutation({
     mutationFn: () => exportProjects(selected.join(';'), type),
-    onSuccess: data => { window.open(exportDownloadUrl(data.fileid), '_blank', 'noopener'); message.success('导出成功') },
+    onSuccess: async data => {
+      if (isLocalDevice()) {
+        window.open(exportDownloadUrl(data.fileid), '_blank', 'noopener')
+      } else {
+        await downloadFile('api/manage/read', { fileid: data.fileid }, `export-${data.fileid}.zip`)
+      }
+      message.success('导出成功')
+    },
     onError: error => message.error(error.message),
   })
   const importMutation = useMutation({

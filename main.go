@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 
@@ -19,9 +20,11 @@ import (
 	"jarmanage-go/util/enviromentutil"
 	"jarmanage-go/util/loglistenerutil"
 	"jarmanage-go/util/logutil"
+	"jarmanage-go/util/privilegeutil"
 	"jarmanage-go/util/proxymanager"
 	"jarmanage-go/util/resourceutil"
 	"jarmanage-go/util/routeutil"
+	"jarmanage-go/util/sessionutil"
 )
 
 func main() {
@@ -51,6 +54,9 @@ func main() {
 		Description:      "Jar package deployment and management service",
 		WorkingDirectory: absWorkDir,
 	}
+	if runtime.GOOS == "linux" {
+		svcConfig.UserName = "root"
+	}
 
 	prg := svc.NewProgram(absWorkDir)
 	s, err := service.New(prg, svcConfig)
@@ -72,6 +78,10 @@ func main() {
 	}
 
 	// 完整初始化（直接运行或由系统服务管理器拉起）
+	if err := privilegeutil.RequireLinuxRoot(); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
 	initApp()
 
 	// 构建 gin 引擎
@@ -90,6 +100,7 @@ func initApp() {
 	configutil.Init()
 	loglistenerutil.InitLogListenter()
 	databaseutil.InitDataBase()
+	sessionutil.Init()
 	proxymanager.GetManager().Init()
 	enviromentutil.CheckEnvInstall()
 }
@@ -106,10 +117,20 @@ func buildEngine() *gin.Engine {
 	// Redis 连接检查（仅拦截 /pages/redis/ 路径）
 	r.Use(filter.RedisOpenCheckMiddleware())
 	// Basic 认证
-	r.Use(filter.LoginMiddleware())
+	r.Use(filter.SessionMiddleware())
 
 	// 注册 API 路由
 	routeutil.InitRouter(r)
+
+	// 静态资源（避免 SPA 子路径回退误返回 index.html）
+	assetsDir := filepath.Join("run/webapp", "assets")
+	if info, err := os.Stat(assetsDir); err == nil && info.IsDir() {
+		r.Static("/assets", assetsDir)
+	}
+	iconsPath := filepath.Join("run/webapp", "icons.svg")
+	if _, err := os.Stat(iconsPath); err == nil {
+		r.GET("/icons.svg", func(c *gin.Context) { c.File(iconsPath) })
+	}
 
 	// ========== 404 / 500 错误页面处理 ==========
 
@@ -123,6 +144,13 @@ func buildEngine() *gin.Engine {
 		relPath := c.Request.URL.Path
 		if contextpath != "/" {
 			relPath = stringutil.ReplacePrefix(relPath, contextpath, "")
+		}
+		// 修正 /login/assets/... 等子路径下相对资源请求
+		if idx := strings.Index(relPath, "/assets/"); idx > 0 {
+			relPath = relPath[idx:]
+		}
+		if strings.HasPrefix(relPath, "/icons.svg") || strings.HasSuffix(relPath, "/icons.svg") {
+			relPath = "/icons.svg"
 		}
 		vistpath := filepath.Join("run/webapp", relPath)
 		if info, err := os.Stat(vistpath); err == nil && !info.IsDir() {

@@ -5,6 +5,8 @@ import (
 	"jarmanage-go/util/commonutil"
 	"jarmanage-go/util/configutil"
 	"jarmanage-go/util/redisutil"
+	"jarmanage-go/util/resultutil"
+	"jarmanage-go/util/sessionutil"
 	"net/http"
 	"strings"
 )
@@ -22,41 +24,70 @@ func CROSMiddleware() gin.HandlerFunc {
 	}
 }
 
-func LoginMiddleware() gin.HandlerFunc {
+// SessionMiddleware validates session cookie or Bearer token for protected routes.
+func SessionMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authorization := c.Request.Header.Get("Authorization")
-		authPass := false
-		needAuth := false
-		username := configutil.GetConfigValue("username")
-		password := configutil.GetConfigValue("password")
+		setContextPathCookie(c)
 
-		if needsAuth(c.Request.URL.Path) {
-			needAuth = true
-		}
-
-		if authorization != "" {
-			user, pass, ok := c.Request.BasicAuth()
-			if !(!ok || user != username || pass != password) {
-				authPass = true
-			}
-		}
-
-		if needAuth && !authPass {
-			c.Header("WWW-Authenticate", `Basic realm="Realm"`)
-			c.AbortWithStatus(http.StatusUnauthorized)
+		path := normalizePath(c.Request.URL.Path)
+		if isPublicPath(path) {
+			c.Next()
 			return
 		}
-		cookie := &http.Cookie{
-			Name:     "jarmanage-contextPath",
-			Value:    configutil.GetConfigValue("contextpath"),
-			Path:     "/",
-			MaxAge:   2147483647,
-			HttpOnly: false,
-			Raw:      configutil.GetConfigValue("contextpath"),
+
+		if !needsSession(path) {
+			c.Next()
+			return
 		}
-		http.SetCookie(c.Writer, cookie)
+
+		if _, err := sessionutil.AuthenticateRequest(c); err != nil {
+			c.JSON(http.StatusUnauthorized, resultutil.ErrorResultWithMsg("未登录"))
+			c.Abort()
+			return
+		}
 		c.Next()
 	}
+}
+
+func setContextPathCookie(c *gin.Context) {
+	cookie := &http.Cookie{
+		Name:     "jarmanage-contextPath",
+		Value:    configutil.GetConfigValue("contextpath"),
+		Path:     "/",
+		MaxAge:   2147483647,
+		HttpOnly: false,
+		Raw:      configutil.GetConfigValue("contextpath"),
+	}
+	http.SetCookie(c.Writer, cookie)
+}
+
+func normalizePath(path string) string {
+	contextPath := configutil.GetConfigValue("contextpath")
+	if contextPath != "/" {
+		path = strings.TrimPrefix(path, contextPath)
+	}
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return path
+}
+
+// isPublicPath returns true for routes that never require session.
+func isPublicPath(path string) bool {
+	if path == "/api/auth/login" {
+		return true
+	}
+	return false
+}
+
+// needsSession returns true when the path requires a valid session.
+func needsSession(path string) bool {
+	return strings.HasPrefix(path, "/api/") ||
+		strings.HasPrefix(path, "/websocket/") ||
+		strings.HasPrefix(path, "/sp/")
 }
 
 // RedisOpenCheckMiddleware Redis连接检查中间件，对应Java的 RedisOpenCheckFilter
@@ -85,25 +116,4 @@ func RedisOpenCheckMiddleware() gin.HandlerFunc {
 			return
 		}
 	}
-}
-
-// needsAuth 判断请求路径是否需要 Basic 认证（兼容可配置 context path）。
-func needsAuth(path string) bool {
-	contextPath := configutil.GetConfigValue("contextpath")
-	if contextPath != "/" {
-		path = strings.TrimPrefix(path, contextPath)
-	}
-	if path == "" {
-		path = "/"
-	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	return strings.HasPrefix(path, "/api") ||
-		strings.HasPrefix(path, "/assets") ||
-		strings.HasPrefix(path, "/devices") ||
-		strings.HasPrefix(path, "/console") ||
-		strings.HasPrefix(path, "/error") ||
-		path == "/" ||
-		strings.HasSuffix(path, "/index.html")
 }

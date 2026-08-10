@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Table } from 'antd'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useRef, useState } from 'react'
-import { configDownloadUrl, deleteConfigFile, getConfigFile, listConfigFiles, saveConfigFile, uploadConfigFile } from './api.ts'
+import { deleteConfigFile, getConfigFile, listConfigFiles, saveConfigFile, uploadConfigFile } from './api.ts'
+import { DownloadButton } from '../shared/download-button.tsx'
 import type { ConfigFile } from './api.ts'
 
 const languageFor = (fileName: string) => fileName.endsWith('.yml') || fileName.endsWith('.yaml') ? 'yaml' : fileName.endsWith('.xml') ? 'xml' : fileName.endsWith('.properties') ? 'ini' : 'plaintext'
@@ -28,6 +29,6 @@ export function ConfigModal({ projectID, onClose }: { projectID: string; onClose
   const deleteMutation = useMutation({ mutationFn: (fileName: string) => deleteConfigFile(projectID, fileName), onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['configs', projectID] }); message.success('删除成功') }, onError: error => message.error(error.message) })
   return <><Modal destroyOnHidden open width={1000} title="配置文件管理" footer={null} onCancel={onClose}><Space className="mb-4"><input ref={inputRef} className="hidden" type="file" accept={listQuery.data?.fileExt} onChange={event => { const file = event.target.files?.[0]; if (file) uploadMutation.mutate(file); event.target.value = '' }} /><Button type="primary" loading={uploadMutation.isPending} onClick={() => inputRef.current?.click()}>上传配置文件</Button>{progress !== undefined && <Progress className="w-28" percent={progress} size="small" />}</Space>{listQuery.isLoading ? <CenteredSpin variant="section" /> : listQuery.error ? <Alert type="error" message={listQuery.error.message} /> : <Table<ConfigFile> dataSource={listQuery.data?.obj} rowKey="fileID" pagination={false} columns={[
     { title: '文件名称', dataIndex: 'fileName' }, { title: '创建时间', dataIndex: 'createDate', width: 180 }, { title: '修改时间', dataIndex: 'lastModifyDate', width: 180 },
-    { title: '操作', width: 220, align: 'center', render: (_, file) => <Space><Button size="small" href={configDownloadUrl(projectID, file.fileName)} target="_blank">下载</Button><Button size="small" onClick={() => setEditingFile(file.fileName)}>编辑</Button><Popconfirm title="确认删除此配置文件？" okText="删除" cancelText="取消" onConfirm={() => deleteMutation.mutate(file.fileName)}><Button danger size="small" loading={deleteMutation.isPending && deleteMutation.variables === file.fileName}>删除</Button></Popconfirm></Space> },
+    { title: '操作', width: 220, align: 'center', render: (_, file) => <Space><DownloadButton path="api/config/download" params={{ projectID, fileName: file.fileName }} filename={file.fileName} /><Button size="small" onClick={() => setEditingFile(file.fileName)}>编辑</Button><Popconfirm title="确认删除此配置文件？" okText="删除" cancelText="取消" onConfirm={() => deleteMutation.mutate(file.fileName)}><Button danger size="small" loading={deleteMutation.isPending && deleteMutation.variables === file.fileName}>删除</Button></Popconfirm></Space> },
   ]} />}</Modal>{editingFile && <ConfigEditor projectID={projectID} fileName={editingFile} onClose={() => setEditingFile(undefined)} />}</>
 }

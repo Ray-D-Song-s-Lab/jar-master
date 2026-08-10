@@ -6,12 +6,15 @@ import './index.css'
 import App from './App.tsx'
 import { queryClient } from './app/query-client.ts'
 import { getRouterBasename } from './api/device-target.ts'
+import { AuthGuard } from './app/auth-guard.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter basename={getRouterBasename()}>
-        <App />
+        <AuthGuard>
+          <App />
+        </AuthGuard>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

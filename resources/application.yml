@@ -11,6 +11,7 @@ jarmanage:
   logFileRoll: true
   logFileRollSize: 10
   logFilekeepFiles: 20
+  sessionTTLHours: 24
 redis:
   open: true
   host: localhost

@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Table } from 'antd'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useRef, useState } from 'react'
-import { downloadUrl, post, upload } from '../../api/client.ts'
+import { post, upload } from '../../api/client.ts'
+import { DownloadButton } from '../shared/download-button.tsx'
 import Editor from '@monaco-editor/react'
 import { getZipProgress } from '../files/system-api.ts'
 
@@ -101,7 +102,7 @@ export function StaticPage() {
                   {!file.checkDir && (
                     <>
                       <Button size="small" onClick={() => setEditing(file.fileName)}>编辑</Button>
-                      <Button size="small" href={downloadUrl('api/static/file/download', { prefix, fileName: file.fileName })} target="_blank">下载</Button>
+                      <DownloadButton path="api/static/file/download" params={{ prefix, fileName: file.fileName }} filename={file.fileName} />
                     </>
                   )}
                   <Button size="small" onClick={() => actionMutation.mutate({ kind: 'zip', file })}>压缩</Button>

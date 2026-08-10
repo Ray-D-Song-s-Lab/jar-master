@@ -1,5 +1,5 @@
-import { CloseOutlined, SwapOutlined } from '@ant-design/icons'
-import { useQuery } from '@tanstack/react-query'
+import { CloseOutlined, LogoutOutlined, SwapOutlined } from '@ant-design/icons'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type { MenuProps } from 'antd'
 import { Breadcrumb, Button, Layout, Menu, Spin, theme, Typography } from 'antd'
 import { useDocumentTitle } from '@uidotdev/usehooks'
@@ -11,6 +11,8 @@ import { getConsoleMenuItems, type ConsoleMenuItem, findMenuItemByPath } from '.
 import { renderConsolePage } from './console-pages.tsx'
 import { resetDeviceSession } from './device-session.ts'
 import { deleteConsolePanel, getConsolePanel } from './console-panel-cache.ts'
+import { logout } from '../features/auth/api.ts'
+import { queryClient } from './query-client.ts'
 
 const { Header, Content, Sider } = Layout
 
@@ -43,6 +45,14 @@ export function ConsoleLayout() {
   const [activeKey, setActiveKey] = useState<string>()
 
   const configQuery = useQuery({ queryKey: ['system-config'], queryFn: getSystemConfig })
+  const logoutMutation = useMutation({
+    mutationFn: logout,
+    onSuccess: async () => {
+      resetDeviceSession()
+      await queryClient.clear()
+      navigate('/login', { replace: true })
+    },
+  })
   const menuItems = useMemo(
     () => getConsoleMenuItems(configQuery.data?.menuList ?? ''),
     [configQuery.data?.menuList],
@@ -137,6 +147,7 @@ export function ConsoleLayout() {
           onClick={handleTabMenuClick}
         />
         <Button ghost icon={<SwapOutlined />} style={{ flexShrink: 0 }} onClick={() => { resetDeviceSession(); navigate('/devices') }}>切换主机</Button>
+        <Button ghost icon={<LogoutOutlined />} style={{ flexShrink: 0 }} loading={logoutMutation.isPending} onClick={() => logoutMutation.mutate()}>退出</Button>
       </Header>
       <Layout style={{ flex: 1, minHeight: 0 }}>
         <Sider width={200} style={{ background: colorBgContainer }}>

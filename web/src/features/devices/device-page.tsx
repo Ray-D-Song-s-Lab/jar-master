@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { LOCAL_DEVICE_ID, setActiveDevice } from '../../api/device-target.ts'
 import { resetDeviceSession } from '../../app/device-session.ts'
+import { loginRemote, verifyRemoteSession } from '../auth/api.ts'
 import { deleteDevice, getDevice, listDevices, saveDevice } from './api.ts'
 import type { Device } from './api.ts'
 
@@ -78,14 +79,11 @@ export function DevicePage() {
       if (deviceID === LOCAL_DEVICE_ID) return localDevice
       const device = await getDevice(deviceID)
       const controller = new AbortController()
-      const timer = window.setTimeout(() => controller.abort(), 5_000)
+      const timer = window.setTimeout(() => controller.abort(), 10_000)
       try {
-        const response = await fetch(new URL('sp/device/check', device.deviceVisitAddress), {
-          headers: { Authorization: `Basic ${btoa(`${device.deviceUserName}:${device.devicePassword}`)}` },
-          signal: controller.signal,
-        })
-        if (!response.ok) throw new Error('主机未响应')
-        return device
+        const loginResult = await loginRemote(device.deviceVisitAddress, device.deviceUserName, device.devicePassword)
+        await verifyRemoteSession(device.deviceVisitAddress, loginResult.sessionId)
+        return { ...device, deviceSessionToken: loginResult.sessionId }
       } finally {
         window.clearTimeout(timer)
       }

@@ -17,6 +17,7 @@ import { SystemFilePage } from './features/files/system-file-page.tsx'
 import { RedisPage } from './features/redis/redis-page.tsx'
 import { NginxPage } from './features/nginx/nginx-page.tsx'
 import { StaticPage } from './features/static/static-page.tsx'
+import { LoginPage } from './features/auth/login-page.tsx'
 
 function Title() {
   useDocumentTitle('JarManage')
@@ -29,6 +30,7 @@ function App() {
       <AntdApp style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
         <Title />
         <Routes>
+          <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<Navigate to="/devices" replace />} />
           <Route path="/devices" element={<DevicePage />} />
           <Route path="/console" element={<ConsoleLayout />}>

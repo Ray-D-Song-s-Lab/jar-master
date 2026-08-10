@@ -95,6 +95,11 @@ func ExecuteSQLWithParams(sql string, params []string) {
 	}
 }
 
+// ExecuteSQLWithArgs 执行带参数 SQL 并返回错误。
+func ExecuteSQLWithArgs(sql string, args ...interface{}) error {
+	return execSQL(sql, args...)
+}
+
 // ExecuteSQLForQueryInt 执行查询并返回第一列的整数值（对应原方法）
 func ExecuteSQLForQueryInt(sql string) int {
 	conn, err := GetConnection()
@@ -178,6 +183,13 @@ func InitDataBase() error {
 			DeviceVisitAddress TEXT,
 			DeviceUserName TEXT,
 			DevicePassword TEXT
+		)`,
+		`CREATE TABLE IF NOT EXISTS AuthSession (
+			SessionID TEXT PRIMARY KEY,
+			Username TEXT NOT NULL,
+			CreatedAt INTEGER NOT NULL,
+			ExpiresAt INTEGER NOT NULL,
+			LastAccessAt INTEGER NOT NULL
 		)`,
 	}
 

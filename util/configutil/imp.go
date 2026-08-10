@@ -27,6 +27,7 @@ type JarManageConfig struct {
 	LogFileRoll      bool   `yaml:"logFileRoll"`
 	LogFileRollSize  int    `yaml:"logFileRollSize"`
 	LogFileKeepFiles int    `yaml:"logFilekeepFiles"`
+	SessionTTLHours  int    `yaml:"sessionTTLHours"`
 }
 
 type RedisConfig struct {
@@ -287,8 +288,23 @@ func getFieldValue(config *JarManageConfig, name string) string {
 		return strconv.Itoa(config.LogFileRollSize)
 	case "logFilekeepFiles":
 		return strconv.Itoa(config.LogFileKeepFiles)
+	case "sessionTTLHours":
+		return strconv.Itoa(config.SessionTTLHours)
 	}
 	return ""
+}
+
+// GetSessionTTLHours returns configured session TTL in hours.
+func GetSessionTTLHours() int {
+	mu.RLock()
+	defer mu.RUnlock()
+	if customConfig != nil && customConfig.JarManage.SessionTTLHours > 0 {
+		return customConfig.JarManage.SessionTTLHours
+	}
+	if defaultConfig != nil && defaultConfig.JarManage.SessionTTLHours > 0 {
+		return defaultConfig.JarManage.SessionTTLHours
+	}
+	return 0
 }
 
 func copyFile(src, dst string) {

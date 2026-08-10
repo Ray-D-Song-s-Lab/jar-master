@@ -2,6 +2,7 @@ package routeutil
 
 import (
 	"jarmanage-go/api/appconfig"
+	"jarmanage-go/api/auth"
 	"jarmanage-go/api/command"
 	"jarmanage-go/api/config"
 	"jarmanage-go/api/depoly"
@@ -33,6 +34,11 @@ func InitRouter(r *gin.Engine) {
 	if contextpath == "/" {
 		contextpath = ""
 	}
+
+	// ========== Auth ==========
+	r.POST(contextpath+"/api/auth/login", auth.LoginHandler)
+	r.POST(contextpath+"/api/auth/logout", auth.LogoutHandler)
+	r.POST(contextpath+"/api/auth/me", auth.MeHandler)
 
 	// ========== Phase 1：简单CRUD模块 ==========
 	r.POST(contextpath+"/api/project/list", project.ListHandler)

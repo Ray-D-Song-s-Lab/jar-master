@@ -4,8 +4,8 @@ After=network.target
 
 [Service]
 Type=forking
-ExecStart=/bin/bash /etc/systemd/system/[serviceName]start.sh
-ExecStop=/bin/bash /etc/systemd/system/[serviceName]stop.sh
+ExecStart=/bin/bash [scriptDir]/start.sh
+ExecStop=/bin/bash [scriptDir]/stop.sh
 PrivateTmp=true
 
 [Install]

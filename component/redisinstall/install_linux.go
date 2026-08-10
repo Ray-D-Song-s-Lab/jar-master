@@ -3,12 +3,75 @@
 package redisinstall
 
 import (
+	"fmt"
 	"jarmanage-go/util/cmdutil"
 	"jarmanage-go/util/fileutil"
+	"jarmanage-go/util/privilegeutil"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+func scriptDir() string {
+	return filepath.Join(InstallPath(), "scripts")
+}
+
+func linuxResourceDir() string {
+	linuxRes := filepath.Join("run", "resources", "linux")
+	if _, err := os.Stat(linuxRes); os.IsNotExist(err) {
+		linuxRes = filepath.Join("resources", "linux")
+	}
+	return linuxRes
+}
+
+func replaceFile(path string, pairs map[string]string) error {
+	content, err := fileutil.ReadFileWithEncodingKeepLine(path, "UTF-8")
+	if err != nil {
+		return err
+	}
+	for k, v := range pairs {
+		content = strings.ReplaceAll(content, k, v)
+	}
+	return fileutil.WriteFileManage(path, content)
+}
+
+func writeScripts(bin, conf string, log *strings.Builder) (string, error) {
+	dir, err := filepath.Abs(scriptDir())
+	if err != nil {
+		return "", err
+	}
+	if err := fileutil.InitFolderPath(dir); err != nil {
+		return "", fmt.Errorf("创建脚本目录失败: %w", err)
+	}
+
+	startPath := filepath.Join(dir, "start.sh")
+	stopPath := filepath.Join(dir, "stop.sh")
+	_ = os.Remove(startPath)
+	_ = os.Remove(stopPath)
+
+	res := linuxResourceDir()
+	if err := fileutil.CopyFile(filepath.Join(res, "redis-start.sh"), startPath); err != nil {
+		return "", err
+	}
+	if err := fileutil.CopyFile(filepath.Join(res, "redis-stop.sh"), stopPath); err != nil {
+		return "", err
+	}
+
+	pairs := map[string]string{
+		"[redisBin]":  bin,
+		"[redisConf]": conf,
+	}
+	if err := replaceFile(startPath, pairs); err != nil {
+		return "", err
+	}
+	if err := replaceFile(stopPath, pairs); err != nil {
+		return "", err
+	}
+	_ = os.Chmod(startPath, 0755)
+	_ = os.Chmod(stopPath, 0755)
+	log.WriteString("已生成启动脚本: " + dir + "\n")
+	return dir, nil
+}
 
 func registerAndStart(log *strings.Builder) (string, error) {
 	bin, err := filepath.Abs(BinPath())
@@ -20,48 +83,26 @@ func registerAndStart(log *strings.Builder) (string, error) {
 		return "", err
 	}
 
-	startPath := filepath.Join("/etc/systemd/system", ServiceName+"start.sh")
-	stopPath := filepath.Join("/etc/systemd/system", ServiceName+"stop.sh")
-	servicePath := filepath.Join("/etc/systemd/system", ServiceName+".service")
-
-	_ = os.Remove(startPath)
-	_ = os.Remove(stopPath)
-	_ = os.Remove(servicePath)
-
-	linuxRes := filepath.Join("run", "resources", "linux")
-	if _, err := os.Stat(linuxRes); os.IsNotExist(err) {
-		linuxRes = filepath.Join("resources", "linux")
-	}
-
-	_ = fileutil.CopyFile(filepath.Join(linuxRes, "redis-start.sh"), startPath)
-	_ = fileutil.CopyFile(filepath.Join(linuxRes, "redis-stop.sh"), stopPath)
-	_ = fileutil.CopyFile(filepath.Join(linuxRes, "redis.service"), servicePath)
-
-	replaceFile := func(path string, pairs map[string]string) error {
-		content, err := fileutil.ReadFileWithEncodingKeepLine(path, "UTF-8")
-		if err != nil {
-			return err
-		}
-		for k, v := range pairs {
-			content = strings.ReplaceAll(content, k, v)
-		}
-		return fileutil.WriteFileManage(path, content)
-	}
-
-	if err := replaceFile(startPath, map[string]string{
-		"[redisBin]": bin,
-		"[redisConf]": conf,
-	}); err != nil {
+	dir, err := writeScripts(bin, conf, log)
+	if err != nil {
 		return "", err
 	}
-	if err := replaceFile(stopPath, map[string]string{
-		"[redisBin]": bin,
-		"[redisConf]": conf,
-	}); err != nil {
+
+	if !privilegeutil.IsRoot() {
+		return "", fmt.Errorf("安装 Redis 需要 root 权限，请先以 root 运行 jarmanage（sudo ./jarmanage-linux-arm64 install && sudo systemctl start jarmanage）")
+	}
+	return registerSystemService(log, dir)
+}
+
+func registerSystemService(log *strings.Builder, dir string) (string, error) {
+	servicePath := filepath.Join("/etc/systemd/system", ServiceName+".service")
+	templatePath := filepath.Join(linuxResourceDir(), "redis.service")
+	_ = os.Remove(servicePath)
+	if err := fileutil.CopyFile(templatePath, servicePath); err != nil {
 		return "", err
 	}
 	if err := replaceFile(servicePath, map[string]string{
-		"[serviceName]": ServiceName,
+		"[scriptDir]": dir,
 	}); err != nil {
 		return "", err
 	}

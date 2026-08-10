@@ -2,6 +2,8 @@ package websocket
 
 import (
 	"jarmanage-go/util/logutil"
+	"jarmanage-go/util/resultutil"
+	"jarmanage-go/util/sessionutil"
 	"jarmanage-go/util/sshutil"
 	"net/http"
 
@@ -17,6 +19,11 @@ var upgrader = websocket.Upgrader{
 
 // SSHHandler WebSSH WebSocket - GET /websocket/ssh
 func SSHHandler(c *gin.Context) {
+	if _, err := sessionutil.AuthenticateRequest(c); err != nil {
+		c.JSON(http.StatusUnauthorized, resultutil.ErrorResultWithMsg("未登录"))
+		return
+	}
+
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		logutil.Error("WebSocket upgrade error: %v", err)
