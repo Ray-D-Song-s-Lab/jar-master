@@ -151,6 +151,9 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/nginx/config/update", nginx.ConfigUpdateHandler)
 
 	// ========== Phase 6：Redis管理模块（11端点的）==========
+	r.POST(contextpath+"/api/redis/status", redis.StatusHandler)
+	r.POST(contextpath+"/api/redis/install", redis.InstallHandler)
+	r.POST(contextpath+"/api/redis/connection/save", redis.ConnectionSaveHandler)
 	r.POST(contextpath+"/api/redis/getDataBaseInfo", redis.GetDataBaseInfoHandler)
 	r.POST(contextpath+"/api/redis/getDataBaseKeyList", redis.GetDataBaseKeyListHandler)
 	r.POST(contextpath+"/api/redis/addKey", redis.AddKeyHandler)

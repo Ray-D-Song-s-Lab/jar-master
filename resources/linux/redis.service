@@ -1,0 +1,12 @@
+[Unit]
+Description=jarmanage redis service
+After=network.target
+
+[Service]
+Type=forking
+ExecStart=/bin/bash /etc/systemd/system/[serviceName]start.sh
+ExecStop=/bin/bash /etc/systemd/system/[serviceName]stop.sh
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

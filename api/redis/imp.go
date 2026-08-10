@@ -3,6 +3,7 @@ package redis
 import (
 	"fmt"
 	"jarmanage-go/api/common"
+	"jarmanage-go/component/redisinstall"
 	"jarmanage-go/util/configutil"
 	"jarmanage-go/util/logutil"
 	"jarmanage-go/util/redisutil"
@@ -21,9 +22,130 @@ func getDB(paramMap map[string]any) int {
 	return 0
 }
 
+func ensureRedisAvailable(c *gin.Context) bool {
+	cfg := configutil.GetRedisConfig()
+	if !cfg.Open {
+		resultutil.ErrorResultWithMsg("redis管理未开启").WriteJSON(c)
+		return false
+	}
+	if !redisutil.CheckConnect() {
+		resultutil.ErrorResultWithMsg("未侦测到可用 redis 服务").WriteJSON(c)
+		return false
+	}
+	return true
+}
+
+// StatusHandler 获取 Redis 连接状态 - POST /api/redis/status
+func StatusHandler(c *gin.Context) {
+	cfg := configutil.GetRedisConfig()
+	available := cfg.Open && redisutil.CheckConnect()
+	result := resultutil.OkResult()
+	result.Add("open", cfg.Open)
+	result.Add("available", available)
+	result.Add("host", cfg.Host)
+	result.Add("port", cfg.Port)
+	result.Add("canInstall", redisinstall.CanInstall())
+	result.Add("installed", redisinstall.IsInstalled())
+	result.Add("platform", redisinstall.PlatformName())
+	result.Add("arch", redisinstall.ArchName())
+	result.Add("target", redisinstall.TargetName())
+	result.Add("installPath", redisinstall.InstallPath())
+	result.WriteJSON(c)
+}
+
+// InstallHandler 自动安装 Redis - POST /api/redis/install
+func InstallHandler(c *gin.Context) {
+	cfg := configutil.GetRedisConfig()
+	if !cfg.Open {
+		resultutil.ErrorResultWithMsg("redis管理未开启").WriteJSON(c)
+		return
+	}
+	if !redisinstall.CanInstall() {
+		resultutil.ErrorResultWithMsg("当前系统不支持自动安装 Redis（" + redisinstall.TargetName() + "）").WriteJSON(c)
+		return
+	}
+	output, err := redisinstall.Install()
+	if err != nil {
+		result := resultutil.ErrorResultWithMsg(err.Error())
+		result.Add("output", output)
+		result.WriteJSON(c)
+		return
+	}
+	host := "127.0.0.1"
+	port := cfg.Port
+	if port == "" {
+		port = "6379"
+	}
+	if err := configutil.UpdateRedisConnection(host, port); err != nil {
+		result := resultutil.ErrorResultWithMsg("保存配置失败")
+		result.Add("output", output)
+		result.WriteJSON(c)
+		return
+	}
+	redisutil.ResetClients()
+	available := redisutil.CheckConnect()
+	if !available {
+		result := resultutil.ErrorResultWithMsg("安装完成但连接失败，请查看安装日志")
+		result.Add("output", output)
+		result.Add("available", false)
+		result.Add("host", host)
+		result.Add("port", port)
+		result.WriteJSON(c)
+		return
+	}
+	result := resultutil.OkResult()
+	result.Add("available", true)
+	result.Add("host", host)
+	result.Add("port", port)
+	result.Add("output", output)
+	result.WriteJSON(c)
+}
+
+// ConnectionSaveHandler 保存 Redis 侦测地址并重新连接 - POST /api/redis/connection/save
+func ConnectionSaveHandler(c *gin.Context) {
+	cfg := configutil.GetRedisConfig()
+	if !cfg.Open {
+		resultutil.ErrorResultWithMsg("redis管理未开启").WriteJSON(c)
+		return
+	}
+	paramMap := resultutil.GetParamMap(c)
+	host := strings.TrimSpace(common.GetString(paramMap, "host"))
+	port := strings.TrimSpace(common.GetString(paramMap, "port"))
+	if host == "" {
+		resultutil.ErrorResultWithMsg("参数 host 不能为空").WriteJSON(c)
+		return
+	}
+	if port == "" {
+		resultutil.ErrorResultWithMsg("参数 port 不能为空").WriteJSON(c)
+		return
+	}
+	portNum, err := strconv.Atoi(port)
+	if err != nil || portNum < 1 || portNum > 65535 {
+		resultutil.ErrorResultWithMsg("端口必须为 1-65535 之间的数字").WriteJSON(c)
+		return
+	}
+	if err := configutil.UpdateRedisConnection(host, port); err != nil {
+		resultutil.ErrorResultWithMsg("保存配置失败").WriteJSON(c)
+		return
+	}
+	redisutil.ResetClients()
+	if !redisutil.CheckConnect() {
+		resultutil.ErrorResultWithMsg("连接失败，请检查地址和端口是否正确").WriteJSON(c)
+		return
+	}
+	result := resultutil.OkResult()
+	result.Add("available", true)
+	result.Add("host", host)
+	result.Add("port", port)
+	result.WriteJSON(c)
+}
+
 // GetDataBaseInfoHandler 获取16个DB的key数量
 // 对应Java GetDataBaseInfoServlet: 返回 RedisDataBaseInfo 列表 {dbIndex, dbName, keyCount}
 func GetDataBaseInfoHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	result := resultutil.OkResult()
 	var dbInfos []map[string]any
 	for i := 0; i < 16; i++ {
@@ -42,6 +164,9 @@ func GetDataBaseInfoHandler(c *gin.Context) {
 // GetDataBaseKeyListHandler 获取指定DB的key列表
 // 对应Java GetDataBaseKeyListServlet: 接受 dbIndex, pageIndex, pageSize, pattern
 func GetDataBaseKeyListHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	result := resultutil.OkResult()
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
@@ -87,6 +212,9 @@ func GetDataBaseKeyListHandler(c *gin.Context) {
 // AddKeyHandler 添加key，支持多种数据类型
 // 对应Java AddKeyServlet: 接受 dbIndex, key, keyType, keyExpire, value, score, hashKey
 func AddKeyHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -128,6 +256,9 @@ func AddKeyHandler(c *gin.Context) {
 // GetValueDetailHandler 获取key详情
 // 对应Java GetValueDetailServlet: result.add("key",...); result.add("keyExpire",...); result.add("keyType",...); result.add("value",...)
 func GetValueDetailHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -182,6 +313,9 @@ func GetValueDetailHandler(c *gin.Context) {
 // UpdateStringValueHandler 更新String值
 // 对应Java UpdateStringValueServlet: 接受 dbIndex, key, keyExpire, value
 func UpdateStringValueHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -204,6 +338,9 @@ func UpdateStringValueHandler(c *gin.Context) {
 // AddRowHandler 向已有key添加元素/字段（自动检测key类型）
 // 对应Java AddRowServlet: 接受 dbIndex, key, value, score(zset), hashKey(hash)
 func AddRowHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -232,6 +369,9 @@ func AddRowHandler(c *gin.Context) {
 // DeleteRowHandler 删除key中的元素/字段（自动检测key类型）
 // 对应Java DeleteRowServlet: 接受 dbIndex, key, value(list/set/zset), hashKey(hash)
 func DeleteRowHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -265,6 +405,9 @@ func DeleteRowHandler(c *gin.Context) {
 //   zset: value, newValue, newScore
 //   hash: hashKey, newHashKey, newValue
 func UpdateRowHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -302,6 +445,9 @@ func UpdateRowHandler(c *gin.Context) {
 
 // DeleteKeyHandler 删除key
 func DeleteKeyHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -316,6 +462,9 @@ func DeleteKeyHandler(c *gin.Context) {
 // UpdateExpireHandler 更新过期时间
 // 对应Java UpdateExpireServlet: 接受 dbIndex, key, keyExpire
 func UpdateExpireHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	key := common.GetString(paramMap, "key")
@@ -335,6 +484,9 @@ func UpdateExpireHandler(c *gin.Context) {
 
 // FlushDBHandler 清空当前DB
 func FlushDBHandler(c *gin.Context) {
+	if !ensureRedisAvailable(c) {
+		return
+	}
 	paramMap := resultutil.GetParamMap(c)
 	db := getDB(paramMap)
 	redisutil.FlushDB(redisutil.GetClientByDB(db))

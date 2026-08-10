@@ -60,16 +60,13 @@ func LoginMiddleware() gin.HandlerFunc {
 }
 
 // RedisOpenCheckMiddleware Redis连接检查中间件，对应Java的 RedisOpenCheckFilter
-// 拦截旧版 /pages/redis/ 与 React /console/redis 路径
+// 仅拦截旧版 /pages/redis/ 路径；React /console/redis 由前端页面内处理不可用状态
 func RedisOpenCheckMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		contextPath := configutil.GetConfigValue("contextpath")
 		legacyRedisPath := contextPath + "pages/redis/"
-		reactRedisPath := contextPath + "console/redis"
 
-		isLegacyRedis := strings.HasPrefix(c.Request.URL.Path, legacyRedisPath)
-		isReactRedis := c.Request.URL.Path == reactRedisPath || strings.HasPrefix(c.Request.URL.Path, reactRedisPath+"/")
-		if !isLegacyRedis && !isReactRedis {
+		if !strings.HasPrefix(c.Request.URL.Path, legacyRedisPath) {
 			c.Next()
 			return
 		}

@@ -50,7 +50,6 @@ tasks:
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}} .
 
   build:windows:
-    internal: true
     env:
       GOOS: windows
       GOARCH: amd64
@@ -59,7 +58,6 @@ tasks:
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-windows-amd64.exe .
 
   build:linux-amd64:
-    internal: true
     env:
       GOOS: linux
       GOARCH: amd64
@@ -68,7 +66,6 @@ tasks:
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-linux-amd64 .
 
   build:linux-arm64:
-    internal: true
     env:
       GOOS: linux
       GOARCH: arm64

@@ -248,6 +248,19 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 	return nil
 }
 
+// UpdateRedisConnection persists the Redis host and port to application-custom.yml.
+func UpdateRedisConnection(host, port string) error {
+	cfg := GetRedisConfig()
+	return UpdateCustomConfig(map[string]interface{}{
+		"redis": map[string]interface{}{
+			"open":     cfg.Open,
+			"host":     host,
+			"port":     port,
+			"password": cfg.Password,
+		},
+	})
+}
+
 func getFieldValue(config *JarManageConfig, name string) string {
 	switch name {
 	case "contextpath":

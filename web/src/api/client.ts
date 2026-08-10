@@ -22,7 +22,7 @@ function headers(body: RequestBody, includeAuthorization = true) {
 
 function assertSuccess<T>(response: ApiResponse<T>) {
   if (response.code !== 0) {
-    throw new ApiError(response.msg || '请求失败', undefined, response.code)
+    throw new ApiError(response.msg || '请求失败', undefined, response.code, response.data as Record<string, unknown>)
   }
   return response.data
 }

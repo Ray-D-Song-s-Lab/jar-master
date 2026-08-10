@@ -61,6 +61,26 @@ func GetClient() *redis.Client {
 	return client
 }
 
+// ResetClients 关闭并清空所有缓存的 Redis 客户端，配置变更后需调用
+func ResetClients() {
+	mu.Lock()
+	if client != nil {
+		_ = client.Close()
+	}
+	client = nil
+	redisTag = ""
+	mu.Unlock()
+
+	clientsMu.Lock()
+	for _, c := range clientsByDB {
+		if c != nil {
+			_ = c.Close()
+		}
+	}
+	clientsByDB = make(map[int]*redis.Client)
+	clientsMu.Unlock()
+}
+
 // CheckConnect 检查Redis连接是否正常，对应Java的 checkConnect
 func CheckConnect() bool {
 	c := GetClient()
