@@ -5,16 +5,15 @@ import (
 	"jarmanage-go/util/configutil"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
 
 // FinishResult holds post-install verification state.
 type FinishResult struct {
-	Host               string
-	Port               string
-	Available          bool
+	Host                 string
+	Port                 string
+	Available            bool
 	DelayedPluginEnabled bool
 }
 
@@ -53,7 +52,7 @@ func IsDelayedPluginEnabled() bool {
 	if home == "" {
 		return false
 	}
-	data, err := os.ReadFile(filepath.Join(home, "etc", "rabbitmq", "enabled_plugins"))
+	data, err := os.ReadFile(enabledPluginsPath(home))
 	if err != nil {
 		return false
 	}
