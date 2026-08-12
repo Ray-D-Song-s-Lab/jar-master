@@ -39,8 +39,11 @@ export async function buildWindows() {
     const dl = join(work, 'dl')
     await mkdir(dl, { recursive: true })
     const winZip = join(dl, 'rabbitmq-windows.zip')
+    const erlangZip = join(dl, 'erlang-windows.zip')
     console.log('[windows-amd64] downloading official windows zip...')
     await downloadFile(m.windows.zipUrl, winZip)
+    console.log('[windows-amd64] downloading Erlang/OTP runtime...')
+    await downloadFile(m.windows.erlangZipUrl, erlangZip)
 
     const extractDir = join(work, 'extract')
     await mkdir(extractDir, { recursive: true })
@@ -48,9 +51,14 @@ export async function buildWindows() {
     zip.extractAllTo(extractDir, true)
 
     const serverDir = await findServerDir(extractDir)
+    const erlangExtractDir = join(work, 'erlang-extract')
+    await mkdir(erlangExtractDir, { recursive: true })
+    const erlangArchive = new AdmZip(erlangZip)
+    erlangArchive.extractAllTo(erlangExtractDir, true)
     const staging = join(work, 'staging')
     await mkdir(staging, { recursive: true })
     await cp(serverDir, join(staging, 'rabbitmq_server-' + m.rabbitmqVersion), { recursive: true })
+    await cp(erlangExtractDir, join(staging, 'erlang'), { recursive: true })
 
     const pluginStaging = join(staging, 'plugins')
     await mkdir(pluginStaging, { recursive: true })

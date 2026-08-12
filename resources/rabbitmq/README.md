@@ -11,7 +11,7 @@
 ## zip 内容要求
 
 ```
-erlang/                              # Linux：OTP 运行时（RPM 解包）
+erlang/                              # OTP 运行时（Linux：RPM 解包；Windows：官方 ZIP）
 rabbitmq_server-4.2.0/               # RabbitMQ generic-unix / Windows 包
 plugins/rabbitmq_delayed_message_exchange-4.2.0.ez
 ```

@@ -60,21 +60,29 @@ func registerAndStart(i *installer) (string, error) {
 
 	dataDir := filepath.Join(installDir, "data")
 	_ = fileutil.InitFolderPath(dataDir)
+	erlangDir := erlangHome()
+	if _, err := os.Stat(filepath.Join(erlangDir, "bin", "erl.exe")); err != nil {
+		return "", fmt.Errorf("未找到随 RabbitMQ 安装包提供的 Erlang 运行时: %w", err)
+	}
 
 	svc := winRabbitMQServiceXML{
 		ID:          ServiceName,
 		Name:        ServiceName,
 		Description: "jarmanage rabbitmq",
 		Executable:  serverBin,
-		Arguments:   "-detached",
-		StartMode:   "Automatic",
-		WorkingDir:  home,
-		LogPath:     logDir,
-		Log:         winLogXML{Mode: "reset"},
+		// WinSW supervises the process itself. -detached makes the batch process
+		// exit immediately and leaves an orphan broker process behind.
+		Arguments:  "",
+		StartMode:  "Automatic",
+		WorkingDir: home,
+		LogPath:    logDir,
+		Log:        winLogXML{Mode: "reset"},
 		Env: []winEnv{
+			{Name: "ERLANG_HOME", Value: erlangDir},
 			{Name: "RABBITMQ_HOME", Value: home},
 			{Name: "RABBITMQ_CONFIG_FILE", Value: strings.TrimSuffix(confPath(), ".conf")},
 			{Name: "RABBITMQ_BASE", Value: dataDir},
+			{Name: "RABBITMQ_ENABLED_PLUGINS_FILE", Value: filepath.ToSlash(enabledPluginsPath(home))},
 		},
 	}
 	output, err := xml.MarshalIndent(svc, "", "  ")

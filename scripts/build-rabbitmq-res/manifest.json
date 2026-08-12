@@ -16,6 +16,7 @@
     }
   },
   "windows": {
-    "zipUrl": "https://github.com/rabbitmq/rabbitmq-server/releases/download/v4.2.0/rabbitmq-server-windows-4.2.0.zip"
+    "zipUrl": "https://github.com/rabbitmq/rabbitmq-server/releases/download/v4.2.0/rabbitmq-server-windows-4.2.0.zip",
+    "erlangZipUrl": "https://github.com/erlang/otp/releases/download/OTP-27.3.4.16/otp_win64_27.3.4.16.zip"
   }
 }

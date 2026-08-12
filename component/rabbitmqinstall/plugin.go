@@ -66,7 +66,7 @@ func writeEnabledPlugins(i *installer) error {
 		DelayedPluginID(),
 	}
 	content := fmt.Sprintf("[%s].\n", strings.Join(plugins, ","))
-	target := filepath.Join(home, "etc", "rabbitmq", "enabled_plugins")
+	target := enabledPluginsPath(home)
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return fmt.Errorf("创建 enabled_plugins 目录失败: %w", err)
 	}
@@ -75,6 +75,13 @@ func writeEnabledPlugins(i *installer) error {
 	}
 	i.progress("已写入 enabled_plugins: %s", strings.Join(plugins, ", "))
 	return nil
+}
+
+func enabledPluginsPath(home string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(InstallPath(), "data", "enabled_plugins")
+	}
+	return filepath.Join(home, "etc", "rabbitmq", "enabled_plugins")
 }
 
 func waitForBrokerReady(i *installer, port string) error {
