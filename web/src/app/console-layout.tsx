@@ -1,10 +1,9 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Breadcrumb, Button, Nav, Spinner } from 'react-bootstrap'
 import { useDocumentTitle } from '@uidotdev/usehooks'
 import { useCallback, useMemo, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { getActiveDevice } from '../api/device-target.ts'
-import { getSystemConfig } from '../features/system/api.ts'
 import { getConsoleMenuItems, type ConsoleMenuItem, findMenuItemByPath } from './console-menu.ts'
 import { renderConsolePage } from './console-pages.tsx'
 import { resetDeviceSession } from './device-session.ts'
@@ -26,9 +25,8 @@ function TabPanel({ tabKey, active }: { tabKey: string; active: boolean }) {
   )
 }
 
-function ConsoleTitle({ version }: { version?: string }) {
-  const device = getActiveDevice()
-  useDocumentTitle(version ? `${device.deviceName} - ${version}` : device.deviceName)
+function ConsoleTitle() {
+  useDocumentTitle('JarMaster')
   return null
 }
 
@@ -39,7 +37,6 @@ export function ConsoleLayout() {
   const [tabs, setTabs] = useState<ConsoleTab[]>([])
   const [activeKey, setActiveKey] = useState<string>()
 
-  const configQuery = useQuery({ queryKey: ['system-config'], queryFn: getSystemConfig })
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSuccess: async () => {
@@ -102,7 +99,7 @@ export function ConsoleLayout() {
 
   return (
     <div className="d-flex flex-column flex-fill min-vh-0">
-      <ConsoleTitle version={configQuery.data?.version} />
+      <ConsoleTitle />
       <nav className="navbar navbar-dark bg-dark px-3 flex-shrink-0">
         <span className="navbar-brand mb-0 h4 text-nowrap flex-shrink-0">ARGUS</span>
         <Nav variant="tabs" className="flex-fill border-0 ms-3 me-3 overflow-auto flex-nowrap">
