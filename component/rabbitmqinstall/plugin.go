@@ -2,7 +2,7 @@ package rabbitmqinstall
 
 import (
 	"fmt"
-	"jarmanage-go/util/cmdutil"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,106 +41,81 @@ func CommandEnv() []string {
 		if abs, err := filepath.Abs(dataDir); err == nil {
 			env = append(env, "RABBITMQ_MNESIA_BASE="+abs)
 		}
-		if hostname, err := os.Hostname(); err == nil {
-			env = append(env, "RABBITMQ_NODENAME=rabbit@"+strings.Split(hostname, ".")[0])
-		}
+		env = append(env, "RABBITMQ_NODENAME=rabbit@localhost")
 	}
 	return env
 }
 
-func ctlBin() string {
-	home := ServerHome()
-	name := "rabbitmqctl"
-	if runtime.GOOS == "windows" {
-		name = "rabbitmqctl.bat"
+func isTCPPortOpen(host, port string) bool {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 2*time.Second)
+	if err != nil {
+		return false
 	}
-	return filepath.Join(home, "sbin", name)
+	_ = conn.Close()
+	return true
 }
 
-func runWithEnv(bin string, args ...string) string {
-	return cmdutil.ExecuteCommandWithEnv(CommandEnv(), bin, args...)
-}
-
-func runWithEnvTimeout(timeout time.Duration, bin string, args ...string) string {
-	return cmdutil.ExecuteCommandWithEnvTimeout(timeout, CommandEnv(), bin, args...)
-}
-
-func summarizeProbeOutput(output string) string {
-	lines := strings.Split(strings.TrimSpace(output), "\n")
-	if len(lines) == 0 || lines[0] == "" {
-		return "命令未输出内容"
-	}
-	summary := strings.TrimSpace(lines[0])
-	for _, line := range lines[1:] {
-		line = strings.TrimSpace(line)
-		if strings.Contains(line, "epmd reports:") {
-			return summary + "；" + line
-		}
-	}
-	return summary
-}
-
-func isPluginEnabledOutput(output string) bool {
-	normalized := strings.ToLower(output)
-	return strings.Contains(normalized, "[e") || strings.Contains(normalized, " is enabled")
-}
-
-func enableDelayedPlugin(i *installer) error {
+func writeEnabledPlugins(i *installer) error {
 	home := ServerHome()
 	if home == "" {
 		return fmt.Errorf("未找到 RabbitMQ 安装目录")
 	}
-	i.progress("等待 RabbitMQ 启动，最多等待 2 分钟...")
-	var last string
-	started := false
-	for attempt := 1; attempt <= 36; attempt++ {
-		i.progress("启动探测 %d/36：执行 rabbitmqctl await_startup（单次最多 20 秒）", attempt)
-		last = runWithEnvTimeout(20*time.Second, ctlBin(), "await_startup", "--timeout", "5")
-		lower := strings.ToLower(last)
-		if strings.Contains(last, "Error") || strings.Contains(lower, "error") || strings.Contains(lower, "timed out") {
-			detail := summarizeProbeOutput(last)
-			i.progress("启动探测 %d/36 未就绪：%s", attempt, detail)
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		started = true
-		i.progress("RabbitMQ 已启动（第 %d 次探测）", attempt)
-		break
+	plugins := []string{
+		"rabbitmq_management",
+		"rabbitmq_management_agent",
+		DelayedPluginID(),
 	}
-	if !started {
-		return fmt.Errorf("RabbitMQ 未能在预期时间内启动: %s", strings.TrimSpace(last))
+	content := fmt.Sprintf("[%s].\n", strings.Join(plugins, ","))
+	target := filepath.Join(home, "etc", "rabbitmq", "enabled_plugins")
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return fmt.Errorf("创建 enabled_plugins 目录失败: %w", err)
 	}
-	if output := strings.TrimSpace(last); output != "" {
-		i.progress("启动探测输出: %s", output)
+	if err := os.WriteFile(target, []byte(content), 0644); err != nil {
+		return fmt.Errorf("写入 enabled_plugins 失败: %w", err)
 	}
+	i.progress("已写入 enabled_plugins: %s", strings.Join(plugins, ", "))
+	return nil
+}
 
-	pluginsBin := PluginsBin()
-	i.progress("启用延时消息插件: %s", DelayedPluginID())
-	out := runWithEnvTimeout(2*time.Minute, pluginsBin, "enable", DelayedPluginID())
-	if output := strings.TrimSpace(out); output != "" {
-		i.progress("插件启用命令输出: %s", output)
+func waitForBrokerReady(i *installer, port string) error {
+	if port == "" {
+		port = "5672"
 	}
-	if strings.Contains(strings.ToLower(out), "error") && !strings.Contains(out, "already enabled") {
-		return fmt.Errorf("启用延时插件失败: %s", strings.TrimSpace(out))
+	i.progress("等待 RabbitMQ AMQP 端口 %s 就绪，最多 10 分钟...", port)
+	deadline := time.Now().Add(10 * time.Minute)
+	waitStarted := time.Now()
+	attempt := 0
+	for time.Now().Before(deadline) {
+		attempt++
+		if isTCPPortOpen("127.0.0.1", port) {
+			i.progress("AMQP 端口 %s 已就绪（第 %d 次探测）", port, attempt)
+			i.trace("端口等待总耗时=%s", time.Since(waitStarted).Round(time.Millisecond))
+			return nil
+		}
+		if attempt == 1 || attempt%10 == 0 {
+			i.progress("仍在等待 AMQP 端口 %s...（第 %d 次探测）", port, attempt)
+			i.traceDiag()
+		}
+		time.Sleep(3 * time.Second)
 	}
-	i.progress("重启 RabbitMQ 应用以加载插件...")
-	restartOut := runWithEnvTimeout(2*time.Minute, ctlBin(), "stop_app")
-	if output := strings.TrimSpace(restartOut); output != "" {
-		i.progress("stop_app 输出: %s", output)
+	i.traceDiag()
+	return fmt.Errorf("RabbitMQ AMQP 端口 %s 未在预期时间内就绪", port)
+}
+
+func verifyDelayedPlugin(i *installer) error {
+	home := ServerHome()
+	if home == "" {
+		return fmt.Errorf("未找到 RabbitMQ 安装目录")
 	}
-	restartOut = runWithEnvTimeout(2*time.Minute, ctlBin(), "start_app")
-	if output := strings.TrimSpace(restartOut); output != "" {
-		i.progress("start_app 输出: %s", output)
+	target := filepath.Join(home, "etc", "rabbitmq", "enabled_plugins")
+	data, err := os.ReadFile(target)
+	if err != nil {
+		return fmt.Errorf("读取 enabled_plugins 失败: %w", err)
 	}
-	time.Sleep(2 * time.Second)
-	i.progress("验证延时消息插件状态...")
-	verify := runWithEnvTimeout(30*time.Second, pluginsBin, "is_enabled", DelayedPluginID())
-	if output := strings.TrimSpace(verify); output != "" {
-		i.progress("插件状态输出: %s", output)
+	content := strings.TrimSpace(string(data))
+	if !strings.Contains(content, DelayedPluginID()) {
+		return fmt.Errorf("enabled_plugins 未包含 %s: %s", DelayedPluginID(), content)
 	}
-	if !isPluginEnabledOutput(verify) {
-		return fmt.Errorf("延时插件未成功启用: %s", strings.TrimSpace(verify))
-	}
-	i.progress("延时消息插件已启用")
+	i.progress("延时消息插件已启用（enabled_plugins: %s）", content)
 	return nil
 }

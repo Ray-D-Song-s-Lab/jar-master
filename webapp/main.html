@@ -147,8 +147,7 @@
     }
 
     function loadMenu(){
-       openMenuList = [];
-       var defaultMenuList = [
+       openMenuList = [
          {"tag":"Machine","name":"服务器监控","url":"pages/machine/machineinfo.html","icon":"layui-icon-windows"},
          {"tag":"JarManage","name":"Jar包部署","url":"pages/depoly/project_list.html","icon":"layui-icon-website"},
          {"tag":"WarManage","name":"War包部署","url":"pages/war/war_list.html","icon":"layui-icon-website"},
@@ -161,33 +160,17 @@
          {"tag":"Service","name":"服务管理","url":"pages/service/service_list.html","icon":"layui-icon-set"},
          {"tag":"WebSSH","name":"SSH终端","url":"pages/webssh/config.html","icon":"layui-icon-layer"}
        ]
-       var param = {
-
+       var laytpl = layui.laytpl;
+       var getTpl = project.innerHTML;
+       var view = document.getElementById('view');
+       laytpl(getTpl).render(openMenuList, function(html){
+           view.innerHTML = html;
+       });
+       layui.element.render();
+       if(openMenuList.length>0){
+          var menu = openMenuList[0];
+          ChangeFrame(menu.tag,menu.name,menu.url)
        }
-       HttpPost(JSON.stringify(param), 'api/config/system', function (result) {
-          if (result.code == 0) {
-             var menuList = result.data.menuList;
-             for(var i=0;i<defaultMenuList.length;i++){
-                var menu = defaultMenuList[i];
-                if(menuList.indexOf(menu.tag)>=0){
-                    openMenuList.push(menu)
-                }
-             }
-             var laytpl = layui.laytpl;
-             var getTpl = project.innerHTML;
-             var view = document.getElementById('view');
-             laytpl(getTpl).render(openMenuList, function(html){
-                 view.innerHTML = html;
-             });
-             layui.element.render();
-             if(openMenuList.length>0){
-                var menu = openMenuList[0];
-                ChangeFrame(menu.tag,menu.name,menu.url)
-             }
-          } else {
-             OpenFail(result.msg);
-          }
-       })
     }
 
     function InitDeviceInfo(){

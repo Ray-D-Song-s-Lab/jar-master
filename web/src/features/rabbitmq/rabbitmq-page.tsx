@@ -23,9 +23,77 @@ function StatusTags({ status }: { status: RabbitmqStatus }) {
   )
 }
 
+function InstallPanel({
+  status,
+  buttonLabel,
+  pendingLabel,
+  onSuccessMessage,
+}: {
+  status: RabbitmqStatus
+  buttonLabel: string
+  pendingLabel: string
+  onSuccessMessage: string
+}) {
+  const [installOutput, setInstallOutput] = useState('')
+  const [lastProgress, setLastProgress] = useState('')
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+
+  const installMutation = useMutation({
+    mutationFn: () =>
+      installRabbitmq(line => {
+        setLastProgress(line)
+        setInstallOutput(current => `${current}${line}\n`)
+      }),
+    onMutate: () => {
+      setInstallOutput('')
+      setLastProgress('')
+    },
+    onSuccess: async () => {
+      void queryClient.invalidateQueries({ queryKey: ['rabbitmq-status'] })
+      message.success(onSuccessMessage)
+    },
+    onError: (error: ApiError | Error) => {
+      setInstallOutput(typeof (error as ApiError).data?.output === 'string' ? (error as ApiError).data!.output as string : '')
+      if (error.name === 'AbortError') {
+        void queryClient.invalidateQueries({ queryKey: ['rabbitmq-status'] })
+        return
+      }
+      message.error(error.message)
+    },
+  })
+
+  return (
+    <>
+      <Tooltip title={status.canInstall ? undefined : `当前系统（${status.target}）不支持自动安装`}>
+        <Button
+          block
+          loading={installMutation.isPending}
+          disabled={!status.canInstall}
+          onClick={() => installMutation.mutate()}
+        >
+          {installMutation.isPending ? pendingLabel : buttonLabel}
+        </Button>
+      </Tooltip>
+      {installMutation.isPending && lastProgress && (
+        <Typography.Paragraph type="secondary" className="!mt-2 !mb-0 text-center text-xs">
+          {lastProgress}
+        </Typography.Paragraph>
+      )}
+      {installOutput && (
+        <Typography.Paragraph className="!mt-4 !mb-0">
+          <Typography.Text type="secondary">安装日志</Typography.Text>
+          <pre className="mt-2 max-h-60 overflow-auto rounded bg-black/5 p-3 text-xs whitespace-pre-wrap">
+            {installOutput}
+          </pre>
+        </Typography.Paragraph>
+      )}
+    </>
+  )
+}
+
 function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
   const [form] = Form.useForm<{ host: string; port: number }>()
-  const [installOutput, setInstallOutput] = useState('')
   const { message } = App.useApp()
   const queryClient = useQueryClient()
 
@@ -37,24 +105,6 @@ function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
       message.success('连接配置已保存')
     },
     onError: error => message.error(error.message),
-  })
-
-  const installMutation = useMutation({
-    mutationFn: () => installRabbitmq(line => setInstallOutput(current => `${current}${line}\n`)),
-    onMutate: () => setInstallOutput(''),
-    onSuccess: async data => {
-      setInstallOutput(data.output ?? '')
-      await queryClient.invalidateQueries({ queryKey: ['rabbitmq-status'] })
-      message.success('RabbitMQ 安装成功')
-    },
-    onError: (error: ApiError | Error) => {
-      setInstallOutput(typeof (error as ApiError).data?.output === 'string' ? (error as ApiError).data!.output as string : '')
-      if (error.name === 'AbortError') {
-        message.error('安装超时，请查看下方安装日志或刷新页面后重试')
-        return
-      }
-      message.error(error.message)
-    },
   })
 
   return (
@@ -98,74 +148,33 @@ function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
         <Typography.Paragraph type="secondary" className="text-center">
           {status.installed
             ? `本地已安装组件（${status.target ?? status.platform}），可重新安装并启动`
-            : `可尝试自动安装（${status.target ?? status.platform}）`}
+            : `可尝试自动安装（${status.target ?? status.platform}，冷启动约 3–4 分钟）`}
         </Typography.Paragraph>
-        <Tooltip title={status.canInstall ? undefined : `当前系统（${status.target}）不支持自动安装`}>
-          <Button
-            block
-            loading={installMutation.isPending}
-            disabled={!status.canInstall}
-            onClick={() => installMutation.mutate()}
-          >
-            {installMutation.isPending ? '安装中，请勿关闭页面…' : '安装 RabbitMQ（含延时插件）'}
-          </Button>
-        </Tooltip>
-
-        {installOutput && (
-          <Typography.Paragraph className="!mt-4 !mb-0">
-            <Typography.Text type="secondary">安装日志</Typography.Text>
-            <pre className="mt-2 max-h-40 overflow-auto rounded bg-black/5 p-3 text-xs whitespace-pre-wrap">
-              {installOutput}
-            </pre>
-          </Typography.Paragraph>
-        )}
+        <InstallPanel
+          status={status}
+          buttonLabel="安装 RabbitMQ（含延时插件）"
+          pendingLabel="安装中，冷启动约 3–4 分钟…"
+          onSuccessMessage="RabbitMQ 安装成功"
+        />
       </Card>
     </div>
   )
 }
 
 function AvailablePanel({ status }: { status: RabbitmqStatus }) {
-  const queryClient = useQueryClient()
-  const { message } = App.useApp()
-  const [installOutput, setInstallOutput] = useState('')
-
-  const reinstallMutation = useMutation({
-    mutationFn: () => installRabbitmq(line => setInstallOutput(current => `${current}${line}\n`)),
-    onMutate: () => setInstallOutput(''),
-    onSuccess: async data => {
-      setInstallOutput(data.output ?? '')
-      await queryClient.invalidateQueries({ queryKey: ['rabbitmq-status'] })
-      message.success('操作完成')
-    },
-    onError: (error: ApiError | Error) => {
-      setInstallOutput(typeof (error as ApiError).data?.output === 'string' ? (error as ApiError).data!.output as string : '')
-      if (error.name === 'AbortError') {
-        message.error('安装超时，请查看下方安装日志或刷新页面后重试')
-        return
-      }
-      message.error(error.message)
-    },
-  })
-
   return (
     <div className="flex h-full items-center justify-center p-4">
       <Card className="w-full max-w-lg" title="RabbitMQ 状态">
         <Result status="success" title="RabbitMQ 服务可用" subTitle={`${status.host}:${status.port}`} />
         <StatusTags status={status} />
-        <Button
-          className="mt-4"
-          block
-          loading={reinstallMutation.isPending}
-          disabled={!status.canInstall}
-          onClick={() => reinstallMutation.mutate()}
-        >
-          {reinstallMutation.isPending ? '安装中，请勿关闭页面…' : '重新安装'}
-        </Button>
-        {installOutput && (
-          <pre className="mt-4 max-h-40 overflow-auto rounded bg-black/5 p-3 text-xs whitespace-pre-wrap">
-            {installOutput}
-          </pre>
-        )}
+        <div className="mt-4">
+          <InstallPanel
+            status={status}
+            buttonLabel="重新安装"
+            pendingLabel="安装中，冷启动约 3–4 分钟…"
+            onSuccessMessage="操作完成"
+          />
+        </div>
       </Card>
     </div>
   )

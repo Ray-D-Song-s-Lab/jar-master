@@ -126,6 +126,12 @@ jarmanage-linux-amd64 restart      # 重启
 jarmanage-linux-amd64 uninstall    # 卸载
 ```
 
+RabbitMQ 无头安装（输出 trace 到 stdout 与 `run/components/rabbitmq/install-trace.log`）：
+
+```shell
+jarmanage-linux-amd64 install rabbitmq
+```
+
 - **Windows**：服务名 `jarmanage`，可在系统服务管理器中查看
 - **Linux**：`systemctl status jarmanage`
 
@@ -317,7 +323,6 @@ jarmanage:
   uploadcount: 10
   configFileExt: .yml,.properties,.xml
   watchFileMaxSize: 5
-  menuList: Machine;JarManage;WarManage;Redis;Nginx;File;StaticDepoly;DynamicProxy;FireWall;Service;WebSSH
   logFileRoll: false
   logFileRollSize: 10
   logFilekeepFiles: 20
@@ -333,53 +338,7 @@ redis:
 
 - 除 `contextpath` 和 `port` 外，其它配置可动态修改生效
 - 日志滚动切换时，Linux 实时生效；Windows 需重新安装服务
-
-<table style="width:350px">
-     <tr>
-       <td style="width:150px">Machine</td>
-        <td style="width:200px">服务器监控</td>
-    </tr>
-     <tr>
-       <td style="width:150px">JarManage</td>
-        <td style="width:200px">Jar包部署</td>
-    </tr>
-     <tr>
-       <td style="width:150px">WarManage</td>
-        <td style="width:200px">War包部署</td>
-    </tr>
-     <tr>
-       <td style="width:150px">Redis</td>
-        <td style="width:200px">Redis管理</td>
-    </tr>
-     <tr>
-       <td style="width:150px">Nginx</td>
-        <td style="width:200px">Nginx管理</td>
-    </tr>
-     <tr>
-       <td style="width:150px">File</td>
-        <td style="width:200px">文件管理</td>
-    </tr>
-     <tr>
-       <td style="width:150px">StaticDepoly</td>
-        <td style="width:200px">静态部署</td>
-    </tr>
-     <tr>
-       <td style="width:150px">DynamicProxy</td>
-        <td style="width:200px">动态代理</td>
-    </tr>
-     <tr>
-       <td style="width:150px">FireWall</td>
-        <td style="width:200px">防火墙管理</td>
-    </tr>
-     <tr>
-       <td style="width:150px">Service</td>
-        <td style="width:200px">服务管理</td>
-    </tr>   
-     <tr>
-       <td style="width:150px">WebSSH</td>
-        <td style="width:200px">SSH终端</td>
-    </tr>    
-</table>
+- 控制台侧边栏默认展示全部功能菜单，无需额外配置
 
 ## 开发打包
 

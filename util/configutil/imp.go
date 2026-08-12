@@ -24,7 +24,6 @@ type JarManageConfig struct {
 	UploadCount      int    `yaml:"uploadcount"`
 	ConfigFileExt    string `yaml:"configFileExt"`
 	WatchFileMaxSize int    `yaml:"watchFileMaxSize"`
-	MenuList         string `yaml:"menuList"`
 	LogFileRoll      bool   `yaml:"logFileRoll"`
 	LogFileRollSize  int    `yaml:"logFileRollSize"`
 	LogFileKeepFiles int    `yaml:"logFilekeepFiles"`
@@ -242,9 +241,6 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 		if v, ok := jm["configFileExt"].(string); ok {
 			customConfig.JarManage.ConfigFileExt = v
 		}
-		if v, ok := jm["menuList"].(string); ok {
-			customConfig.JarManage.MenuList = v
-		}
 	}
 	if rd, ok := data["redis"].(map[string]interface{}); ok {
 		if v, ok := rd["open"].(bool); ok {
@@ -339,8 +335,6 @@ func getFieldValue(config *JarManageConfig, name string) string {
 		return strconv.Itoa(config.UploadCount)
 	case "configFileExt":
 		return config.ConfigFileExt
-	case "menuList":
-		return config.MenuList
 	case "watchFileMaxSize":
 		return strconv.Itoa(config.WatchFileMaxSize)
 	case "logFileRoll":

@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/kardianos/service"
+	"jarmanage-go/cli"
 	"jarmanage-go/filter"
 	"jarmanage-go/svc"
 	"jarmanage-go/util/commonutil"
@@ -65,7 +66,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	// 管理命令模式：install / uninstall / start / stop / restart / status
+	// 管理命令模式：install rabbitmq / install / uninstall / start / stop / restart / status
+	if len(os.Args) >= 3 && os.Args[1] == "install" && os.Args[2] == "rabbitmq" {
+		cli.RunInstallRabbitMQ(func() error {
+			resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
+			configutil.Init()
+			return nil
+		})
+		return
+	}
+
 	if len(os.Args) > 1 {
 		action := os.Args[1]
 		err = service.Control(s, action)

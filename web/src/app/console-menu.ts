@@ -41,13 +41,8 @@ export const EXTRA_CONSOLE_MENU_ITEMS: ConsoleMenuItem[] = [
   { tag: 'Manage', name: '导入导出', path: '/console/manage', icon: ImportOutlined },
 ]
 
-export function filterMenuItems(menuList: string) {
-  const enabled = new Set(menuList.split(';').map(item => item.trim()).filter(Boolean))
-  return CONSOLE_MENU_ITEMS.filter(item => enabled.has(item.tag))
-}
-
-export function getConsoleMenuItems(menuList: string) {
-  return [...filterMenuItems(menuList), ...EXTRA_CONSOLE_MENU_ITEMS]
+export function getConsoleMenuItems() {
+  return [...CONSOLE_MENU_ITEMS, ...EXTRA_CONSOLE_MENU_ITEMS]
 }
 
 export function findMenuItemByPath(path: string, menuItems: ConsoleMenuItem[]) {

@@ -23,8 +23,13 @@ const serverDirPrefix = "rabbitmq_server-"
 const delayedPluginName = "rabbitmq_delayed_message_exchange"
 
 type installer struct {
-	log        strings.Builder
-	onProgress func(string)
+	log           strings.Builder
+	onProgress    func(string)
+	onTrace       func(string)
+	startedAt     time.Time
+	stepStartedAt time.Time
+	stepName      string
+	traceFile     *os.File
 }
 
 // progress records an installation step in the API result, server log, and,
@@ -116,39 +121,72 @@ func IsInstalled() bool {
 
 // Install extracts RabbitMQ, writes config, registers service, enables delayed plugin.
 func Install() (string, error) {
-	return install(nil)
+	return install(nil, nil)
 }
 
-// InstallWithProgress installs RabbitMQ and reports each completed step.
-// The callback is called synchronously and must return promptly.
+// InstallWithProgress installs RabbitMQ and reports progress + trace to the callback (CLI).
 func InstallWithProgress(onProgress func(string)) (string, error) {
-	return install(onProgress)
+	return install(onProgress, onProgress)
 }
 
-func install(onProgress func(string)) (string, error) {
-	i := &installer{onProgress: onProgress}
+// InstallWithUserProgress installs RabbitMQ and reports only user-facing steps (Web SSE).
+func InstallWithUserProgress(onProgress func(string)) (string, error) {
+	return install(onProgress, nil)
+}
+
+func install(onProgress, onTrace func(string)) (string, error) {
+	i := &installer{
+		onProgress: onProgress,
+		onTrace:    onTrace,
+		startedAt:  time.Now(),
+	}
+	i.stepStartedAt = i.startedAt
+	i.openTraceLog()
+	defer i.closeTraceLog()
+
 	if !CanInstall() {
 		return "", fmt.Errorf("当前系统不支持自动安装 RabbitMQ（%s）", TargetName())
 	}
 	cfg := configutil.GetRabbitMQConfig()
-	startedAt := time.Now()
 	i.progress("开始安装，目标平台: %s", TargetName())
+	i.trace("目标平台=%s 安装根目录=%s", TargetName(), InstallPath())
+
+	i.beginStep("ensureLayout")
 	if err := ensureLayout(i); err != nil {
 		logutil.Error("[RabbitMQ install] 创建安装目录失败: %v", err)
 		return i.log.String(), err
 	}
+	i.endStep("ensureLayout")
+
+	i.beginStep("extractIfNeeded")
 	if err := extractIfNeeded(i); err != nil {
 		logutil.Error("[RabbitMQ install] 解压组件失败: %v", err)
 		return i.log.String(), err
 	}
+	i.endStep("extractIfNeeded")
+
+	i.beginStep("installDelayedPlugin")
 	if err := installDelayedPlugin(i); err != nil {
 		logutil.Error("[RabbitMQ install] 安装延时插件失败: %v", err)
 		return i.log.String(), err
 	}
+	i.endStep("installDelayedPlugin")
+
+	i.beginStep("writeRabbitMQConf")
 	if err := writeRabbitMQConf(cfg.Port, i); err != nil {
 		logutil.Error("[RabbitMQ install] 写入配置失败: %v", err)
 		return i.log.String(), err
 	}
+	i.endStep("writeRabbitMQConf")
+
+	i.beginStep("writeEnabledPlugins")
+	if err := writeEnabledPlugins(i); err != nil {
+		logutil.Error("[RabbitMQ install] 写入 enabled_plugins 失败: %v", err)
+		return i.log.String(), err
+	}
+	i.endStep("writeEnabledPlugins")
+
+	i.beginStep("registerAndStart")
 	out, err := registerAndStart(i)
 	if out != "" {
 		i.log.WriteString(out)
@@ -157,11 +195,24 @@ func install(onProgress func(string)) (string, error) {
 		logutil.Error("[RabbitMQ install] 注册或启动 systemd 服务失败: %v", err)
 		return i.log.String(), err
 	}
-	if err := enableDelayedPlugin(i); err != nil {
-		logutil.Error("[RabbitMQ install] 启用延时插件失败: %v", err)
+	i.endStep("registerAndStart")
+
+	i.beginStep("waitForBrokerReady")
+	if err := waitForBrokerReady(i, cfg.Port); err != nil {
+		logutil.Error("[RabbitMQ install] 等待 RabbitMQ 就绪失败: %v", err)
 		return i.log.String(), err
 	}
-	i.progress("安装完成，耗时 %s", time.Since(startedAt).Round(time.Second))
+	i.endStep("waitForBrokerReady")
+
+	i.beginStep("verifyDelayedPlugin")
+	if err := verifyDelayedPlugin(i); err != nil {
+		logutil.Error("[RabbitMQ install] 验证延时插件失败: %v", err)
+		return i.log.String(), err
+	}
+	i.endStep("verifyDelayedPlugin")
+
+	i.progress("安装完成，耗时 %s", time.Since(i.startedAt).Round(time.Second))
+	i.trace("安装总耗时 %s", time.Since(i.startedAt).Round(time.Millisecond))
 	return i.log.String(), nil
 }
 
@@ -225,13 +276,18 @@ func extractIfNeeded(i *installer) error {
 		i.progress("检测到已有 RabbitMQ 组件，将按当前架构 %s 覆盖安装", TargetName())
 	}
 	i.progress("使用安装包: %s", zipPath)
+	if info, err := os.Stat(zipPath); err == nil {
+		i.trace("安装包路径=%s 大小=%.1fMB", zipPath, float64(info.Size())/(1<<20))
+	}
 
 	extractDir := filepath.Join(InstallPath(), "_extract")
 	_ = os.RemoveAll(extractDir)
 	i.progress("开始解压安装包...")
-	if err := ziputil.Unzip(zipPath, extractDir); err != nil {
+	extractStarted := time.Now()
+	if err := extractBundle(zipPath, extractDir); err != nil {
 		return fmt.Errorf("解压失败: %w", err)
 	}
+	i.trace("解压完成，耗时 %s", time.Since(extractStarted).Round(time.Millisecond))
 	i.progress("安装包解压完成，开始复制组件...")
 	defer os.RemoveAll(extractDir)
 
@@ -242,10 +298,11 @@ func extractIfNeeded(i *installer) error {
 		dst := filepath.Join(InstallPath(), entry.Name())
 		if entry.IsDir() && (entry.Name() == "erlang" || strings.HasPrefix(entry.Name(), serverDirPrefix)) {
 			_ = os.RemoveAll(dst)
-			if err := fileutil.CopyFolder(src, dst); err != nil {
+			if err := moveDir(src, dst); err != nil {
 				return fmt.Errorf("复制 %s 失败: %w", entry.Name(), err)
 			}
 			i.progress("已解压: %s", dst)
+			i.trace("组件 %s 大小=%s", entry.Name(), dirSizeHuman(dst))
 		}
 	}
 	if !IsInstalled() {
@@ -255,6 +312,16 @@ func extractIfNeeded(i *installer) error {
 		return err
 	}
 	return nil
+}
+
+// moveDir relocates an extracted component. Source and destination share the
+// install root, so rename normally succeeds and avoids rewriting ~100MB; the
+// copy path only matters when the tree spans filesystems (e.g. bind mounts).
+func moveDir(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	return fileutil.CopyFolder(src, dst)
 }
 
 func ensureBinariesExecutable(i *installer) error {
@@ -397,6 +464,8 @@ default_user = guest
 default_pass = guest
 default_vhost = /
 log.dir = %s
+vm_memory_high_watermark.relative = 0.6
+disk_free_limit.absolute = 50MB
 `, port, filepath.ToSlash(logDir))
 
 	confFile := confPath()

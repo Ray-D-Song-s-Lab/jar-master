@@ -1,7 +1,7 @@
 import { CloseOutlined, LogoutOutlined, SwapOutlined } from '@ant-design/icons'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { MenuProps } from 'antd'
-import { Breadcrumb, Button, Layout, Menu, Spin, theme, Typography } from 'antd'
+import { Breadcrumb, Button, Layout, Menu, theme, Typography } from 'antd'
 import { useDocumentTitle } from '@uidotdev/usehooks'
 import { createElement, useCallback, useMemo, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
@@ -53,10 +53,7 @@ export function ConsoleLayout() {
       navigate('/login', { replace: true })
     },
   })
-  const menuItems = useMemo(
-    () => getConsoleMenuItems(configQuery.data?.menuList ?? ''),
-    [configQuery.data?.menuList],
-  )
+  const menuItems = useMemo(() => getConsoleMenuItems(), [])
 
   const activeMenuItem = useMemo(
     () => findMenuItemByPath(location.pathname, menuItems),
@@ -154,21 +151,17 @@ export function ConsoleLayout() {
           <div style={{ padding: '16px 24px' }}>
             <Typography.Text ellipsis type="secondary">{device.deviceName}</Typography.Text>
           </div>
-          {configQuery.isLoading ? (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}><Spin size="small" /></div>
-          ) : (
-            <Menu
-              mode="inline"
-              selectedKeys={currentActiveKey ? [currentActiveKey] : []}
-              style={{ borderInlineEnd: 0 }}
-              items={menuItems.map(item => ({
-                key: item.tag,
-                icon: createElement(item.icon),
-                label: item.name,
-              }))}
-              onClick={handleSiderClick}
-            />
-          )}
+          <Menu
+            mode="inline"
+            selectedKeys={currentActiveKey ? [currentActiveKey] : []}
+            style={{ borderInlineEnd: 0 }}
+            items={menuItems.map(item => ({
+              key: item.tag,
+              icon: createElement(item.icon),
+              label: item.name,
+            }))}
+            onClick={handleSiderClick}
+          />
         </Sider>
         <Layout style={{ padding: '0 24px 24px', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <Breadcrumb

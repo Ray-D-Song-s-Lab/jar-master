@@ -39,9 +39,35 @@ interface InstallEvent {
   error?: string
 }
 
+function sleep(ms: number) {
+  return new Promise<void>(resolve => window.setTimeout(resolve, ms))
+}
+
+function resultFromStatus(status: RabbitmqStatus): RabbitmqInstallResult {
+  return {
+    available: status.available,
+    delayedPluginEnabled: status.delayedPluginEnabled,
+    host: status.host,
+    port: status.port,
+    output: '',
+  }
+}
+
+function resultFromComplete(complete: InstallEvent): RabbitmqInstallResult {
+  if (complete.error) throw new ApiError(complete.error, undefined, undefined, { output: complete.output ?? '' })
+  return {
+    available: complete.success ?? false,
+    delayedPluginEnabled: complete.success ?? false,
+    host: complete.host ?? '',
+    port: complete.port ?? '',
+    output: complete.output ?? '',
+  }
+}
+
 export async function installRabbitmq(onProgress: (line: string) => void): Promise<RabbitmqInstallResult> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 15 * 60 * 1000)
+
   try {
     const authorization = getSessionAuthorization()
     const url = new URL('api/rabbitmq/install/stream', getApiBaseUrl()).toString()
@@ -63,35 +89,81 @@ export async function installRabbitmq(onProgress: (line: string) => void): Promi
     const decoder = new TextDecoder()
     let buffered = ''
     let complete: InstallEvent | undefined
+    let settled = false
 
     const consumeEvent = (block: string) => {
-      const event = block.match(/^event:\s*(.+)$/m)?.[1]
-      const rawData = block.match(/^data:\s*(.+)$/m)?.[1]
-      if (!event || !rawData) return
-      const data = JSON.parse(rawData) as InstallEvent
+      const event = block.match(/^event:\s*(.+)$/m)?.[1]?.trim()
+      const dataLines = block
+        .split('\n')
+        .filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trimStart())
+      if (!event || dataLines.length === 0) return
+      const data = JSON.parse(dataLines.join('\n')) as InstallEvent
       if (event === 'progress' && data.message) onProgress(data.message)
       if (event === 'complete') complete = data
     }
 
-    while (true) {
-      const { done, value } = await reader.read()
-      buffered += decoder.decode(value ?? new Uint8Array(), { stream: !done })
-      const blocks = buffered.split('\n\n')
-      buffered = blocks.pop() ?? ''
-      blocks.forEach(consumeEvent)
-      if (done) break
+    const readUntilComplete = async (): Promise<RabbitmqInstallResult | undefined> => {
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          buffered += decoder.decode(value ?? new Uint8Array(), { stream: !done })
+          const blocks = buffered.split('\n\n')
+          buffered = blocks.pop() ?? ''
+          blocks.forEach(consumeEvent)
+          if (complete) return resultFromComplete(complete)
+          if (done) break
+        }
+        if (buffered) {
+          consumeEvent(buffered)
+          if (complete) return resultFromComplete(complete)
+        }
+      } catch (error) {
+        if (settled || (error instanceof DOMException && error.name === 'AbortError')) {
+          return undefined
+        }
+        throw error
+      }
+      return undefined
     }
-    if (buffered) consumeEvent(buffered)
 
-    if (!complete) throw new ApiError('安装连接意外中断')
-    if (complete.error) throw new ApiError(complete.error, undefined, undefined, { output: complete.output ?? '' })
-    return {
-      available: complete.success ?? false,
-      delayedPluginEnabled: complete.success ?? false,
-      host: complete.host ?? '',
-      port: complete.port ?? '',
-      output: complete.output ?? '',
+    const pollUntilAvailable = async (): Promise<RabbitmqInstallResult | undefined> => {
+      while (!settled) {
+        await sleep(5000)
+        if (settled) return undefined
+        try {
+          const status = await getRabbitmqStatus()
+          if (status.available) {
+            settled = true
+            controller.abort()
+            void reader.cancel()
+            return resultFromStatus(status)
+          }
+        } catch {
+          // ignore transient status errors during install
+        }
+      }
+      return undefined
     }
+
+    const streamTask = readUntilComplete().then(result => {
+      if (result) settled = true
+      return result
+    })
+    const pollTask = pollUntilAvailable()
+
+    const first = await Promise.race([streamTask, pollTask])
+    if (first) return first
+
+    const second = await Promise.race([
+      streamTask.then(r => r ?? pollTask),
+      pollTask.then(r => r ?? streamTask),
+    ])
+    if (second) return second
+
+    const status = await getRabbitmqStatus()
+    if (status.available) return resultFromStatus(status)
+    throw new ApiError('安装连接意外中断')
   } finally {
     window.clearTimeout(timer)
   }

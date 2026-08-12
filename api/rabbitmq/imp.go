@@ -59,36 +59,24 @@ func InstallHandler(c *gin.Context) {
 		result.WriteJSON(c)
 		return
 	}
-	host := "127.0.0.1"
-	port := cfg.Port
-	if port == "" {
-		port = "5672"
-	}
-	if err := configutil.UpdateRabbitMQConnection(host, port); err != nil {
-		result := resultutil.ErrorResultWithMsg("保存配置失败")
-		result.Add("output", output)
-		result.WriteJSON(c)
+	result, finishErr := rabbitmqinstall.FinishInstall(cfg)
+	if finishErr != nil {
+		res := resultutil.ErrorResultWithMsg(finishErr.Error())
+		res.Add("output", output)
+		res.Add("available", result.Available)
+		res.Add("delayedPluginEnabled", result.DelayedPluginEnabled)
+		res.Add("host", result.Host)
+		res.Add("port", result.Port)
+		res.WriteJSON(c)
 		return
 	}
-	available := rabbitmqutil.CheckConnect()
-	pluginOK := rabbitmqutil.IsDelayedPluginEnabled()
-	if !available {
-		result := resultutil.ErrorResultWithMsg("安装完成但连接失败，请查看安装日志")
-		result.Add("output", output)
-		result.Add("available", false)
-		result.Add("delayedPluginEnabled", pluginOK)
-		result.Add("host", host)
-		result.Add("port", port)
-		result.WriteJSON(c)
-		return
-	}
-	result := resultutil.OkResult()
-	result.Add("available", true)
-	result.Add("delayedPluginEnabled", pluginOK)
-	result.Add("host", host)
-	result.Add("port", port)
-	result.Add("output", output)
-	result.WriteJSON(c)
+	ok := resultutil.OkResult()
+	ok.Add("available", result.Available)
+	ok.Add("delayedPluginEnabled", result.DelayedPluginEnabled)
+	ok.Add("host", result.Host)
+	ok.Add("port", result.Port)
+	ok.Add("output", output)
+	ok.WriteJSON(c)
 }
 
 // InstallStreamHandler POST /api/rabbitmq/install/stream streams install
@@ -124,7 +112,7 @@ func InstallStreamHandler(c *gin.Context) {
 	}
 
 	writeEvent("progress", installEvent{Message: "已接收安装请求，开始准备 RabbitMQ..."})
-	output, err := rabbitmqinstall.InstallWithProgress(func(message string) {
+	output, err := rabbitmqinstall.InstallWithUserProgress(func(message string) {
 		writeEvent("progress", installEvent{Message: message})
 	})
 	if err != nil {
@@ -132,33 +120,16 @@ func InstallStreamHandler(c *gin.Context) {
 		return
 	}
 
-	host := "127.0.0.1"
-	port := cfg.Port
-	if port == "" {
-		port = "5672"
-	}
-	writeEvent("progress", installEvent{Message: "保存本地连接配置..."})
-	if err := configutil.UpdateRabbitMQConnection(host, port); err != nil {
-		writeEvent("complete", installEvent{Output: output, Error: "保存配置失败"})
-		return
-	}
-	writeEvent("progress", installEvent{Message: "验证 AMQP 端口与延时插件状态..."})
-	available := rabbitmqutil.CheckConnect()
-	pluginOK := rabbitmqutil.IsDelayedPluginEnabled()
-	if !available {
+	writeEvent("progress", installEvent{Message: "保存本地连接配置并验证..."})
+	result, finishErr := rabbitmqinstall.FinishInstall(cfg)
+	if finishErr != nil {
 		writeEvent("complete", installEvent{
-			Output: output, Host: host, Port: port, Error: "安装完成但连接失败，请查看安装日志",
-		})
-		return
-	}
-	if !pluginOK {
-		writeEvent("complete", installEvent{
-			Output: output, Host: host, Port: port, Error: "安装完成但延时插件未启用，请查看安装日志",
+			Output: output, Host: result.Host, Port: result.Port, Error: finishErr.Error(),
 		})
 		return
 	}
 	writeEvent("complete", installEvent{
-		Success: true, Output: output, Host: host, Port: port,
+		Success: true, Host: result.Host, Port: result.Port,
 	})
 }
 

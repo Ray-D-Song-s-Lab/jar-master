@@ -197,9 +197,7 @@ func UploadHandler(c *gin.Context) {
 // SystemHandler 获取系统配置 - POST /api/config/system
 func SystemHandler(c *gin.Context) {
 	result := resultutil.OkResult()
-	menuList := configutil.GetConfigValue("menuList")
 	version := "go-1.0.0"
-	result.Add("menuList", menuList)
 	result.Add("version", version)
 	result.WriteJSON(c)
 }

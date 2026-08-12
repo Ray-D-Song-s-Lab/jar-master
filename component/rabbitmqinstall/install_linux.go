@@ -127,5 +127,10 @@ func registerSystemService(i *installer, dir string) (string, error) {
 	i.progress("执行 systemctl start %s.service", ServiceName)
 	out.WriteString(cmdutil.ExecuteLinuxCommand("systemctl start " + ServiceName + ".service"))
 	i.progress("已发送 RabbitMQ 服务启动请求")
+	i.trace("systemd unit=%s", servicePath)
+	i.trace("systemctl show: %s", strings.TrimSpace(cmdutil.ExecuteLinuxCommand("systemctl show "+ServiceName+" -p ActiveState,SubState,MainPID,ExecMainStartTimestamp --value")))
+	if pid, uptime := findBeamProcess(); pid > 0 {
+		i.trace("启动后 beam.smp pid=%d 运行时长=%s", pid, uptime)
+	}
 	return out.String(), nil
 }

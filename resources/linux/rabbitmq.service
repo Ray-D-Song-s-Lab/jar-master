@@ -9,6 +9,7 @@ ExecStart=/bin/bash [scriptDir]/start.sh
 ExecStop=/bin/bash [scriptDir]/stop.sh
 Restart=on-failure
 RestartSec=5
+LimitNOFILE=65536
 PrivateTmp=true
 
 [Install]

@@ -129,6 +129,7 @@ func ExecuteCommandWithEnvTimeout(timeout time.Duration, extraEnv []string, bin 
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = mergeEnv(os.Environ(), extraEnv)
+	setCommandProcessGroup(cmd)
 	outFile, err := os.Create(resultFilePath)
 	if err != nil {
 		logutil.Error("%v", err)
@@ -138,8 +139,12 @@ func ExecuteCommandWithEnvTimeout(timeout time.Duration, extraEnv []string, bin 
 	cmd.Stdout = outFile
 	cmd.Stderr = outFile
 
-	if err := cmd.Run(); err != nil {
-		logutil.Error("%v", err)
+	runErr := cmd.Run()
+	if timeout > 0 && ctx.Err() == context.DeadlineExceeded && cmd.Process != nil {
+		killProcessGroup(cmd.Process.Pid)
+	}
+	if runErr != nil {
+		logutil.Error("%v", runErr)
 	}
 	enc := "UTF-8"
 	if platformutil.GetDepolyPlatform() == platformutil.Windows {

@@ -80,7 +80,6 @@ if [ ! -f %q ]; then
 fi
 python3 <<'PY'
 from pathlib import Path
-import re
 p = Path(%q)
 text = p.read_text(encoding='utf-8') if p.exists() else ''
 if 'rabbitmq:' not in text:
@@ -92,8 +91,6 @@ rabbitmq:
   username: guest
   password: guest
 '''
-if 'RabbitMQ' not in text:
-    text = re.sub(r'(menuList:\s*\n(?:\s*-\s*.+\n)+)', r'\1  - RabbitMQ\n', text, count=1)
 p.write_text(text, encoding='utf-8')
 print('updated custom yml')
 PY
