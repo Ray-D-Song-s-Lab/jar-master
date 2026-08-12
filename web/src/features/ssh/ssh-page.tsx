@@ -1,6 +1,7 @@
 import '@xterm/xterm/css/xterm.css'
 import { Terminal } from '@xterm/xterm'
-import { Alert, Button, Card, Form, Input, InputNumber, Space } from 'antd'
+import { Alert, Button, Card, Form, Stack } from 'react-bootstrap'
+import { useForm } from 'react-hook-form'
 import { useEffect, useRef, useState } from 'react'
 import { getLocalWebSocketUrl } from '../../api/device-target.ts'
 
@@ -44,41 +45,57 @@ function SshTerminal({ options, onClose }: { options: ConnectionOptions; onClose
     return () => { observer.disconnect(); onData.dispose(); socket.close(); terminal.dispose() }
   }, [options, onClose])
   return (
-    <Space orientation="vertical" style={{ width: '100%', height: '100%', display: 'flex' }}>
-      <div className="flex items-center justify-end">
+    <Stack gap={2} className="h-100">
+      <div className="d-flex justify-content-end">
         <Button onClick={onClose}>关闭终端</Button>
       </div>
-      {error && <Alert type="error" message={error} />}
+      {error && <Alert variant="danger">{error}</Alert>}
       <div ref={terminalRef} style={{ flex: 1, minHeight: 0, width: '100%', background: '#000', padding: 8 }} />
-    </Space>
+    </Stack>
   )
 }
 
 export function SshPage() {
-  const [form] = Form.useForm<ConnectionOptions>()
-  const [options, setOptions] = useState<ConnectionOptions>()
   const saved = loadSavedConnection()
+  const { register, handleSubmit, formState: { errors } } = useForm<ConnectionOptions>({
+    defaultValues: { port: saved?.port ?? 22, username: saved?.username ?? 'root', host: saved?.host ?? '', password: saved?.password ?? '' },
+  })
+  const [options, setOptions] = useState<ConnectionOptions>()
 
   if (options) return <SshTerminal options={options} onClose={() => setOptions(undefined)} />
 
   return (
-    <Card className="mx-auto max-w-xl" title="SSH 终端">
-      <Form
-        form={form}
-        layout="vertical"
-        initialValues={{ port: saved?.port ?? 22, username: saved?.username ?? 'root', host: saved?.host ?? '', password: saved?.password ?? '' }}
-        onFinish={values => {
+    <Card className="mx-auto" style={{ maxWidth: 520 }}>
+      <Card.Header>SSH 终端</Card.Header>
+      <Card.Body>
+        <Form onSubmit={handleSubmit(values => {
           const connection = { ...values, operate: 'connect' as const }
           saveConnection(connection)
           setOptions(connection)
-        }}
-      >
-        <Form.Item label="主机" name="host" rules={[{ required: true, message: '请输入主机地址' }]}><Input autoFocus /></Form.Item>
-        <Form.Item label="端口" name="port" rules={[{ required: true, message: '请输入端口' }]}><InputNumber className="w-full" min={1} max={65535} /></Form.Item>
-        <Form.Item label="账号" name="username" rules={[{ required: true, message: '请输入账号' }]}><Input autoComplete="username" /></Form.Item>
-        <Form.Item label="密码" name="password" rules={[{ required: true, message: '请输入密码' }]}><Input.Password autoComplete="current-password" /></Form.Item>
-        <Button htmlType="submit" type="primary">连接</Button>
-      </Form>
+        })}>
+          <Form.Group className="mb-3">
+            <Form.Label>主机</Form.Label>
+            <Form.Control autoFocus isInvalid={Boolean(errors.host)} {...register('host', { required: '请输入主机地址' })} />
+            <Form.Control.Feedback type="invalid">{errors.host?.message}</Form.Control.Feedback>
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>端口</Form.Label>
+            <Form.Control type="number" isInvalid={Boolean(errors.port)} {...register('port', { required: '请输入端口', valueAsNumber: true, min: 1, max: 65535 })} />
+            <Form.Control.Feedback type="invalid">{errors.port?.message}</Form.Control.Feedback>
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>账号</Form.Label>
+            <Form.Control autoComplete="username" isInvalid={Boolean(errors.username)} {...register('username', { required: '请输入账号' })} />
+            <Form.Control.Feedback type="invalid">{errors.username?.message}</Form.Control.Feedback>
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>密码</Form.Label>
+            <Form.Control type="password" autoComplete="current-password" isInvalid={Boolean(errors.password)} {...register('password', { required: '请输入密码' })} />
+            <Form.Control.Feedback type="invalid">{errors.password?.message}</Form.Control.Feedback>
+          </Form.Group>
+          <Button type="submit" variant="primary">连接</Button>
+        </Form>
+      </Card.Body>
     </Card>
   )
 }

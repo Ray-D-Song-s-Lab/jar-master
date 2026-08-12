@@ -1,26 +1,39 @@
-import { Button } from 'antd'
-import type { ButtonProps } from 'antd'
+import { Button, Spinner } from 'react-bootstrap'
 import { useState } from 'react'
 import { downloadFile, downloadUrl } from '../../api/client.ts'
 import { isLocalDevice } from '../../api/device-target.ts'
 
-interface DownloadButtonProps extends Omit<ButtonProps, 'href' | 'onClick'> {
+interface DownloadButtonProps {
   path: string
   params: Record<string, string | number | undefined>
   filename: string
+  loading?: boolean
+  size?: 'sm'
+  variant?: string
+  className?: string
 }
 
-export function DownloadButton({ path, params, filename, loading, ...props }: DownloadButtonProps) {
+export function DownloadButton({
+  path,
+  params,
+  filename,
+  loading,
+  size = 'sm',
+  variant,
+  className,
+}: DownloadButtonProps) {
   const [downloading, setDownloading] = useState(false)
 
   if (isLocalDevice()) {
     return (
       <Button
-        size="small"
+        as="a"
+        size={size}
+        variant={variant ?? 'outline-primary'}
+        className={className}
         href={downloadUrl(path, params)}
         target="_blank"
-        loading={loading}
-        {...props}
+        disabled={loading}
       >
         下载
       </Button>
@@ -29,8 +42,10 @@ export function DownloadButton({ path, params, filename, loading, ...props }: Do
 
   return (
     <Button
-      size="small"
-      loading={loading || downloading}
+      size={size}
+      variant={variant ?? 'outline-primary'}
+      className={className}
+      disabled={loading || downloading}
       onClick={async () => {
         setDownloading(true)
         try {
@@ -39,8 +54,8 @@ export function DownloadButton({ path, params, filename, loading, ...props }: Do
           setDownloading(false)
         }
       }}
-      {...props}
     >
+      {(loading || downloading) && <Spinner animation="border" size="sm" className="me-1" />}
       下载
     </Button>
   )

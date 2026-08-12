@@ -1,13 +1,17 @@
+import Editor from '@monaco-editor/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Modal, Popconfirm, Progress, Space, Table } from 'antd'
-import { CenteredSpin } from '../shared/centered-spin.tsx'
+import { Alert, Button, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
 import { useRef, useState } from 'react'
 import { post, upload } from '../../api/client.ts'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
+import { ConfirmButton } from '../shared/confirm-button.tsx'
+import { DataTable } from '../shared/data-table.tsx'
 import { DownloadButton } from '../shared/download-button.tsx'
-import Editor from '@monaco-editor/react'
+import { useToast } from '../shared/use-toast.ts'
 import { getZipProgress } from '../files/system-api.ts'
 
 interface FileInfo { fileName: string; fileID: string; checkDir: boolean; createDate: string; lastModifyDate: string }
+
 const list = (prefix: string) => post<{ obj: FileInfo[] }>('api/static/file/list', { prefix }).then(data => data.obj)
 const remove = (prefix: string, fileName: string) => post<void>('api/static/file/delete', { prefix, fileName })
 const getFile = (prefix: string, fileName: string) => post<{ obj: string }>('api/static/file/detail', { prefix, fileName }).then(data => data.obj)
@@ -18,17 +22,41 @@ const unzipFile = (prefix: string, fileName: string) => post<void>('api/static/f
 function Edit({ prefix, fileName, onClose }: { prefix: string; fileName: string; onClose: () => void }) {
   const query = useQuery({ queryKey: ['static-file', prefix, fileName], queryFn: () => getFile(prefix, fileName) })
   const [content, setContent] = useState<string>()
-  const { message } = App.useApp()
+  const toast = useToast()
   const mutation = useMutation({
     mutationFn: () => saveFile(prefix, fileName, content ?? query.data ?? ''),
-    onSuccess: () => { message.success('保存成功'); onClose() },
-    onError: error => message.error(error.message),
+    onSuccess: () => {
+      toast.success('保存成功')
+      onClose()
+    },
+    onError: error => toast.error(error.message),
   })
+
   return (
-    <Modal destroyOnHidden open width={1100} title={fileName} okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => mutation.mutate()}>
-      {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? <Alert type="error" message={query.error.message} /> : (
-        <Editor height="65vh" language={fileName.endsWith('.html') ? 'html' : fileName.endsWith('.css') ? 'css' : 'plaintext'} theme="vs-dark" value={content ?? query.data} onChange={value => setContent(value ?? '')} />
-      )}
+    <Modal show onHide={onClose} size="xl">
+      <Modal.Header closeButton>
+        <Modal.Title>{fileName}</Modal.Title>
+      </Modal.Header>
+      <Modal.Body>
+        {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? (
+          <Alert variant="danger">{query.error.message}</Alert>
+        ) : (
+          <Editor
+            height="65vh"
+            language={fileName.endsWith('.html') ? 'html' : fileName.endsWith('.css') ? 'css' : 'plaintext'}
+            theme="vs-dark"
+            value={content ?? query.data}
+            onChange={value => setContent(value ?? '')}
+          />
+        )}
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="secondary" onClick={onClose}>取消</Button>
+        <Button variant="primary" disabled={mutation.isPending || query.isLoading || Boolean(query.error)} onClick={() => mutation.mutate()}>
+          {mutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+          保存
+        </Button>
+      </Modal.Footer>
     </Modal>
   )
 }
@@ -36,13 +64,14 @@ function Edit({ prefix, fileName, onClose }: { prefix: string; fileName: string;
 export function StaticPage() {
   const input = useRef<HTMLInputElement>(null)
   const zipInput = useRef<HTMLInputElement>(null)
-  const { message } = App.useApp()
+  const toast = useToast()
   const client = useQueryClient()
   const [prefix, setPrefix] = useState('')
   const [editing, setEditing] = useState<string>()
   const [progress, setProgress] = useState<number>()
   const query = useQuery({ queryKey: ['static-files', prefix], queryFn: () => list(prefix) })
   const refresh = () => client.invalidateQueries({ queryKey: ['static-files', prefix] })
+
   const uploadMutation = useMutation({
     mutationFn: ({ file, autounzip }: { file: File; autounzip: boolean }) => {
       const form = new FormData()
@@ -51,9 +80,17 @@ export function StaticPage() {
       if (autounzip) form.append('autounzip', '1')
       return upload<void>('api/static/file/upload', form, setProgress)
     },
-    onSuccess: async () => { await refresh(); message.success('上传成功'); setProgress(undefined) },
-    onError: error => { message.error(error.message); setProgress(undefined) },
+    onSuccess: async () => {
+      await refresh()
+      toast.success('上传成功')
+      setProgress(undefined)
+    },
+    onError: error => {
+      toast.error(error.message)
+      setProgress(undefined)
+    },
   })
+
   const actionMutation = useMutation({
     mutationFn: async ({ kind, file }: { kind: 'delete' | 'zip' | 'unzip'; file: FileInfo }) => {
       if (kind === 'delete') await remove(prefix, file.fileName)
@@ -69,54 +106,105 @@ export function StaticPage() {
         setProgress(undefined)
       } else await unzipFile(prefix, file.fileName)
     },
-    onSuccess: async () => { await refresh(); message.success('操作成功') },
-    onError: error => { setProgress(undefined); message.error(error.message) },
+    onSuccess: async () => {
+      await refresh()
+      toast.success('操作成功')
+    },
+    onError: error => {
+      setProgress(undefined)
+      toast.error(error.message)
+    },
   })
+
   const parts = prefix.split('/').filter(Boolean)
+
   return (
-    <Space orientation="vertical" size="large" className="w-full">
-      <Space wrap>
-        <Button onClick={() => setPrefix('')}>根目录</Button>
-        {parts.map((part, index) => <Button key={`${part}-${index}`} type="link" onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}>{part}</Button>)}
-        <input ref={input} className="hidden" type="file" onChange={event => { const file = event.target.files?.[0]; if (file) uploadMutation.mutate({ file, autounzip: false }); event.target.value = '' }} />
-        <Button type="primary" loading={uploadMutation.isPending} onClick={() => input.current?.click()}>上传文件</Button>
-        <input ref={zipInput} className="hidden" type="file" accept=".zip" onChange={event => { const file = event.target.files?.[0]; if (file) uploadMutation.mutate({ file, autounzip: true }); event.target.value = '' }} />
-        <Button loading={uploadMutation.isPending} onClick={() => zipInput.current?.click()}>上传压缩包（自动解压）</Button>
-        {progress !== undefined && <Progress className="w-28" percent={progress} size="small" />}
-      </Space>
-      {query.error ? <Alert type="error" message={query.error.message} /> : (
-        <Table<FileInfo>
+    <Stack gap={4} className="w-100">
+      <Stack direction="horizontal" gap={2} className="flex-wrap">
+        <Button variant="outline-secondary" onClick={() => setPrefix('')}>根目录</Button>
+        {parts.map((part, index) => (
+          <Button key={`${part}-${index}`} variant="link" onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}>
+            {part}
+          </Button>
+        ))}
+        <input
+          ref={input}
+          className="d-none"
+          type="file"
+          onChange={event => {
+            const file = event.target.files?.[0]
+            if (file) uploadMutation.mutate({ file, autounzip: false })
+            event.target.value = ''
+          }}
+        />
+        <Button variant="primary" disabled={uploadMutation.isPending} onClick={() => input.current?.click()}>
+          {uploadMutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+          上传文件
+        </Button>
+        <input
+          ref={zipInput}
+          className="d-none"
+          type="file"
+          accept=".zip"
+          onChange={event => {
+            const file = event.target.files?.[0]
+            if (file) uploadMutation.mutate({ file, autounzip: true })
+            event.target.value = ''
+          }}
+        />
+        <Button disabled={uploadMutation.isPending} onClick={() => zipInput.current?.click()}>
+          {uploadMutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+          上传压缩包（自动解压）
+        </Button>
+        {progress !== undefined && (
+          <ProgressBar now={progress} label={`${progress}%`} style={{ width: '7rem', height: '1.5rem' }} />
+        )}
+      </Stack>
+      {query.error ? (
+        <Alert variant="danger">{query.error.message}</Alert>
+      ) : (
+        <DataTable<FileInfo>
           loading={query.isLoading}
           dataSource={query.data}
           rowKey="fileID"
           pagination={false}
           columns={[
-            { title: '名称', dataIndex: 'fileName', render: (_, file) => file.checkDir ? <Button type="link" onClick={() => setPrefix(`${prefix}/${file.fileName}`.replace(/^\//, ''))}>{file.fileName}</Button> : file.fileName },
+            {
+              title: '名称',
+              dataIndex: 'fileName',
+              render: (_, file) => file.checkDir ? (
+                <Button variant="link" className="p-0" onClick={() => setPrefix(`${prefix}/${file.fileName}`.replace(/^\//, ''))}>
+                  {file.fileName}
+                </Button>
+              ) : file.fileName,
+            },
             { title: '创建时间', dataIndex: 'createDate' },
             { title: '修改时间', dataIndex: 'lastModifyDate' },
             {
               title: '操作',
               width: 360,
               render: (_, file) => (
-                <Space wrap>
+                <Stack direction="horizontal" gap={1} className="flex-wrap">
                   {!file.checkDir && (
                     <>
-                      <Button size="small" onClick={() => setEditing(file.fileName)}>编辑</Button>
+                      <Button size="sm" variant="outline-secondary" onClick={() => setEditing(file.fileName)}>编辑</Button>
                       <DownloadButton path="api/static/file/download" params={{ prefix, fileName: file.fileName }} filename={file.fileName} />
                     </>
                   )}
-                  <Button size="small" onClick={() => actionMutation.mutate({ kind: 'zip', file })}>压缩</Button>
-                  {file.fileName.endsWith('.zip') && <Button size="small" onClick={() => actionMutation.mutate({ kind: 'unzip', file })}>解压</Button>}
-                  <Popconfirm title="确认删除？" okText="删除" cancelText="取消" onConfirm={() => actionMutation.mutate({ kind: 'delete', file })}>
-                    <Button danger size="small">删除</Button>
-                  </Popconfirm>
-                </Space>
+                  <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'zip', file })}>压缩</Button>
+                  {file.fileName.endsWith('.zip') && (
+                    <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'unzip', file })}>解压</Button>
+                  )}
+                  <ConfirmButton title="确认删除？" okText="删除" onConfirm={() => actionMutation.mutate({ kind: 'delete', file })}>
+                    <Button size="sm" variant="outline-danger">删除</Button>
+                  </ConfirmButton>
+                </Stack>
               ),
             },
           ]}
         />
       )}
       {editing && <Edit prefix={prefix} fileName={editing} onClose={() => setEditing(undefined)} />}
-    </Space>
+    </Stack>
   )
 }

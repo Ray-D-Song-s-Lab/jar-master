@@ -1,37 +1,64 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Form, Input, Modal, Popconfirm, Radio, Space, Table } from 'antd'
+import { Alert, Button, Form, Modal, Stack } from 'react-bootstrap'
+import { useForm } from 'react-hook-form'
 import { useEffect, useState } from 'react'
+import { ConfirmButton } from '../shared/confirm-button.tsx'
+import { DataTable } from '../shared/data-table.tsx'
+import { useToast } from '../shared/use-toast.ts'
 import { deleteVersion, getVersion, listVersions, recoverVersion, saveVersion } from './api.ts'
 import type { DeploymentVersion } from './api.ts'
 
 function VersionEditor({ versionID, onClose }: { versionID: string; onClose: () => void }) {
-  const [form] = Form.useForm<DeploymentVersion>()
-  const { message } = App.useApp()
+  const toast = useToast()
   const queryClient = useQueryClient()
   const detailQuery = useQuery({ queryKey: ['version', versionID], queryFn: () => getVersion(versionID) })
+  const { register, handleSubmit, reset } = useForm<DeploymentVersion>()
   const mutation = useMutation({
     mutationFn: (values: DeploymentVersion) => saveVersion(values),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['versions', detailQuery.data?.projectID] })
-      message.success('保存成功')
+      toast.success('保存成功')
       onClose()
     },
-    onError: error => message.error(error.message),
+    onError: error => toast.error(error.message),
   })
+
   useEffect(() => {
-    if (detailQuery.data) form.setFieldsValue(detailQuery.data)
-  }, [detailQuery.data, form])
+    if (detailQuery.data) reset(detailQuery.data)
+  }, [detailQuery.data, reset])
 
   return (
-    <Modal destroyOnHidden open title="编辑版本信息" okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => form.validateFields().then(values => mutation.mutate(values))}>
-      {detailQuery.isLoading ? <Alert type="info" message="加载中" /> : detailQuery.error ? <Alert type="error" message={detailQuery.error.message} /> : (
-        <Form form={form} layout="vertical">
-          <Form.Item label="版本名称" name="versionName"><Input disabled /></Form.Item>
-          <Form.Item label="版本路径" name="versionPath"><Input disabled /></Form.Item>
-          <Form.Item label="强制保留" name="forceKeep" rules={[{ required: true }]}><Radio.Group options={[{ label: '是', value: '1' }, { label: '否', value: '0' }]} /></Form.Item>
-          <Form.Item label="备注" name="versionRemark"><Input.TextArea rows={3} /></Form.Item>
-          <Form.Item hidden name="versionID"><Input /></Form.Item>
-          <Form.Item hidden name="projectID"><Input /></Form.Item>
+    <Modal show onHide={onClose}>
+      <Modal.Header closeButton><Modal.Title>编辑版本信息</Modal.Title></Modal.Header>
+      {detailQuery.isLoading ? <Modal.Body><Alert variant="info">加载中</Alert></Modal.Body> : detailQuery.error ? <Modal.Body><Alert variant="danger">{detailQuery.error.message}</Alert></Modal.Body> : (
+        <Form id="version-form" onSubmit={handleSubmit(values => mutation.mutate(values))}>
+          <Modal.Body>
+            <Form.Group className="mb-3">
+              <Form.Label>版本名称</Form.Label>
+              <Form.Control disabled {...register('versionName')} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>版本路径</Form.Label>
+              <Form.Control disabled {...register('versionPath')} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>强制保留</Form.Label>
+              <div>
+                <Form.Check inline type="radio" label="是" value="1" {...register('forceKeep', { required: true })} />
+                <Form.Check inline type="radio" label="否" value="0" {...register('forceKeep', { required: true })} />
+              </div>
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>备注</Form.Label>
+              <Form.Control as="textarea" rows={3} {...register('versionRemark')} />
+            </Form.Group>
+            <input type="hidden" {...register('versionID')} />
+            <input type="hidden" {...register('projectID')} />
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" onClick={onClose}>取消</Button>
+            <Button type="submit" form="version-form" variant="primary" disabled={mutation.isPending}>保存</Button>
+          </Modal.Footer>
         </Form>
       )}
     </Modal>
@@ -39,14 +66,58 @@ function VersionEditor({ versionID, onClose }: { versionID: string; onClose: () 
 }
 
 export function VersionModal({ projectID, onClose }: { projectID: string; onClose: () => void }) {
-  const { message } = App.useApp()
+  const toast = useToast()
   const queryClient = useQueryClient()
   const [editingVersionID, setEditingVersionID] = useState<string>()
   const versionsQuery = useQuery({ queryKey: ['versions', projectID], queryFn: () => listVersions(projectID) })
-  const deleteMutation = useMutation({ mutationFn: deleteVersion, onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['versions', projectID] }); message.success('删除成功') }, onError: error => message.error(error.message) })
-  const recoverMutation = useMutation({ mutationFn: recoverVersion, onSuccess: () => message.success('还原成功'), onError: error => message.error(error.message) })
-  return <><Modal destroyOnHidden open width={1000} title="版本管理" footer={null} onCancel={onClose}>{versionsQuery.error ? <Alert type="error" message={versionsQuery.error.message} /> : <Table<DeploymentVersion> loading={versionsQuery.isLoading} dataSource={versionsQuery.data} rowKey="versionID" pagination={false} columns={[
-    { title: '版本名称', dataIndex: 'versionName' }, { title: '强制保留', dataIndex: 'forceKeep', width: 120, render: value => value === '1' ? '是' : '否' }, { title: '备注', dataIndex: 'versionRemark' },
-    { title: '操作', width: 250, align: 'center', render: (_, version) => <Space><Popconfirm title="确认还原此版本？" okText="还原" cancelText="取消" onConfirm={() => recoverMutation.mutate(version.versionID)}><Button size="small" loading={recoverMutation.isPending && recoverMutation.variables === version.versionID}>还原</Button></Popconfirm><Button size="small" onClick={() => setEditingVersionID(version.versionID)}>编辑</Button><Popconfirm title="确认删除此版本？" okText="删除" cancelText="取消" onConfirm={() => deleteMutation.mutate(version.versionID)}><Button danger size="small" loading={deleteMutation.isPending && deleteMutation.variables === version.versionID}>删除</Button></Popconfirm></Space> },
-  ]} />}</Modal>{editingVersionID && <VersionEditor versionID={editingVersionID} onClose={() => setEditingVersionID(undefined)} />}</>
+  const deleteMutation = useMutation({
+    mutationFn: deleteVersion,
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['versions', projectID] }); toast.success('删除成功') },
+    onError: error => toast.error(error.message),
+  })
+  const recoverMutation = useMutation({
+    mutationFn: recoverVersion,
+    onSuccess: () => toast.success('还原成功'),
+    onError: error => toast.error(error.message),
+  })
+
+  return (
+    <>
+      <Modal show onHide={onClose} size="xl">
+        <Modal.Header closeButton><Modal.Title>版本管理</Modal.Title></Modal.Header>
+        <Modal.Body>
+          {versionsQuery.error ? <Alert variant="danger">{versionsQuery.error.message}</Alert> : (
+            <DataTable<DeploymentVersion>
+              loading={versionsQuery.isLoading}
+              dataSource={versionsQuery.data}
+              rowKey="versionID"
+              pagination={false}
+              columns={[
+                { title: '版本名称', dataIndex: 'versionName' },
+                { title: '强制保留', dataIndex: 'forceKeep', width: 120, render: value => value === '1' ? '是' : '否' },
+                { title: '备注', dataIndex: 'versionRemark' },
+                {
+                  title: '操作',
+                  width: 250,
+                  align: 'center',
+                  render: (_, version) => (
+                    <Stack direction="horizontal" gap={2} className="justify-content-center">
+                      <ConfirmButton title="确认还原此版本？" okText="还原" onConfirm={() => recoverMutation.mutate(version.versionID)}>
+                        <Button size="sm" disabled={recoverMutation.isPending && recoverMutation.variables === version.versionID}>还原</Button>
+                      </ConfirmButton>
+                      <Button size="sm" variant="outline-primary" onClick={() => setEditingVersionID(version.versionID)}>编辑</Button>
+                      <ConfirmButton title="确认删除此版本？" okText="删除" onConfirm={() => deleteMutation.mutate(version.versionID)}>
+                        <Button variant="danger" size="sm" disabled={deleteMutation.isPending && deleteMutation.variables === version.versionID}>删除</Button>
+                      </ConfirmButton>
+                    </Stack>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </Modal.Body>
+      </Modal>
+      {editingVersionID && <VersionEditor versionID={editingVersionID} onClose={() => setEditingVersionID(undefined)} />}
+    </>
+  )
 }

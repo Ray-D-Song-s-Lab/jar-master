@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Tag } from 'antd'
-import { CenteredSpin } from '../shared/centered-spin.tsx'
-import { useState } from 'react'
+import { Alert, Badge, Button, Card, Col, Form, Modal, Row, Stack } from 'react-bootstrap'
+import { Controller, useForm } from 'react-hook-form'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { listGroups } from '../groups/api.ts'
 import { listServices } from '../services/api.ts'
@@ -14,6 +14,10 @@ import { VersionModal } from '../versions/version-modal.tsx'
 import { ProjectFileModal } from '../project-files/project-file-modal.tsx'
 import { ProjectInfoModal } from './project-info-modal.tsx'
 import { ServiceAddressLink } from '../shared/service-address.tsx'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
+import { ConfirmButton } from '../shared/confirm-button.tsx'
+import { MultiSelect, SingleSelect } from '../shared/multi-select.tsx'
+import { useToast } from '../shared/use-toast.ts'
 
 interface ProjectFormValues extends Omit<Project, 'projectID' | 'groupGuid' | 'dependService' | 'sortNum'> {
   sortNum: number
@@ -27,46 +31,186 @@ const defaults: ProjectFormValues = {
 
 const split = (value: string) => value ? value.split('|').filter(Boolean) : []
 
+const statusBadge: Record<string, string> = {
+  未上传: 'secondary',
+  未安装: 'warning',
+  已停止: 'danger',
+  运行中: 'success',
+  启动中: 'info',
+  停止中: 'info',
+}
+
+const projectStatusOptions = ['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value, label: value }))
+
+function InfoGrid({ items }: { items: { label: string; value: ReactNode; span?: number }[] }) {
+  return (
+    <Row className="g-2">
+      {items.map(item => (
+        <Col key={item.label} sm={item.span === 2 ? 12 : 6}>
+          <span className="text-secondary">{item.label}：</span>
+          {item.value}
+        </Col>
+      ))}
+    </Row>
+  )
+}
+
 function ProjectModal({ project, onClose }: { project: Project | null; onClose: () => void }) {
-  const [form] = Form.useForm<ProjectFormValues>()
-  const { message } = App.useApp()
+  const toast = useToast()
   const queryClient = useQueryClient()
   const groupsQuery = useQuery({ queryKey: ['groups'], queryFn: listGroups })
   const servicesQuery = useQuery({ queryKey: ['services', 'all'], queryFn: () => listServices('', 1, 500).then(data => data.rows) })
+  const { register, handleSubmit, control, reset, formState: { errors } } = useForm<ProjectFormValues>()
   const mutation = useMutation({
     mutationFn: (values: ProjectFormValues) => saveProject({ ...values, projectID: project?.projectID ?? '', sortNum: String(values.sortNum), groupGuid: values.groupGuid.join('|'), dependService: values.dependService.join('|') }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['projects'] })
-      message.success('保存成功')
+      toast.success('保存成功')
       onClose()
     },
   })
-  const initialValues: ProjectFormValues = project ? { ...project, sortNum: Number(project.sortNum), groupGuid: split(project.groupGuid), dependService: split(project.dependService) } : defaults
-  return <Modal destroyOnHidden width={820} open title={project ? '修改项目' : '新增项目'} okText="保存" confirmLoading={mutation.isPending} onCancel={onClose} onOk={() => form.validateFields().then(values => mutation.mutate(values))}>
-    {groupsQuery.isLoading || servicesQuery.isLoading ? <CenteredSpin variant="modal" /> : <Form form={form} layout="vertical" initialValues={initialValues}>
-      <div className="grid gap-x-4 sm:grid-cols-2">
-        <Form.Item label="所属分类" name="groupGuid"><Select mode="multiple" allowClear options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} /></Form.Item>
-        <Form.Item label="服务隔离" name="needWatch" rules={[{ required: true }]}><Radio.Group options={[{ label: '是', value: '1' }, { label: '否', value: '2' }]} /></Form.Item>
-        <Form.Item label="项目名称" name="projectName" rules={[{ required: true, message: '请输入项目名称' }]}><Input autoFocus /></Form.Item>
-        <Form.Item label="服务名称" name="serviceName" rules={[{ required: true, message: '请输入服务名称' }]}><Input disabled={Boolean(project)} /></Form.Item>
-        <Form.Item label="端口号" name="depolyPort" rules={[{ pattern: /^\d*$/, message: '端口必须为数字' }]}><Input inputMode="numeric" /></Form.Item>
-        <Form.Item label="排序" name="sortNum" rules={[{ required: true }]}><InputNumber className="w-full" precision={0} /></Form.Item>
-      </div>
-      <Form.Item label="JDK 路径" name="javaHome"><Input /></Form.Item>
-      <Form.Item label="服务依赖" name="dependService"><Select mode="multiple" allowClear options={servicesQuery.data?.map(service => ({ value: service.serviceName, label: service.serviceName }))} /></Form.Item>
-      <Form.Item label="前置参数" name="depolyBeforeParam"><Input.TextArea rows={2} /></Form.Item>
-      <Form.Item label="后置参数" name="depolyAfterParam"><Input.TextArea rows={2} /></Form.Item>
-      <Form.Item label="部署备注" name="depolyRemark"><Input.TextArea rows={2} /></Form.Item>
-    </Form>}
-    {mutation.error && <Alert className="mt-4" type="error" message={mutation.error.message} />}
-  </Modal>
-}
 
-const statusColor: Record<string, string> = { 未上传: 'default', 未安装: 'warning', 已停止: 'error', 运行中: 'success', 启动中: 'processing', 停止中: 'processing' }
+  useEffect(() => {
+    const initialValues: ProjectFormValues = project
+      ? { ...project, sortNum: Number(project.sortNum), groupGuid: split(project.groupGuid), dependService: split(project.dependService) }
+      : defaults
+    reset(initialValues)
+  }, [project, reset])
+
+  return (
+    <Modal show onHide={onClose} size="lg">
+      <Modal.Header closeButton>
+        <Modal.Title>{project ? '修改项目' : '新增项目'}</Modal.Title>
+      </Modal.Header>
+      {groupsQuery.isLoading || servicesQuery.isLoading ? (
+        <Modal.Body><CenteredSpin variant="modal" /></Modal.Body>
+      ) : (
+        <Form id="project-form" onSubmit={handleSubmit(values => mutation.mutate(values))}>
+          <Modal.Body>
+            <Row className="g-3">
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>所属分类</Form.Label>
+                  <Controller
+                    name="groupGuid"
+                    control={control}
+                    render={({ field }) => (
+                      <MultiSelect
+                        allowClear
+                        value={field.value}
+                        onChange={field.onChange}
+                        options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName })) ?? []}
+                      />
+                    )}
+                  />
+                </Form.Group>
+              </Col>
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>服务隔离</Form.Label>
+                  <Controller
+                    name="needWatch"
+                    control={control}
+                    rules={{ required: true }}
+                    render={({ field }) => (
+                      <Stack direction="horizontal" gap={3}>
+                        <Form.Check
+                          type="radio"
+                          id="needWatch-yes"
+                          label="是"
+                          value="1"
+                          checked={field.value === '1'}
+                          onChange={() => field.onChange('1')}
+                        />
+                        <Form.Check
+                          type="radio"
+                          id="needWatch-no"
+                          label="否"
+                          value="2"
+                          checked={field.value === '2'}
+                          onChange={() => field.onChange('2')}
+                        />
+                      </Stack>
+                    )}
+                  />
+                </Form.Group>
+              </Col>
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>项目名称</Form.Label>
+                  <Form.Control autoFocus isInvalid={Boolean(errors.projectName)} {...register('projectName', { required: '请输入项目名称' })} />
+                  <Form.Control.Feedback type="invalid">{errors.projectName?.message}</Form.Control.Feedback>
+                </Form.Group>
+              </Col>
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>服务名称</Form.Label>
+                  <Form.Control disabled={Boolean(project)} isInvalid={Boolean(errors.serviceName)} {...register('serviceName', { required: '请输入服务名称' })} />
+                  <Form.Control.Feedback type="invalid">{errors.serviceName?.message}</Form.Control.Feedback>
+                </Form.Group>
+              </Col>
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>端口号</Form.Label>
+                  <Form.Control inputMode="numeric" isInvalid={Boolean(errors.depolyPort)} {...register('depolyPort', { pattern: { value: /^\d*$/, message: '端口必须为数字' } })} />
+                  <Form.Control.Feedback type="invalid">{errors.depolyPort?.message}</Form.Control.Feedback>
+                </Form.Group>
+              </Col>
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>排序</Form.Label>
+                  <Form.Control type="number" isInvalid={Boolean(errors.sortNum)} {...register('sortNum', { required: true, valueAsNumber: true })} />
+                </Form.Group>
+              </Col>
+            </Row>
+            <Form.Group className="mb-3">
+              <Form.Label>JDK 路径</Form.Label>
+              <Form.Control {...register('javaHome')} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>服务依赖</Form.Label>
+              <Controller
+                name="dependService"
+                control={control}
+                render={({ field }) => (
+                  <MultiSelect
+                    allowClear
+                    value={field.value}
+                    onChange={field.onChange}
+                    options={servicesQuery.data?.map(service => ({ value: service.serviceName, label: service.serviceName })) ?? []}
+                  />
+                )}
+              />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>前置参数</Form.Label>
+              <Form.Control as="textarea" rows={2} {...register('depolyBeforeParam')} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>后置参数</Form.Label>
+              <Form.Control as="textarea" rows={2} {...register('depolyAfterParam')} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>部署备注</Form.Label>
+              <Form.Control as="textarea" rows={2} {...register('depolyRemark')} />
+            </Form.Group>
+            {mutation.error && <Alert variant="danger">{mutation.error.message}</Alert>}
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" onClick={onClose}>取消</Button>
+            <Button type="submit" form="project-form" variant="primary" disabled={mutation.isPending}>
+              {mutation.isPending ? '保存中...' : '保存'}
+            </Button>
+          </Modal.Footer>
+        </Form>
+      )}
+    </Modal>
+  )
+}
 
 export function ProjectPage() {
   const navigate = useNavigate()
-  const { message } = App.useApp()
+  const toast = useToast()
   const queryClient = useQueryClient()
   const groupsQuery = useQuery({ queryKey: ['groups'], queryFn: listGroups })
   const [projectName, setProjectName] = useState('')
@@ -77,25 +221,48 @@ export function ProjectPage() {
   const projectsQuery = useQuery({ queryKey: ['projects', filters], queryFn: () => listProjects(filters) })
   const deleteMutation = useMutation({
     mutationFn: deleteProject,
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['projects'] }); message.success('删除成功') },
-    onError: error => message.error(error.message),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['projects'] }); toast.success('删除成功') },
+    onError: error => toast.error(error.message),
   })
   const search = () => setFilters({ projectName, groupGuid: groupGuid.join('|'), projectStatus })
-  return <Space orientation="vertical" size="middle" className="w-full">
-    <Space wrap>
-      <Input style={{ width: 200 }} value={projectName} placeholder="项目名称" onChange={event => setProjectName(event.target.value)} onPressEnter={search} />
-      <Select style={{ width: 200 }} mode="multiple" allowClear value={groupGuid} placeholder="所属分类" options={groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName }))} onChange={setGroupGuid} />
-      <Select style={{ width: 120 }} allowClear value={projectStatus || undefined} placeholder="项目状态" options={['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value }))} onChange={value => setProjectStatus(value ?? '')} />
-      <Button type="primary" onClick={search}>搜索</Button>
-    </Space>
-    <Space wrap>
-      <Button type="primary" onClick={() => setEditingProject(null)}>新增项目</Button>
-      <Button onClick={() => navigate('/console/groups')}>分类配置</Button>
-      <Button onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>
-    </Space>
-    {projectsQuery.isLoading ? <CenteredSpin variant="section" /> : projectsQuery.error ? <Alert type="error" message={projectsQuery.error.message} /> : <div className="grid gap-4 xl:grid-cols-2">{projectsQuery.data?.map(project => <ProjectCard key={project.projectID} project={project} deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID} onEdit={() => setEditingProject(project)} onDelete={() => deleteMutation.mutate(project.projectID)} />)}</div>}
-    {editingProject !== undefined && <ProjectModal project={editingProject} onClose={() => setEditingProject(undefined)} />}
-  </Space>
+  const groupOptions = groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName })) ?? []
+
+  return (
+    <Stack gap={3} className="w-100">
+      <Stack direction="horizontal" gap={2} className="flex-wrap">
+        <Form.Control
+          style={{ width: 200 }}
+          value={projectName}
+          placeholder="项目名称"
+          onChange={event => setProjectName(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Enter') search() }}
+        />
+        <MultiSelect allowClear style={{ width: 200 }} value={groupGuid} placeholder="所属分类" options={groupOptions} onChange={setGroupGuid} />
+        <SingleSelect allowClear style={{ width: 120 }} value={projectStatus} placeholder="项目状态" options={projectStatusOptions} onChange={setProjectStatus} />
+        <Button variant="primary" onClick={search}>搜索</Button>
+      </Stack>
+      <Stack direction="horizontal" gap={2} className="flex-wrap">
+        <Button variant="primary" onClick={() => setEditingProject(null)}>新增项目</Button>
+        <Button variant="outline-secondary" onClick={() => navigate('/console/groups')}>分类配置</Button>
+        <Button variant="outline-secondary" onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>
+      </Stack>
+      {projectsQuery.isLoading ? <CenteredSpin variant="section" /> : projectsQuery.error ? <Alert variant="danger">{projectsQuery.error.message}</Alert> : (
+        <Row className="g-3">
+          {projectsQuery.data?.map(project => (
+            <Col key={project.projectID} xl={6}>
+              <ProjectCard
+                project={project}
+                deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID}
+                onEdit={() => setEditingProject(project)}
+                onDelete={() => deleteMutation.mutate(project.projectID)}
+              />
+            </Col>
+          ))}
+        </Row>
+      )}
+      {editingProject !== undefined && <ProjectModal project={editingProject} onClose={() => setEditingProject(undefined)} />}
+    </Stack>
+  )
 }
 
 function ProjectCard({ project, deleting, onEdit, onDelete }: { project: ProjectSummary; deleting: boolean; onEdit: () => void; onDelete: () => void }) {
@@ -105,30 +272,53 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
   const [filesOpen, setFilesOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
   const transitional = project.projectStatus === '启动中' || project.projectStatus === '停止中'
-  return <Card title={project.projectName} extra={<Tag color={statusColor[project.projectStatus]}>{project.projectStatus}</Tag>}>
-    <Descriptions size="small" column={2} items={[
-      { key: 'service', label: '服务名称', children: project.serviceName },
-      { key: 'port', label: '端口', children: project.depolyPort || '-' },
-      { key: 'address', label: '服务地址', children: project.depolyPort ? <ServiceAddressLink port={project.depolyPort} /> : '-' },
-      { key: 'jdk', label: 'JDK 路径', children: project.javaHome || '-' },
-      { key: 'group', label: '分类', children: project.groupName || '-' },
-      { key: 'sort', label: '排序', children: project.sortNum },
-      { key: 'created', label: '创建时间', children: project.createDate },
-      { key: 'deployed', label: '部署时间', children: project.lastDepolyDate || '-' },
-      { key: 'dependencies', label: '服务依赖', span: 2, children: project.dependService || '-' },
-      { key: 'remark', label: '部署备注', span: 2, children: project.depolyRemark || '-' },
-    ]} />
-    {!transitional && (project.projectStatus === '未上传' || project.projectStatus === '未安装') && <Space className="mt-4"><Button onClick={onEdit}>编辑</Button><Popconfirm title="确认删除此项目？" okText="删除" cancelText="取消" onConfirm={onDelete}><Button danger loading={deleting}>删除</Button></Popconfirm></Space>}
-    {!transitional && !['未上传', '未安装'].includes(project.projectStatus) && <Space className="mt-4"><Button onClick={() => setInfoOpen(true)}>修改信息</Button></Space>}
-    <DeploymentActions project={project} />
-    <Button className="mt-4" onClick={() => setCommandsOpen(true)}>项目脚本（{project.commandCount}）</Button>
-    <Button className="ml-2 mt-4" onClick={() => setConfigsOpen(true)}>配置文件（{project.configFileCount}）</Button>
-    <Button className="ml-2 mt-4" onClick={() => setFilesOpen(true)}>项目文件</Button>
-    {(project.projectStatus === '未安装' || project.projectStatus === '已停止') && <Button className="ml-2 mt-4" onClick={() => setVersionsOpen(true)}>版本管理</Button>}
-    {commandsOpen && <CommandModal projectID={project.projectID} onClose={() => setCommandsOpen(false)} />}
-    {configsOpen && <ConfigModal projectID={project.projectID} onClose={() => setConfigsOpen(false)} />}
-    {versionsOpen && <VersionModal projectID={project.projectID} onClose={() => setVersionsOpen(false)} />}
-    {filesOpen && <ProjectFileModal projectID={project.projectID} onClose={() => setFilesOpen(false)} />}
-    {infoOpen && <ProjectInfoModal projectID={project.projectID} onClose={() => setInfoOpen(false)} />}
-  </Card>
+  return (
+    <Card className="h-100">
+      <Card.Header className="d-flex justify-content-between align-items-center">
+        {project.projectName}
+        <Badge bg={statusBadge[project.projectStatus] ?? 'secondary'}>{project.projectStatus}</Badge>
+      </Card.Header>
+      <Card.Body>
+        <InfoGrid items={[
+          { label: '服务名称', value: project.serviceName },
+          { label: '端口', value: project.depolyPort || '-' },
+          { label: '服务地址', value: project.depolyPort ? <ServiceAddressLink port={project.depolyPort} /> : '-' },
+          { label: 'JDK 路径', value: project.javaHome || '-' },
+          { label: '分类', value: project.groupName || '-' },
+          { label: '排序', value: project.sortNum },
+          { label: '创建时间', value: project.createDate },
+          { label: '部署时间', value: project.lastDepolyDate || '-' },
+          { label: '服务依赖', value: project.dependService || '-', span: 2 },
+          { label: '部署备注', value: project.depolyRemark || '-', span: 2 },
+        ]} />
+        {!transitional && (project.projectStatus === '未上传' || project.projectStatus === '未安装') && (
+          <Stack direction="horizontal" gap={2} className="flex-wrap mt-3">
+            <Button variant="outline-secondary" onClick={onEdit}>编辑</Button>
+            <ConfirmButton title="确认删除此项目？" okText="删除" onConfirm={onDelete}>
+              <Button variant="danger" disabled={deleting}>删除</Button>
+            </ConfirmButton>
+          </Stack>
+        )}
+        {!transitional && !['未上传', '未安装'].includes(project.projectStatus) && (
+          <Stack direction="horizontal" gap={2} className="mt-3">
+            <Button variant="outline-secondary" onClick={() => setInfoOpen(true)}>修改信息</Button>
+          </Stack>
+        )}
+        <DeploymentActions project={project} />
+        <Stack direction="horizontal" gap={2} className="flex-wrap mt-3">
+          <Button variant="outline-secondary" onClick={() => setCommandsOpen(true)}>项目脚本（{project.commandCount}）</Button>
+          <Button variant="outline-secondary" onClick={() => setConfigsOpen(true)}>配置文件（{project.configFileCount}）</Button>
+          <Button variant="outline-secondary" onClick={() => setFilesOpen(true)}>项目文件</Button>
+          {(project.projectStatus === '未安装' || project.projectStatus === '已停止') && (
+            <Button variant="outline-secondary" onClick={() => setVersionsOpen(true)}>版本管理</Button>
+          )}
+        </Stack>
+        {commandsOpen && <CommandModal projectID={project.projectID} onClose={() => setCommandsOpen(false)} />}
+        {configsOpen && <ConfigModal projectID={project.projectID} onClose={() => setConfigsOpen(false)} />}
+        {versionsOpen && <VersionModal projectID={project.projectID} onClose={() => setVersionsOpen(false)} />}
+        {filesOpen && <ProjectFileModal projectID={project.projectID} onClose={() => setFilesOpen(false)} />}
+        {infoOpen && <ProjectInfoModal projectID={project.projectID} onClose={() => setInfoOpen(false)} />}
+      </Card.Body>
+    </Card>
+  )
 }

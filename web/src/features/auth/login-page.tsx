@@ -1,8 +1,9 @@
-import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import { useMutation } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Form, Input, Typography } from 'antd'
+import { Alert, Button, Card, Form } from 'react-bootstrap'
+import { useForm } from 'react-hook-form'
 import { useLocation, useNavigate } from 'react-router'
 import { queryClient } from '../../app/query-client.ts'
+import { useToast } from '../shared/use-toast.ts'
 import { login } from './api.ts'
 
 interface LoginFormValues {
@@ -13,53 +14,62 @@ interface LoginFormValues {
 export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { message } = App.useApp()
-  const [form] = Form.useForm<LoginFormValues>()
+  const toast = useToast()
+  const { register, handleSubmit, formState: { errors } } = useForm<LoginFormValues>({
+    defaultValues: { username: 'admin' },
+  })
   const redirectTo = (location.state as { from?: string } | null)?.from ?? '/devices'
 
   const loginMutation = useMutation({
     mutationFn: (values: LoginFormValues) => login(values.username, values.password),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['auth-me'] })
-      message.success('登录成功')
+      toast.success('登录成功')
       navigate(redirectTo, { replace: true })
     },
   })
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f5f5f5] p-6">
-      <Card className="w-full max-w-md shadow-sm">
-        <Typography.Title level={3} className="!mb-1 text-center">JarManage</Typography.Title>
-        <Typography.Paragraph type="secondary" className="!mb-6 text-center">
-          请输入账号密码登录
-        </Typography.Paragraph>
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={{ username: 'admin' }}
-          onFinish={values => loginMutation.mutate(values)}
-        >
-          <Form.Item
-            label="用户名"
-            name="username"
-            rules={[{ required: true, message: '请输入用户名' }]}
-          >
-            <Input prefix={<UserOutlined />} autoComplete="username" autoFocus />
-          </Form.Item>
-          <Form.Item
-            label="密码"
-            name="password"
-            rules={[{ required: true, message: '请输入密码' }]}
-          >
-            <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" block loading={loginMutation.isPending}>
-            登录
-          </Button>
-        </Form>
-        {loginMutation.error && (
-          <Alert className="mt-4" type="error" message={loginMutation.error.message} />
-        )}
+    <main className="min-vh-100 d-flex align-items-center justify-content-center bg-light p-4">
+      <Card className="w-100 shadow-sm" style={{ maxWidth: 420 }}>
+        <Card.Body>
+          <h3 className="text-center mb-1">JarManage</h3>
+          <p className="text-secondary text-center mb-4">请输入账号密码登录</p>
+          <Form onSubmit={handleSubmit(values => loginMutation.mutate(values))}>
+            <Form.Group className="mb-3" controlId="username">
+              <Form.Label>用户名</Form.Label>
+              <div className="input-group">
+                <span className="input-group-text"><i className="bi bi-person" /></span>
+                <Form.Control
+                  autoComplete="username"
+                  autoFocus
+                  isInvalid={Boolean(errors.username)}
+                  {...register('username', { required: '请输入用户名' })}
+                />
+                <Form.Control.Feedback type="invalid">{errors.username?.message}</Form.Control.Feedback>
+              </div>
+            </Form.Group>
+            <Form.Group className="mb-3" controlId="password">
+              <Form.Label>密码</Form.Label>
+              <div className="input-group">
+                <span className="input-group-text"><i className="bi bi-lock" /></span>
+                <Form.Control
+                  type="password"
+                  autoComplete="current-password"
+                  isInvalid={Boolean(errors.password)}
+                  {...register('password', { required: '请输入密码' })}
+                />
+                <Form.Control.Feedback type="invalid">{errors.password?.message}</Form.Control.Feedback>
+              </div>
+            </Form.Group>
+            <Button type="submit" variant="primary" className="w-100" disabled={loginMutation.isPending}>
+              {loginMutation.isPending ? '登录中...' : '登录'}
+            </Button>
+          </Form>
+          {loginMutation.error && (
+            <Alert variant="danger" className="mt-3 mb-0">{loginMutation.error.message}</Alert>
+          )}
+        </Card.Body>
       </Card>
     </main>
   )
