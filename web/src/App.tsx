@@ -14,6 +14,7 @@ import { WarPage } from './features/wars/war-page.tsx'
 import { SshPage } from './features/ssh/ssh-page.tsx'
 import { ManagePage } from './features/manage/manage-page.tsx'
 import { SystemFilePage } from './features/files/system-file-page.tsx'
+import { RabbitmqPage } from './features/rabbitmq/rabbitmq-page.tsx'
 import { RedisPage } from './features/redis/redis-page.tsx'
 import { NginxPage } from './features/nginx/nginx-page.tsx'
 import { StaticPage } from './features/static/static-page.tsx'
@@ -46,6 +47,7 @@ function App() {
             <Route path="manage" element={<ManagePage />} />
             <Route path="files" element={<SystemFilePage />} />
             <Route path="redis" element={<RedisPage />} />
+            <Route path="rabbitmq" element={<RabbitmqPage />} />
             <Route path="nginx" element={<NginxPage />} />
             <Route path="static" element={<StaticPage />} />
           </Route>

@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"context"
 	"jarmanage-go/util/commonutil"
 	"jarmanage-go/util/fileutil"
 	"jarmanage-go/util/platformutil"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -102,6 +104,85 @@ func ExecuteWindowCommandStoreFile(stam string) string {
 		logutil.Error("%v", err)
 	}
 	return resultFilePath
+}
+
+// ExecuteCommandWithEnv runs a binary with args and extra environment variables.
+func ExecuteCommandWithEnv(extraEnv []string, bin string, args ...string) string {
+	return ExecuteCommandWithEnvTimeout(0, extraEnv, bin, args...)
+}
+
+// ExecuteCommandWithEnvTimeout runs a binary with optional process timeout (0 = no limit).
+func ExecuteCommandWithEnvTimeout(timeout time.Duration, extraEnv []string, bin string, args ...string) string {
+	clearCommandLog()
+	resultFilePath, err := prepareTempFile()
+	if err != nil {
+		logutil.Error("%v", err)
+		return ""
+	}
+
+	ctx := context.Background()
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = mergeEnv(os.Environ(), extraEnv)
+	outFile, err := os.Create(resultFilePath)
+	if err != nil {
+		logutil.Error("%v", err)
+		return ""
+	}
+	defer outFile.Close()
+	cmd.Stdout = outFile
+	cmd.Stderr = outFile
+
+	if err := cmd.Run(); err != nil {
+		logutil.Error("%v", err)
+	}
+	enc := "UTF-8"
+	if platformutil.GetDepolyPlatform() == platformutil.Windows {
+		enc = "GBK"
+	}
+	content, err := fileutil.ReadFileWithEncoding(resultFilePath, enc)
+	if err != nil {
+		logutil.Error("ExecuteCommandWithEnv read error: %v", err)
+	}
+	_ = os.Remove(resultFilePath)
+	if timeout > 0 && ctx.Err() == context.DeadlineExceeded {
+		if content != "" {
+			content += "\n"
+		}
+		content += "Error: command timed out"
+	}
+	return content
+}
+
+// mergeEnv applies overrides by variable name. Appending overrides directly
+// leaves duplicate names in execve's environment, where some Linux runtimes
+// read the first value instead of the intended override.
+func mergeEnv(base, overrides []string) []string {
+	result := append([]string(nil), base...)
+	index := make(map[string]int, len(result))
+	for i, item := range result {
+		if name, _, ok := strings.Cut(item, "="); ok {
+			index[name] = i
+		}
+	}
+	for _, item := range overrides {
+		name, _, ok := strings.Cut(item, "=")
+		if !ok {
+			continue
+		}
+		if i, exists := index[name]; exists {
+			result[i] = item
+			continue
+		}
+		index[name] = len(result)
+		result = append(result, item)
+	}
+	return result
 }
 
 // ExecuteLinuxCommand 执行一条 Linux 命令，返回执行结果（执行后删除临时文件）。

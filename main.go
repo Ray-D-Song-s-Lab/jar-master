@@ -96,7 +96,7 @@ func main() {
 
 // initApp 执行所有应用初始化。
 func initApp() {
-	resourceutil.InitResource(embeddedResources, embeddedWebapp)
+	resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 	configutil.Init()
 	loglistenerutil.InitLogListenter()
 	databaseutil.InitDataBase()

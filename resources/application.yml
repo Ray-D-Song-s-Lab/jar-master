@@ -7,7 +7,7 @@ jarmanage:
   uploadcount: 10
   configFileExt: .yml,.properties,.xml
   watchFileMaxSize: 5
-  menuList: Machine;JarManage;WarManage;Redis;Nginx;File;StaticDepoly;DynamicProxy;FireWall;Service;WebSSH
+  menuList: Machine;JarManage;WarManage;Redis;RabbitMQ;Nginx;File;StaticDepoly;DynamicProxy;FireWall;Service;WebSSH
   logFileRoll: true
   logFileRollSize: 10
   logFilekeepFiles: 20
@@ -18,3 +18,10 @@ redis:
   port: 6379
   user:
   password:
+rabbitmq:
+  open: true
+  host: localhost
+  port: 5672
+  user: guest
+  password: guest
+  vhost: /

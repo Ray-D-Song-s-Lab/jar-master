@@ -19,3 +19,9 @@ windows-*
 linux-*
 
 *.pem
+
+node_modules
+
+# Build-time resource staging; keep its placeholder so go:embed always matches.
+resources/embed/*
+!resources/embed/.keep

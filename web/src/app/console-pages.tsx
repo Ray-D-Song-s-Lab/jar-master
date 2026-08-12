@@ -3,6 +3,7 @@ import { MachinePage } from '../features/machine/machine-page.tsx'
 import { ProjectPage } from '../features/projects/project-page.tsx'
 import { WarPage } from '../features/wars/war-page.tsx'
 import { RedisPage } from '../features/redis/redis-page.tsx'
+import { RabbitmqPage } from '../features/rabbitmq/rabbitmq-page.tsx'
 import { NginxPage } from '../features/nginx/nginx-page.tsx'
 import { SystemFilePage } from '../features/files/system-file-page.tsx'
 import { StaticPage } from '../features/static/static-page.tsx'
@@ -18,6 +19,7 @@ const PAGE_COMPONENTS: Record<string, ComponentType> = {
   JarManage: ProjectPage,
   WarManage: WarPage,
   Redis: RedisPage,
+  RabbitMQ: RabbitmqPage,
   Nginx: NginxPage,
   File: SystemFilePage,
   StaticDepoly: StaticPage,

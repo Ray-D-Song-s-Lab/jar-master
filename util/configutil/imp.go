@@ -12,6 +12,7 @@ import (
 type AppConfig struct {
 	JarManage JarManageConfig `yaml:"jarmanage"`
 	Redis     RedisConfig     `yaml:"redis"`
+	RabbitMQ  RabbitMQConfig  `yaml:"rabbitmq"`
 }
 
 type JarManageConfig struct {
@@ -36,6 +37,15 @@ type RedisConfig struct {
 	Port     string `yaml:"port"`
 	User     string `yaml:"user"`
 	Password string `yaml:"password"`
+}
+
+type RabbitMQConfig struct {
+	Open     bool   `yaml:"open"`
+	Host     string `yaml:"host"`
+	Port     string `yaml:"port"`
+	User     string `yaml:"user"`
+	Password string `yaml:"password"`
+	VHost    string `yaml:"vhost"`
 }
 
 const (
@@ -171,6 +181,22 @@ func GetRedisConfig() RedisConfig {
 	return RedisConfig{}
 }
 
+// GetRabbitMQConfig returns the RabbitMQ configuration.
+func GetRabbitMQConfig() RabbitMQConfig {
+	ensureFresh()
+
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if customConfig != nil && customConfig.RabbitMQ.Host != "" {
+		return customConfig.RabbitMQ
+	}
+	if defaultConfig != nil {
+		return defaultConfig.RabbitMQ
+	}
+	return RabbitMQConfig{}
+}
+
 // GetFullConfig returns the complete AppConfig, always reading the latest
 // file content from disk.
 func GetFullConfig() *AppConfig {
@@ -234,6 +260,26 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 			customConfig.Redis.Password = v
 		}
 	}
+	if mq, ok := data["rabbitmq"].(map[string]interface{}); ok {
+		if v, ok := mq["open"].(bool); ok {
+			customConfig.RabbitMQ.Open = v
+		}
+		if v, ok := mq["host"].(string); ok {
+			customConfig.RabbitMQ.Host = v
+		}
+		if v, ok := mq["port"].(string); ok {
+			customConfig.RabbitMQ.Port = v
+		}
+		if v, ok := mq["password"].(string); ok {
+			customConfig.RabbitMQ.Password = v
+		}
+		if v, ok := mq["user"].(string); ok {
+			customConfig.RabbitMQ.User = v
+		}
+		if v, ok := mq["vhost"].(string); ok {
+			customConfig.RabbitMQ.VHost = v
+		}
+	}
 	dataBytes, err := yaml.Marshal(customConfig)
 	if err != nil {
 		return err
@@ -258,6 +304,21 @@ func UpdateRedisConnection(host, port string) error {
 			"host":     host,
 			"port":     port,
 			"password": cfg.Password,
+		},
+	})
+}
+
+// UpdateRabbitMQConnection persists RabbitMQ host and port.
+func UpdateRabbitMQConnection(host, port string) error {
+	cfg := GetRabbitMQConfig()
+	return UpdateCustomConfig(map[string]interface{}{
+		"rabbitmq": map[string]interface{}{
+			"open":     cfg.Open,
+			"host":     host,
+			"port":     port,
+			"user":     cfg.User,
+			"password": cfg.Password,
+			"vhost":    cfg.VHost,
 		},
 	})
 }

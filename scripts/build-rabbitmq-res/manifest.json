@@ -1,0 +1,21 @@
+{
+  "rabbitmqVersion": "4.2.0",
+  "pluginVersion": "4.2.0",
+  "pluginFile": "rabbitmq_delayed_message_exchange-4.2.0.ez",
+  "pluginUrl": "https://github.com/rabbitmq/rabbitmq-delayed-message-exchange/releases/download/v4.2.0/rabbitmq_delayed_message_exchange-4.2.0.ez",
+  "linux": {
+    "genericUnixUrl": "https://github.com/rabbitmq/rabbitmq-server/releases/download/v4.2.0/rabbitmq-server-generic-unix-4.2.0.tar.xz",
+    "genericUnixDir": "rabbitmq_server-4.2.0",
+    "platforms": {
+      "linux-amd64": {
+        "erlangRpmUrl": "https://github.com/rabbitmq/erlang-rpm/releases/download/v26.2.5.15/erlang-26.2.5.15-1.el9.x86_64.rpm"
+      },
+      "linux-arm64": {
+        "erlangRpmUrl": "https://github.com/rabbitmq/erlang-rpm/releases/download/v26.2.5.15/erlang-26.2.5.15-1.el9.aarch64.rpm"
+      }
+    }
+  },
+  "windows": {
+    "zipUrl": "https://github.com/rabbitmq/rabbitmq-server/releases/download/v4.2.0/rabbitmq-server-windows-4.2.0.zip"
+  }
+}

@@ -2,7 +2,9 @@ package main
 
 import "embed"
 
-//go:embed resources/*
+const embeddedResourcesRoot = "resources/embed"
+
+//go:embed all:resources/embed
 var embeddedResources embed.FS
 
 //go:embed web/dist/*

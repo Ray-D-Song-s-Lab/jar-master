@@ -17,6 +17,7 @@ import (
 	"jarmanage-go/api/pfmanage"
 	"jarmanage-go/api/project"
 	"jarmanage-go/api/proxy"
+	"jarmanage-go/api/rabbitmq"
 	"jarmanage-go/api/redis"
 	"jarmanage-go/api/service"
 	"jarmanage-go/api/staticfile"
@@ -171,6 +172,12 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/redis/deleteKey", redis.DeleteKeyHandler)
 	r.POST(contextpath+"/api/redis/updateExpire", redis.UpdateExpireHandler)
 	r.POST(contextpath+"/api/redis/flushDB", redis.FlushDBHandler)
+
+	// ========== RabbitMQ 状态与安装 ==========
+	r.POST(contextpath+"/api/rabbitmq/status", rabbitmq.StatusHandler)
+	r.POST(contextpath+"/api/rabbitmq/install", rabbitmq.InstallHandler)
+	r.POST(contextpath+"/api/rabbitmq/install/stream", rabbitmq.InstallStreamHandler)
+	r.POST(contextpath+"/api/rabbitmq/connection/save", rabbitmq.ConnectionSaveHandler)
 
 	// ========== Phase 7：服务器监控模块（2端点的）==========
 	r.POST(contextpath+"/api/machine/detail", machine.DetailHandler)

@@ -14,7 +14,7 @@ import (
 // InitResource 初始化运行时资源到 run/ 目录。
 // - GoLand 开发环境：磁盘上存在 resources/ web/dist/，从磁盘拷贝（开发者可实时编辑）
 // - 生产环境（打包后）：磁盘上无源目录，从二进制内嵌资源解压（每次全新覆盖）
-func InitResource(resourcesFS, webappFS embed.FS) {
+func InitResource(resourcesFS embed.FS, embeddedResourcesRoot string, webappFS embed.FS) {
 	// resources
 	if dirExists("resources") {
 		if err := fileutil.CopyFolder("resources", "run/resources"); err != nil {
@@ -23,7 +23,7 @@ func InitResource(resourcesFS, webappFS embed.FS) {
 			logutil.Info("CopyFolder resources → run/resources success (dev mode)")
 		}
 	} else {
-		extractEmbeddedDir(resourcesFS, "resources", "run/resources")
+		extractEmbeddedDir(resourcesFS, embeddedResourcesRoot, "run/resources", true)
 	}
 
 	// React 前端（web/dist → run/webapp）
@@ -36,7 +36,7 @@ func InitResource(resourcesFS, webappFS embed.FS) {
 			logutil.Info("CopyFolder %s → %s success (dev mode)", webDistSrc, webappDst)
 		}
 	} else {
-		extractEmbeddedDir(webappFS, webDistSrc, webappDst)
+		extractEmbeddedDir(webappFS, webDistSrc, webappDst, false)
 	}
 	ensureStaticDeployDir(webappDst)
 }
@@ -58,10 +58,10 @@ func dirExists(path string) bool {
 // extractEmbeddedDir 将 embed.FS 中 srcRoot 目录完整解压到 dstRoot。
 // 每次调用都是全新覆盖：先 RemoveAll 清空目标，再逐文件写入。
 // 特殊处理：保留用户修改的 application-custom.yml，解压前后做备份恢复。
-func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string) {
+func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string, preserveCustomYml bool) {
 	// 保存用户修改的 application-custom.yml
 	var customYmlData []byte
-	if srcRoot == "resources" {
+	if preserveCustomYml {
 		customYmlPath := filepath.Join(dstRoot, "application-custom.yml")
 		if data, err := os.ReadFile(customYmlPath); err == nil {
 			customYmlData = data
@@ -74,7 +74,7 @@ func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string) {
 		logutil.Error("Failed to clean %s: %v", dstRoot, err)
 	}
 
-	err := fs.WalkDir(efs, ".", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(efs, srcRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

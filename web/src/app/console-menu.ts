@@ -26,6 +26,7 @@ export const CONSOLE_MENU_ITEMS: ConsoleMenuItem[] = [
   { tag: 'JarManage', name: 'Jar包部署', path: '/console/projects', icon: CodeOutlined },
   { tag: 'WarManage', name: 'War包部署', path: '/console/wars', icon: CloudServerOutlined },
   { tag: 'Redis', name: 'Redis管理', path: '/console/redis', icon: AppstoreOutlined },
+  { tag: 'RabbitMQ', name: 'RabbitMQ', path: '/console/rabbitmq', icon: AppstoreOutlined },
   { tag: 'Nginx', name: 'Nginx管理', path: '/console/nginx', icon: ApiOutlined },
   { tag: 'File', name: '文件管理', path: '/console/files', icon: FileOutlined },
   { tag: 'StaticDepoly', name: '静态部署', path: '/console/static', icon: AppstoreOutlined },

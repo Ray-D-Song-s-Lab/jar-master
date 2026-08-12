@@ -1,0 +1,15 @@
+[Unit]
+Description=jarmanage rabbitmq service
+After=network.target
+
+[Service]
+Type=simple
+Environment=HOME=/root
+ExecStart=/bin/bash [scriptDir]/start.sh
+ExecStop=/bin/bash [scriptDir]/stop.sh
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
