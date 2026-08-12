@@ -48,6 +48,13 @@ func main() {
 	// 立即切换工作目录，确保后续所有初始化（资源解压、配置加载等）都在正确目录下执行
 	os.Chdir(absWorkDir)
 
+	if relaunched, err := privilegeutil.RelaunchElevatedForServiceCommand(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	} else if relaunched {
+		return
+	}
+
 	// 服务配置（WorkingDirectory 会在 install 时写入系统服务配置）
 	svcConfig := &service.Config{
 		Name:             "jarmaster",
