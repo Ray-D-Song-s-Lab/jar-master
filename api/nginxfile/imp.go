@@ -1,14 +1,14 @@
 package nginxfile
 
 import (
-	"jarmanage-go/api/common"
-	"jarmanage-go/db/config"
-	"jarmanage-go/util/enviromentutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/stringutil"
-	"jarmanage-go/util/ziputil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/db/config"
+	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/stringutil"
+	"jarmaster-go/util/ziputil"
 	"os"
 	"path/filepath"
 	"strings"

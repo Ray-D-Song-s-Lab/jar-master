@@ -2,8 +2,8 @@ package machine
 
 import (
 	"github.com/gin-gonic/gin"
-	"jarmanage-go/util/machineutil"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/util/machineutil"
+	"jarmaster-go/util/resultutil"
 )
 
 // DetailHandler 对应Java的 MachineDetailServlet

@@ -3,7 +3,7 @@ package resultutil
 import (
 	"encoding/json"
 	"io"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/logutil"
 
 	"github.com/gin-gonic/gin"
 )

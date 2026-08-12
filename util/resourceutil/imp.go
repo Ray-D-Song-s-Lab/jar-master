@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
 )
 
 // InitResource 初始化运行时资源到 run/ 目录。

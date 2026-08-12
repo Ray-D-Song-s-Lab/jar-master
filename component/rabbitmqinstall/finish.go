@@ -2,7 +2,7 @@ package rabbitmqinstall
 
 import (
 	"fmt"
-	"jarmanage-go/util/configutil"
+	"jarmaster-go/util/configutil"
 	"net"
 	"os"
 	"strings"

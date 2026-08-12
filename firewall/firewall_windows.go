@@ -4,7 +4,7 @@ package firewall
 
 import (
 	"fmt"
-	"jarmanage-go/util/cmdutil"
+	"jarmaster-go/util/cmdutil"
 	"strings"
 )
 

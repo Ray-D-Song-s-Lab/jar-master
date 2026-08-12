@@ -2,10 +2,10 @@ package group
 
 import (
 	"github.com/gin-gonic/gin"
-	"jarmanage-go/api/common"
-	"jarmanage-go/db/group"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/db/group"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
 )
 
 // ListHandler 分组列表 - POST /api/group/list

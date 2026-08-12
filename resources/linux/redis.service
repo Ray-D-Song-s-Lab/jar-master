@@ -1,5 +1,5 @@
 [Unit]
-Description=jarmanage redis service
+Description=jarmaster redis service
 After=network.target
 
 [Service]

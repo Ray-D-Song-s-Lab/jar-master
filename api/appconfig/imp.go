@@ -1,10 +1,10 @@
 package appconfig
 
 import (
-	"jarmanage-go/api/common"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
 	"os"
 	"path/filepath"
 

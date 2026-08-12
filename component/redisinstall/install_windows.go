@@ -5,8 +5,8 @@ package redisinstall
 import (
 	"encoding/xml"
 	"fmt"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/fileutil"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/fileutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,7 +64,7 @@ func registerAndStart(log *strings.Builder) (string, error) {
 	svc := winRedisServiceXML{
 		ID:          ServiceName,
 		Name:        ServiceName,
-		Description: "jarmanage redis",
+		Description: "jarmaster redis",
 		Executable:  bin,
 		Arguments:   confArg,
 		StartMode:   "Automatic",

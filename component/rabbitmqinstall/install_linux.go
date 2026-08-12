@@ -4,9 +4,9 @@ package rabbitmqinstall
 
 import (
 	"fmt"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/privilegeutil"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/privilegeutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,7 +97,7 @@ func registerAndStart(i *installer) (string, error) {
 		return "", err
 	}
 	if !privilegeutil.IsRoot() {
-		return "", fmt.Errorf("安装 RabbitMQ 需要 root 权限，请先以 root 运行 jarmanage")
+		return "", fmt.Errorf("安装 RabbitMQ 需要 root 权限，请先以 root 运行 jarmaster")
 	}
 	return registerSystemService(i, dir)
 }

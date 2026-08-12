@@ -1,12 +1,12 @@
 package firewall
 
 import (
-	"jarmanage-go/db/firewallrule"
-	"jarmanage-go/firewall"
-	"jarmanage-go/util/converutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/db/firewallrule"
+	"jarmaster-go/firewall"
+	"jarmaster-go/util/converutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/stringutil"
 
 	"github.com/gin-gonic/gin"
 )

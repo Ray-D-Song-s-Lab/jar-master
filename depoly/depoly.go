@@ -1,7 +1,7 @@
 package depoly
 
 import (
-	"jarmanage-go/db/project"
+	"jarmaster-go/db/project"
 )
 
 // DepolyStatus 部署状态常量（对应 Java DepolyStatus）

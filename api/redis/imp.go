@@ -2,12 +2,12 @@ package redis
 
 import (
 	"fmt"
-	"jarmanage-go/api/common"
-	"jarmanage-go/component/redisinstall"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/redisutil"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/component/redisinstall"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/redisutil"
+	"jarmaster-go/util/resultutil"
 	"strconv"
 	"strings"
 
@@ -400,10 +400,11 @@ func DeleteRowHandler(c *gin.Context) {
 
 // UpdateRowHandler 更新key中的元素/字段（自动检测key类型）
 // 对应Java UpdateRowServlet: 接受 dbIndex, key,
-//   list: index, value
-//   set: value, newValue
-//   zset: value, newValue, newScore
-//   hash: hashKey, newHashKey, newValue
+//
+//	list: index, value
+//	set: value, newValue
+//	zset: value, newValue, newScore
+//	hash: hashKey, newHashKey, newValue
 func UpdateRowHandler(c *gin.Context) {
 	if !ensureRedisAvailable(c) {
 		return

@@ -1,13 +1,13 @@
 package nginx
 
 import (
-	"jarmanage-go/api/common"
-	"jarmanage-go/db/config"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/enviromentutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/db/config"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
 	"os"
 	"path/filepath"
 

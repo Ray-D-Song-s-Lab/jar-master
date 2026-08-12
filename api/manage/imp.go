@@ -2,16 +2,16 @@ package manage
 
 import (
 	"encoding/xml"
-	"jarmanage-go/api/common"
-	"jarmanage-go/db/command"
-	dbgroup "jarmanage-go/db/group"
-	dbproject "jarmanage-go/db/project"
-	dbwar "jarmanage-go/db/war"
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/enviromentutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/db/command"
+	dbgroup "jarmaster-go/db/group"
+	dbproject "jarmaster-go/db/project"
+	dbwar "jarmaster-go/db/war"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/stringutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,7 +219,7 @@ func ExportHandler(c *gin.Context) {
 	exportDir := filepath.Join("run/tempfiles", "exportmanage")
 	fileutil.InitFolderPath(exportDir)
 	tag := commonutil.GetDateTagToSecond()
-	filePath := filepath.Join(exportDir, "jarmanage-export-"+tag+".xml")
+	filePath := filepath.Join(exportDir, "jarmaster-export-"+tag+".xml")
 	_ = fileutil.WriteFileManageWithEncoding(filePath, xmlContent, "UTF-8")
 
 	result := resultutil.OkResult()
@@ -234,12 +234,12 @@ func ReadHandler(c *gin.Context) {
 		c.String(400, "parameter fileid required")
 		return
 	}
-	filePath := filepath.Join("run/tempfiles", "exportmanage", "jarmanage-export-"+fileID+".xml")
+	filePath := filepath.Join("run/tempfiles", "exportmanage", "jarmaster-export-"+fileID+".xml")
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		c.String(404, "file not found")
 		return
 	}
-	c.FileAttachment(filePath, "jarmanage-export-"+fileID+".xml")
+	c.FileAttachment(filePath, "jarmaster-export-"+fileID+".xml")
 }
 
 // dataEntityFieldValue gets field value from DataEntity by name

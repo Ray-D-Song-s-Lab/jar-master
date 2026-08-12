@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	dbproxy "jarmanage-go/db/proxy"
-	"jarmanage-go/util/logutil"
+	dbproxy "jarmaster-go/db/proxy"
+	"jarmaster-go/util/logutil"
 )
 
 // ProxyRoute 内存中的代理路由条目

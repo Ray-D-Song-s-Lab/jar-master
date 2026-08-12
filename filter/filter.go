@@ -2,11 +2,11 @@ package filter
 
 import (
 	"github.com/gin-gonic/gin"
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/redisutil"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/sessionutil"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/redisutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/sessionutil"
 	"net/http"
 	"strings"
 )
@@ -51,7 +51,7 @@ func SessionMiddleware() gin.HandlerFunc {
 
 func setContextPathCookie(c *gin.Context) {
 	cookie := &http.Cookie{
-		Name:     "jarmanage-contextPath",
+		Name:     "jarmaster-contextPath",
 		Value:    configutil.GetConfigValue("contextpath"),
 		Path:     "/",
 		MaxAge:   2147483647,

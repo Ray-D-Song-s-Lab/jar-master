@@ -1,14 +1,14 @@
 package loglistenerutil
 
 import (
-	"jarmanage-go/db/project"
-	"jarmanage-go/db/war"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/enviromentutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/db/project"
+	"jarmaster-go/db/war"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
 	"os"
 	"path/filepath"
 	"sort"
@@ -53,13 +53,13 @@ func LogFileRoll() {
 		return
 	}
 
-	logFileRoll := config.JarManage.LogFileRoll
+	logFileRoll := config.JarMaster.LogFileRoll
 	if !logFileRoll {
 		return
 	}
 
-	logFileRollSize := config.JarManage.LogFileRollSize
-	logFileKeepFiles := config.JarManage.LogFileKeepFiles
+	logFileRollSize := config.JarMaster.LogFileRollSize
+	logFileKeepFiles := config.JarMaster.LogFileKeepFiles
 
 	// ===== 第一部分：depoly 目录下的 out.log 文件滚动 =====
 	rollOutLogFiles("depoly", logFileRollSize)

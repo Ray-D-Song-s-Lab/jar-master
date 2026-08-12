@@ -1,11 +1,11 @@
 package command
 
 import (
-	"jarmanage-go/api/common"
-	"jarmanage-go/db/command"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/db/command"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
 	"strings"
 
 	"github.com/gin-gonic/gin"

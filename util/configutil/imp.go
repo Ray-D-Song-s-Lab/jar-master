@@ -2,7 +2,7 @@ package configutil
 
 import (
 	"gopkg.in/yaml.v3"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/logutil"
 	"os"
 	"strconv"
 	"sync"
@@ -10,12 +10,12 @@ import (
 )
 
 type AppConfig struct {
-	JarManage JarManageConfig `yaml:"jarmanage"`
+	JarMaster JarMasterConfig `yaml:"jarmaster"`
 	Redis     RedisConfig     `yaml:"redis"`
 	RabbitMQ  RabbitMQConfig  `yaml:"rabbitmq"`
 }
 
-type JarManageConfig struct {
+type JarMasterConfig struct {
 	ContextPath      string `yaml:"contextpath"`
 	Port             string `yaml:"port"`
 	Username         string `yaml:"username"`
@@ -151,12 +151,12 @@ func GetConfigValue(name string) string {
 	defer mu.RUnlock()
 
 	if customConfig != nil {
-		if v := getFieldValue(&customConfig.JarManage, name); v != "" {
+		if v := getFieldValue(&customConfig.JarMaster, name); v != "" {
 			return v
 		}
 	}
 	if defaultConfig != nil {
-		if v := getFieldValue(&defaultConfig.JarManage, name); v != "" {
+		if v := getFieldValue(&defaultConfig.JarMaster, name); v != "" {
 			return v
 		}
 	}
@@ -219,27 +219,27 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 	if customConfig == nil {
 		customConfig = &AppConfig{}
 	}
-	if jm, ok := data["jarmanage"].(map[string]interface{}); ok {
+	if jm, ok := data["jarmaster"].(map[string]interface{}); ok {
 		if v, ok := jm["contextpath"].(string); ok {
-			customConfig.JarManage.ContextPath = v
+			customConfig.JarMaster.ContextPath = v
 		}
 		if v, ok := jm["port"].(string); ok {
-			customConfig.JarManage.Port = v
+			customConfig.JarMaster.Port = v
 		}
 		if v, ok := jm["username"].(string); ok {
-			customConfig.JarManage.Username = v
+			customConfig.JarMaster.Username = v
 		}
 		if v, ok := jm["password"].(string); ok {
-			customConfig.JarManage.Password = v
+			customConfig.JarMaster.Password = v
 		}
 		if v, ok := jm["backupcount"].(int); ok {
-			customConfig.JarManage.BackupCount = v
+			customConfig.JarMaster.BackupCount = v
 		}
 		if v, ok := jm["uploadcount"].(int); ok {
-			customConfig.JarManage.UploadCount = v
+			customConfig.JarMaster.UploadCount = v
 		}
 		if v, ok := jm["configFileExt"].(string); ok {
-			customConfig.JarManage.ConfigFileExt = v
+			customConfig.JarMaster.ConfigFileExt = v
 		}
 	}
 	if rd, ok := data["redis"].(map[string]interface{}); ok {
@@ -319,7 +319,7 @@ func UpdateRabbitMQConnection(host, port string) error {
 	})
 }
 
-func getFieldValue(config *JarManageConfig, name string) string {
+func getFieldValue(config *JarMasterConfig, name string) string {
 	switch name {
 	case "contextpath":
 		return config.ContextPath
@@ -353,11 +353,11 @@ func getFieldValue(config *JarManageConfig, name string) string {
 func GetSessionTTLHours() int {
 	mu.RLock()
 	defer mu.RUnlock()
-	if customConfig != nil && customConfig.JarManage.SessionTTLHours > 0 {
-		return customConfig.JarManage.SessionTTLHours
+	if customConfig != nil && customConfig.JarMaster.SessionTTLHours > 0 {
+		return customConfig.JarMaster.SessionTTLHours
 	}
-	if defaultConfig != nil && defaultConfig.JarManage.SessionTTLHours > 0 {
-		return defaultConfig.JarManage.SessionTTLHours
+	if defaultConfig != nil && defaultConfig.JarMaster.SessionTTLHours > 0 {
+		return defaultConfig.JarMaster.SessionTTLHours
 	}
 	return 0
 }

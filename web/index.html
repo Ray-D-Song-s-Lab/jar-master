@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <script>
       (function () {
-        var match = document.cookie.match(/(?:^|; )jarmanage-contextPath=([^;]*)/)
+        var match = document.cookie.match(/(?:^|; )jarmaster-contextPath=([^;]*)/)
         var base = match ? decodeURIComponent(match[1]) : '/'
         if (base.charAt(base.length - 1) !== '/') base += '/'
         var el = document.createElement('base')
@@ -14,7 +14,7 @@
     </script>
     <link rel="icon" type="image/svg+xml" href="./icons.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>JarManage</title>
+    <title>JarMaster</title>
   </head>
   <body>
     <div id="root"></div>

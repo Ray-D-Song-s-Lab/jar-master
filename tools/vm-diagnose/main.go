@@ -28,18 +28,18 @@ echo "========== 时间 =========="
 date
 
 echo
-echo "========== jarmanage =========="
-systemctl is-active jarmanage
+echo "========== jarmaster =========="
+systemctl is-active jarmaster
 ss -tlnp | grep 8555
 
 echo
-echo "========== jarmanage-rabbitmq systemd unit =========="
-cat /etc/systemd/system/jarmanage-rabbitmq.service 2>/dev/null || echo "unit missing"
+echo "========== jarmaster-rabbitmq systemd unit =========="
+cat /etc/systemd/system/jarmaster-rabbitmq.service 2>/dev/null || echo "unit missing"
 
 echo
-echo "========== jarmanage-rabbitmq 状态 =========="
-systemctl is-active jarmanage-rabbitmq
-systemctl status jarmanage-rabbitmq --no-pager -l | tail -25
+echo "========== jarmaster-rabbitmq 状态 =========="
+systemctl is-active jarmaster-rabbitmq
+systemctl status jarmaster-rabbitmq --no-pager -l | tail -25
 
 echo
 echo "========== 端口 5672/15672 =========="
@@ -49,7 +49,7 @@ echo
 echo "========== 相关进程 =========="
 ps aux | grep -E '[j]armanage|[r]abbitmq|[b]eam.smp|[e]pmd' | head -25
 
-BASE=/opt/jarmanage/run/components/rabbitmq
+BASE=/opt/jarmaster/run/components/rabbitmq
 echo
 echo "========== 安装目录 =========="
 ls -la "$BASE" 2>/dev/null || echo "BASE missing"
@@ -80,12 +80,12 @@ if ! find "$BASE" -name "*.log" 2>/dev/null | head -1 | grep -q .; then
 fi
 
 echo
-echo "========== journalctl jarmanage-rabbitmq =========="
-journalctl -u jarmanage-rabbitmq --no-pager -n 30
+echo "========== journalctl jarmaster-rabbitmq =========="
+journalctl -u jarmaster-rabbitmq --no-pager -n 30
 
 echo
-echo "========== journalctl jarmanage (安装相关) =========="
-journalctl -u jarmanage --no-pager -n 40 | grep -E 'ERROR|rabbitmq|cmdutil|install|GIN.*rabbitmq' || journalctl -u jarmanage --no-pager -n 15
+echo "========== journalctl jarmaster (安装相关) =========="
+journalctl -u jarmaster --no-pager -n 40 | grep -E 'ERROR|rabbitmq|cmdutil|install|GIN.*rabbitmq' || journalctl -u jarmaster --no-pager -n 15
 
 echo
 echo "========== 手动执行 start.sh =========="
@@ -114,8 +114,8 @@ ls -la "$BASE/rabbitmq_server-"*/sbin/rabbitmq-server 2>/dev/null | head -3
 
 echo
 echo "========== 最近 command 临时输出 =========="
-ls -lt /opt/jarmanage/run/command 2>/dev/null | head -5
-for f in $(ls -t /opt/jarmanage/run/command/*.cmd 2>/dev/null | head -3); do
+ls -lt /opt/jarmaster/run/command 2>/dev/null | head -5
+for f in $(ls -t /opt/jarmaster/run/command/*.cmd 2>/dev/null | head -3); do
   echo ">>> $f ($(wc -c < "$f") bytes)"
   head -c 2000 "$f" 2>/dev/null
   echo

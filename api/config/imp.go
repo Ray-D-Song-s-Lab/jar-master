@@ -1,13 +1,13 @@
 package config
 
 import (
-	"jarmanage-go/api/common"
-	dbproject "jarmanage-go/db/project"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/api/common"
+	dbproject "jarmaster-go/db/project"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/stringutil"
 	"os"
 	"path/filepath"
 

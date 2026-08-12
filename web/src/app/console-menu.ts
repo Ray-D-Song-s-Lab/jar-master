@@ -7,7 +7,7 @@ export interface ConsoleMenuItem {
 
 export const CONSOLE_MENU_ITEMS: ConsoleMenuItem[] = [
   { tag: 'Machine', name: '服务器监控', path: '/console/machine', icon: 'bi-display' },
-  { tag: 'JarManage', name: 'Jar包部署', path: '/console/projects', icon: 'bi-code-slash' },
+  { tag: 'JarMaster', name: 'Jar包部署', path: '/console/projects', icon: 'bi-code-slash' },
   { tag: 'WarManage', name: 'War包部署', path: '/console/wars', icon: 'bi-cloud' },
   { tag: 'Redis', name: 'Redis管理', path: '/console/redis', icon: 'bi-grid' },
   { tag: 'RabbitMQ', name: 'RabbitMQ', path: '/console/rabbitmq', icon: 'bi-grid-3x3-gap' },

@@ -2,8 +2,8 @@ package session
 
 import (
 	"fmt"
-	"jarmanage-go/util/databaseutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/databaseutil"
+	"jarmaster-go/util/logutil"
 	"time"
 )
 

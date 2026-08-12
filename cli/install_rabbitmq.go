@@ -2,9 +2,9 @@ package cli
 
 import (
 	"fmt"
-	"jarmanage-go/component/rabbitmqinstall"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/privilegeutil"
+	"jarmaster-go/component/rabbitmqinstall"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/privilegeutil"
 	"os"
 )
 

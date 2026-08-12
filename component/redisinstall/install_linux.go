@@ -4,9 +4,9 @@ package redisinstall
 
 import (
 	"fmt"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/privilegeutil"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/privilegeutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,7 +89,7 @@ func registerAndStart(log *strings.Builder) (string, error) {
 	}
 
 	if !privilegeutil.IsRoot() {
-		return "", fmt.Errorf("安装 Redis 需要 root 权限，请先以 root 运行 jarmanage（sudo ./jarmanage-linux-arm64 install && sudo systemctl start jarmanage）")
+		return "", fmt.Errorf("安装 Redis 需要 root 权限，请先以 root 运行 jarmaster（sudo ./jarmaster-linux-arm64 install && sudo systemctl start jarmaster）")
 	}
 	return registerSystemService(log, dir)
 }

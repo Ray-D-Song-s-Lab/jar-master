@@ -59,7 +59,7 @@ export async function buildLinux(platform) {
   const cfg = m.linux.platforms[platform]
   if (!cfg) throw new Error(`unknown platform ${platform}`)
 
-  const work = await mkdtemp(join(tmpdir(), 'jarmanage-rmq-'))
+  const work = await mkdtemp(join(tmpdir(), 'jarmaster-rmq-'))
   try {
     const dl = join(work, 'dl')
     await mkdir(dl, { recursive: true })

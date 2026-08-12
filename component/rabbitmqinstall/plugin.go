@@ -30,7 +30,7 @@ func CommandEnv() []string {
 			env = append(env, "RABBITMQ_BASE="+abs)
 		}
 	} else {
-		// jarmanage runs as root on Linux, but systemd can expose HOME as
+		// jarmaster runs as root on Linux, but systemd can expose HOME as
 		// "/" or leave it unset. RabbitMQ's Elixir CLI and Erlang cookie
 		// lookup both require root's actual home directory.
 		env = append(env, "HOME=/root")

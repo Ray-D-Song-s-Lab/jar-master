@@ -1,8 +1,8 @@
 package depolyuploadversion
 
 import (
-	"jarmanage-go/util/databaseutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/databaseutil"
+	"jarmaster-go/util/logutil"
 )
 
 type DepolyUploadVersion struct {

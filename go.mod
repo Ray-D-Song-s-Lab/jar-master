@@ -1,4 +1,4 @@
-module jarmanage-go
+module jarmaster-go
 
 go 1.26.2
 

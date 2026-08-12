@@ -1,10 +1,10 @@
 package group
 
 import (
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/databaseutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/databaseutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/stringutil"
 )
 
 type Group struct {

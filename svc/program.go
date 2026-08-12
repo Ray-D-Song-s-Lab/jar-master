@@ -1,5 +1,5 @@
 // Package svc 实现 kardianos/service 的 service.Interface，
-// 使 jarmanage-go 可以注册为 Windows/Linux 系统服务并支持优雅关闭。
+// 使 jarmaster-go 可以注册为 Windows/Linux 系统服务并支持优雅关闭。
 package svc
 
 import (
@@ -10,8 +10,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/kardianos/service"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/logutil"
 )
 
 // Program 实现 service.Interface，负责服务的启动和优雅关闭。
@@ -74,7 +74,7 @@ func (p *Program) run() {
 		Handler: p.Engine,
 	}
 
-	logutil.Info("Jar Manage Service Start Success, listening on :%s", port)
+	logutil.Info("JarMaster Service Start Success, listening on :%s", port)
 
 	if err := p.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logutil.Error("HTTP server error: %v", err)

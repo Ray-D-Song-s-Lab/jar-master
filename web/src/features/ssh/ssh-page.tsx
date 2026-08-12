@@ -7,7 +7,7 @@ import { getLocalWebSocketUrl } from '../../api/device-target.ts'
 
 interface ConnectionOptions { host: string; port: number; username: string; password: string; operate: 'connect' }
 
-const storageKey = 'jarmanage-ssh-connect'
+const storageKey = 'jarmaster-ssh-connect'
 
 function loadSavedConnection(): Partial<ConnectionOptions> | undefined {
   const value = localStorage.getItem(storageKey)

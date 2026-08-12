@@ -3,11 +3,11 @@ package rabbitmqinstall
 import (
 	"errors"
 	"fmt"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/platformutil"
-	"jarmanage-go/util/ziputil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/platformutil"
+	"jarmaster-go/util/ziputil"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const ServiceName = "jarmanage-rabbitmq"
+const ServiceName = "jarmaster-rabbitmq"
 
 const installRoot = "run/components/rabbitmq"
 

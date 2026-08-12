@@ -4,7 +4,7 @@
 package fileutil
 
 import (
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/logutil"
 	"os"
 	"syscall"
 )

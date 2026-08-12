@@ -15,12 +15,12 @@ import (
 )
 
 const (
-	host     = "192.168.113.128"
-	user     = "root"
-	pass     = "114514"
-	binary   = "build/jarmanage-linux-amd64"
-	remote   = "/opt/jarmanage/jarmanage"
-	apiBase  = "http://192.168.113.128:8555"
+	host      = "192.168.113.128"
+	user      = "root"
+	pass      = "114514"
+	binary    = "build/jarmaster-linux-amd64"
+	remote    = "/opt/jarmaster/jarmaster"
+	apiBase   = "http://192.168.113.128:8555"
 	adminUser = "admin"
 	adminPass = "abcd@1234"
 )
@@ -46,23 +46,23 @@ func run() error {
 		return err
 	}
 
-	fmt.Println("==> 部署并重启 jarmanage...")
+	fmt.Println("==> 部署并重启 jarmaster...")
 	if skipDeploy, _ := shouldSkipUpload(client); skipDeploy {
 		fmt.Println("二进制未变化，跳过重新部署")
 	} else {
 		out, err := runRemote(client, `
 set -e
-mkdir -p /opt/jarmanage
-mv /opt/jarmanage/jarmanage.new /opt/jarmanage/jarmanage
-chmod +x /opt/jarmanage/jarmanage
-cd /opt/jarmanage
-./jarmanage stop 2>/dev/null || true
-./jarmanage uninstall 2>/dev/null || true
-./jarmanage install
-./jarmanage start
+mkdir -p /opt/jarmaster
+mv /opt/jarmaster/jarmaster.new /opt/jarmaster/jarmaster
+chmod +x /opt/jarmaster/jarmaster
+cd /opt/jarmaster
+./jarmaster stop 2>/dev/null || true
+./jarmaster uninstall 2>/dev/null || true
+./jarmaster install
+./jarmaster start
 sleep 5
-curl -sf -o /dev/null -w "jarmanage HTTP %{http_code}\n" http://127.0.0.1:8555/ || true
-systemctl is-active jarmanage || true
+curl -sf -o /dev/null -w "jarmaster HTTP %{http_code}\n" http://127.0.0.1:8555/ || true
+systemctl is-active jarmaster || true
 `)
 		fmt.Print(out)
 		if err != nil {
@@ -71,12 +71,12 @@ systemctl is-active jarmanage || true
 	}
 
 	fmt.Println("==> 确保 RabbitMQ 配置开启...")
-	customYml := `/opt/jarmanage/run/resources/application-custom.yml`
+	customYml := `/opt/jarmaster/run/resources/application-custom.yml`
 	out, err := runRemote(client, fmt.Sprintf(`
 set -e
-mkdir -p /opt/jarmanage/run/resources
+mkdir -p /opt/jarmaster/run/resources
 if [ ! -f %q ]; then
-  cp /opt/jarmanage/run/resources/application.yml %q 2>/dev/null || true
+  cp /opt/jarmaster/run/resources/application.yml %q 2>/dev/null || true
 fi
 python3 <<'PY'
 from pathlib import Path
@@ -94,7 +94,7 @@ rabbitmq:
 p.write_text(text, encoding='utf-8')
 print('updated custom yml')
 PY
-systemctl restart jarmanage
+systemctl restart jarmaster
 sleep 3
 `, customYml, customYml, customYml))
 	fmt.Print(out)
@@ -111,10 +111,10 @@ sleep 3
 
 	fmt.Println("==> 远程验证...")
 	verify, err := runRemote(client, `
-systemctl is-active jarmanage-rabbitmq || true
-systemctl status jarmanage-rabbitmq --no-pager -l | tail -20
+systemctl is-active jarmaster-rabbitmq || true
+systemctl status jarmaster-rabbitmq --no-pager -l | tail -20
 ss -tlnp | grep 5672 || true
-BASE=/opt/jarmanage/run/components/rabbitmq
+BASE=/opt/jarmaster/run/components/rabbitmq
 if [ -d "$BASE/rabbitmq_server-4.2.0" ]; then
   export RABBITMQ_HOME="$BASE/rabbitmq_server-4.2.0"
   export ERLANG_HOME="$BASE/erlang"
@@ -169,7 +169,7 @@ func shouldSkipUpload(client *ssh.Client) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	out, err := runRemote(client, "stat -c %s /opt/jarmanage/jarmanage 2>/dev/null || echo 0")
+	out, err := runRemote(client, "stat -c %s /opt/jarmaster/jarmaster 2>/dev/null || echo 0")
 	if err != nil {
 		return false, err
 	}
@@ -178,7 +178,7 @@ func shouldSkipUpload(client *ssh.Client) (bool, error) {
 }
 
 func uploadBinary(client *ssh.Client) error {
-	if _, err := runRemote(client, "mkdir -p /opt/jarmanage"); err != nil {
+	if _, err := runRemote(client, "mkdir -p /opt/jarmaster"); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
 	}
 	localPath, err := filepath.Abs(binary)
@@ -207,7 +207,7 @@ func uploadBinary(client *ssh.Client) error {
 	}
 	var stderr bytes.Buffer
 	session.Stderr = &stderr
-	if err := session.Start("sh -c 'cat > /opt/jarmanage/jarmanage.new'"); err != nil {
+	if err := session.Start("sh -c 'cat > /opt/jarmaster/jarmaster.new'"); err != nil {
 		return err
 	}
 	buf := make([]byte, 1024*1024)
@@ -250,12 +250,12 @@ func installRabbitmqRemote(client *ssh.Client) (string, error) {
 	session.Setenv("LC_ALL", "C")
 	script := `
 BASE=http://127.0.0.1:8555
-COOKIE=$(curl -sf --max-time 30 -c - -H 'Content-Type: application/json' -d '{"username":"admin","password":"abcd@1234"}' "$BASE/api/auth/login" | awk '/jarmanage-session/ {print $NF}')
+COOKIE=$(curl -sf --max-time 30 -c - -H 'Content-Type: application/json' -d '{"username":"admin","password":"abcd@1234"}' "$BASE/api/auth/login" | awk '/jarmaster-session/ {print $NF}')
 if [ -z "$COOKIE" ]; then
   echo "login failed" >&2
   exit 1
 fi
-curl -sS --max-time 900 -H "Content-Type: application/json" -H "Cookie: jarmanage-session=$COOKIE" -d '{}' "$BASE/api/rabbitmq/install" | python3 -m json.tool 2>/dev/null || curl -sS --max-time 900 -H "Content-Type: application/json" -H "Cookie: jarmanage-session=$COOKIE" -d '{}' "$BASE/api/rabbitmq/install"
+curl -sS --max-time 900 -H "Content-Type: application/json" -H "Cookie: jarmaster-session=$COOKIE" -d '{}' "$BASE/api/rabbitmq/install" | python3 -m json.tool 2>/dev/null || curl -sS --max-time 900 -H "Content-Type: application/json" -H "Cookie: jarmaster-session=$COOKIE" -d '{}' "$BASE/api/rabbitmq/install"
 `
 	out, err := session.CombinedOutput(script)
 	return strings.TrimSpace(string(out)), err
@@ -279,7 +279,7 @@ func login() (string, error) {
 		return "", fmt.Errorf("登录失败 %s: %s", resp.Status, string(b))
 	}
 	for _, c := range resp.Cookies() {
-		if c.Name == "jarmanage-session" {
+		if c.Name == "jarmaster-session" {
 			return c.Name + "=" + c.Value, nil
 		}
 	}

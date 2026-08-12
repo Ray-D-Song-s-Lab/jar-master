@@ -1,7 +1,7 @@
 package commonutil
 
 import (
-	"jarmanage-go/util/configutil"
+	"jarmaster-go/util/configutil"
 	"net"
 	"net/http"
 	"strings"

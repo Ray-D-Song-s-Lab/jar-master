@@ -1,12 +1,12 @@
 package proxy
 
 import (
-	"jarmanage-go/db/proxy"
-	"jarmanage-go/util/converutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/proxymanager"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/db/proxy"
+	"jarmaster-go/util/converutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/proxymanager"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/stringutil"
 	"net/http"
 
 	"github.com/gin-gonic/gin"

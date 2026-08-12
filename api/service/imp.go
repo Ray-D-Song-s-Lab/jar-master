@@ -1,9 +1,9 @@
 package service
 
 import (
-	"jarmanage-go/api/common"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/serviceutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/serviceutil"
 	"strconv"
 	"strings"
 

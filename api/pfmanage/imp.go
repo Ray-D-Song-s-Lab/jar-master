@@ -1,21 +1,21 @@
 package pfmanage
 
 import (
-	"jarmanage-go/api/common"
-	dbproject "jarmanage-go/db/project"
+	"jarmaster-go/api/common"
+	dbproject "jarmaster-go/db/project"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/enviromentutil"
-	convertutil "jarmanage-go/util/converutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/stringutil"
 	"github.com/gin-gonic/gin"
+	"jarmaster-go/util/configutil"
+	convertutil "jarmaster-go/util/converutil"
+	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/stringutil"
 )
 
 // validatePfPath 校验项目文件路径是否在允许的目录范围内，防止路径遍历攻击

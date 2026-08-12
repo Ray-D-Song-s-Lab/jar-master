@@ -2,10 +2,10 @@ package cmdutil
 
 import (
 	"context"
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/platformutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/platformutil"
 	"os"
 	"os/exec"
 	"path/filepath"

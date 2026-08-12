@@ -1,9 +1,9 @@
 package firewallrule
 
 import (
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/databaseutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/databaseutil"
+	"jarmaster-go/util/logutil"
 )
 
 type FireWallRule struct {

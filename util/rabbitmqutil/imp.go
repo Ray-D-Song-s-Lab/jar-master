@@ -1,8 +1,8 @@
 package rabbitmqutil
 
 import (
-	"jarmanage-go/component/rabbitmqinstall"
-	"jarmanage-go/util/configutil"
+	"jarmaster-go/component/rabbitmqinstall"
+	"jarmaster-go/util/configutil"
 	"net"
 	"time"
 )

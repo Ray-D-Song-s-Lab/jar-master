@@ -2,9 +2,9 @@ package enviromentutil
 
 import (
 	"fmt"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/platformutil"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/platformutil"
 )
 
 // 平台常量 —— 从 platformutil 重新导出，保持向后兼容

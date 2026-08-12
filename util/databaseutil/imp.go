@@ -3,8 +3,8 @@ package databaseutil
 import (
 	"database/sql"
 	"fmt"
-	convertutil "jarmanage-go/util/converutil"
-	"jarmanage-go/util/logutil"
+	convertutil "jarmaster-go/util/converutil"
+	"jarmaster-go/util/logutil"
 	_ "modernc.org/sqlite" // SQLite 驱动
 	"os"
 	"reflect"

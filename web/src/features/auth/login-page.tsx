@@ -33,7 +33,7 @@ export function LoginPage() {
     <main className="min-vh-100 d-flex align-items-center justify-content-center bg-light p-4">
       <Card className="w-100 shadow-sm" style={{ maxWidth: 420 }}>
         <Card.Body>
-          <h3 className="text-center mb-1">JarManage</h3>
+          <h3 className="text-center mb-1">JarMaster</h3>
           <p className="text-secondary text-center mb-4">请输入账号密码登录</p>
           <Form onSubmit={handleSubmit(values => loginMutation.mutate(values))}>
             <Form.Group className="mb-3" controlId="username">

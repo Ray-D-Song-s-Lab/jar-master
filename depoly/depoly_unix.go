@@ -3,13 +3,13 @@
 package depoly
 
 import (
-	"jarmanage-go/db/config"
-	"jarmanage-go/db/project"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/enviromentutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/db/config"
+	"jarmaster-go/db/project"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/stringutil"
 	"os"
 	"path/filepath"
 	"strings"

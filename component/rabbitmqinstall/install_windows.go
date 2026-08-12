@@ -5,8 +5,8 @@ package rabbitmqinstall
 import (
 	"encoding/xml"
 	"fmt"
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/fileutil"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/fileutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +68,7 @@ func registerAndStart(i *installer) (string, error) {
 	svc := winRabbitMQServiceXML{
 		ID:          ServiceName,
 		Name:        ServiceName,
-		Description: "jarmanage rabbitmq",
+		Description: "jarmaster rabbitmq",
 		Executable:  serverBin,
 		// WinSW supervises the process itself. -detached makes the batch process
 		// exit immediately and leaves an orphan broker process behind.

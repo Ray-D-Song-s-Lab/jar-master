@@ -2,11 +2,11 @@ package rabbitmq
 
 import (
 	"encoding/json"
-	"jarmanage-go/api/common"
-	"jarmanage-go/component/rabbitmqinstall"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/rabbitmqutil"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/component/rabbitmqinstall"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/rabbitmqutil"
+	"jarmaster-go/util/resultutil"
 
 	"github.com/gin-gonic/gin"
 )

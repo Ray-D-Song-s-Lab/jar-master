@@ -1,8 +1,8 @@
 package auth
 
 import (
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/sessionutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/sessionutil"
 	"net/http"
 
 	"github.com/gin-gonic/gin"

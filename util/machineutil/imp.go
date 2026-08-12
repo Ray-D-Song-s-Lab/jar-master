@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"strings"
 
-	"jarmanage-go/util/enviromentutil"
+	"jarmaster-go/util/enviromentutil"
 
 	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"

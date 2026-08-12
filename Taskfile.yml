@@ -1,7 +1,7 @@
 version: "3"
 
 vars:
-  APP_NAME: jarmanage
+  APP_NAME: jarmaster
   BUILD_DIR: build
 
 tasks:
@@ -103,5 +103,5 @@ tasks:
   build-rabbitmq-res:linux:
     dir: scripts/build-rabbitmq-res
     cmds:
-      - podman build -f Dockerfile.build -t jarmanage-build-rabbitmq-res .
-      - podman run --rm -v {{.ROOT_DIR}}:/work -w /work/scripts/build-rabbitmq-res jarmanage-build-rabbitmq-res bash -c "npm install && node index.mjs --linux"
+      - podman build -f Dockerfile.build -t jarmaster-build-rabbitmq-res .
+      - podman run --rm -v {{.ROOT_DIR}}:/work -w /work/scripts/build-rabbitmq-res jarmaster-build-rabbitmq-res bash -c "npm install && node index.mjs --linux"

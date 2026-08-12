@@ -21,7 +21,7 @@ import { StaticPage } from './features/static/static-page.tsx'
 import { LoginPage } from './features/auth/login-page.tsx'
 
 function Title() {
-  useDocumentTitle('JarManage')
+  useDocumentTitle('JarMaster')
   return null
 }
 

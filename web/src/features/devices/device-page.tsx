@@ -114,7 +114,7 @@ export function DevicePage() {
     <main className="container-xl py-4">
       <div className="mb-4">
         <h2 className="mb-1">主机管理</h2>
-        <p className="text-secondary">选择要管理的 JarManage 主机。</p>
+        <p className="text-secondary">选择要管理的 JarMaster 主机。</p>
         <Button variant="primary" className="mt-3" onClick={() => setEditingDevice(null)}>新增主机</Button>
       </div>
       {devicesQuery.isLoading ? <CenteredSpin variant="section" /> : devicesQuery.error ? <Alert variant="danger">{devicesQuery.error.message}</Alert> : (

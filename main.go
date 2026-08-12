@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/util/stringutil"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,20 +12,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/kardianos/service"
-	"jarmanage-go/cli"
-	"jarmanage-go/filter"
-	"jarmanage-go/svc"
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/databaseutil"
-	"jarmanage-go/util/enviromentutil"
-	"jarmanage-go/util/loglistenerutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/privilegeutil"
-	"jarmanage-go/util/proxymanager"
-	"jarmanage-go/util/resourceutil"
-	"jarmanage-go/util/routeutil"
-	"jarmanage-go/util/sessionutil"
+	"jarmaster-go/cli"
+	"jarmaster-go/filter"
+	"jarmaster-go/svc"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/databaseutil"
+	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/loglistenerutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/privilegeutil"
+	"jarmaster-go/util/proxymanager"
+	"jarmaster-go/util/resourceutil"
+	"jarmaster-go/util/routeutil"
+	"jarmaster-go/util/sessionutil"
 )
 
 func main() {
@@ -50,8 +50,8 @@ func main() {
 
 	// 服务配置（WorkingDirectory 会在 install 时写入系统服务配置）
 	svcConfig := &service.Config{
-		Name:             "jarmanage",
-		DisplayName:      "Jar Manage Service",
+		Name:             "jarmaster",
+		DisplayName:      "JarMaster Service",
 		Description:      "Jar package deployment and management service",
 		WorkingDirectory: absWorkDir,
 	}

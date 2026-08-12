@@ -16,7 +16,7 @@ import { ManagePage } from '../features/manage/manage-page.tsx'
 
 const PAGE_COMPONENTS: Record<string, ComponentType> = {
   Machine: MachinePage,
-  JarManage: ProjectPage,
+  JarMaster: ProjectPage,
   WarManage: WarPage,
   Redis: RedisPage,
   RabbitMQ: RabbitmqPage,

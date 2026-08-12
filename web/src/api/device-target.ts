@@ -1,6 +1,6 @@
 export const LOCAL_DEVICE_ID = 'localhost'
 
-const storageKey = 'jarmanage-device'
+const storageKey = 'jarmaster-device'
 
 export interface DeviceTarget {
   deviceID: string
@@ -20,7 +20,7 @@ const localDevice: DeviceTarget = {
 }
 
 function getContextPath() {
-  const cookie = document.cookie.split('; ').find(item => item.startsWith('jarmanage-contextPath='))
+  const cookie = document.cookie.split('; ').find(item => item.startsWith('jarmaster-contextPath='))
   return cookie ? decodeURIComponent(cookie.split('=').slice(1).join('=')) : '/'
 }
 

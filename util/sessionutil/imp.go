@@ -3,10 +3,10 @@ package sessionutil
 import (
 	"crypto/subtle"
 	"fmt"
-	"jarmanage-go/db/session"
-	"jarmanage-go/util/commonutil"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/db/session"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/logutil"
 	"net/http"
 	"strings"
 	"time"
@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	CookieName       = "jarmanage-session"
+	CookieName       = "jarmaster-session"
 	BearerPrefix     = "Bearer "
 	defaultTTLHours  = 24
 	cleanupInterval  = time.Hour

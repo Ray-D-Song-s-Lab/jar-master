@@ -29,7 +29,7 @@ const (
 // getLogFilePath 根据当前日期生成日志文件路径
 func getLogFilePath() string {
 	today := time.Now().Format("2006-01-02")
-	return filepath.Join(logDirName, fmt.Sprintf("jarmanage-%s.log", today))
+	return filepath.Join(logDirName, fmt.Sprintf("jarmaster-%s.log", today))
 }
 
 // getCallerInfo 获取调用者的简略文件路径（包名/文件名）和行号

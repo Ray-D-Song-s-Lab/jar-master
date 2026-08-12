@@ -34,7 +34,7 @@ async function findServerDir(root) {
 export async function buildWindows() {
   await ensurePluginInRepo()
   const m = await loadManifest()
-  const work = await mkdtemp(join(tmpdir(), 'jarmanage-rmq-win-'))
+  const work = await mkdtemp(join(tmpdir(), 'jarmaster-rmq-win-'))
   try {
     const dl = join(work, 'dl')
     await mkdir(dl, { recursive: true })

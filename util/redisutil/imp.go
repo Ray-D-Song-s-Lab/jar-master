@@ -3,9 +3,9 @@ package redisutil
 import (
 	"context"
 	"fmt"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/stringutil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/stringutil"
 	"strconv"
 	"sync"
 	"time"

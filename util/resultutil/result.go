@@ -2,14 +2,14 @@ package resultutil
 
 import (
 	"encoding/json"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/logutil"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
-// Result 统一API响应结构体，对应Java的 com.code2roc.jarmanage.model.Result
+// Result 统一API响应结构体，对应Java的 com.code2roc.jarmaster.model.Result
 type Result struct {
 	Code int            `json:"code"`
 	Msg  string         `json:"msg"`

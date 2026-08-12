@@ -15,7 +15,7 @@ const (
 	host   = "192.168.113.128"
 	user   = "root"
 	pass   = "114514"
-	binary = "build/jarmanage-linux-amd64"
+	binary = "build/jarmaster-linux-amd64"
 )
 
 func main() {
@@ -38,20 +38,20 @@ func run() error {
 		return err
 	}
 
-	fmt.Println("==> 安装并启动 jarmanage...")
+	fmt.Println("==> 安装并启动 jarmaster...")
 	out, err := runRemote(client, `
 set -e
-mkdir -p /opt/jarmanage
-mv /opt/jarmanage/jarmanage.new /opt/jarmanage/jarmanage
-chmod +x /opt/jarmanage/jarmanage
-cd /opt/jarmanage
-./jarmanage stop 2>/dev/null || true
-./jarmanage uninstall 2>/dev/null || true
-./jarmanage install
-./jarmanage start
+mkdir -p /opt/jarmaster
+mv /opt/jarmaster/jarmaster.new /opt/jarmaster/jarmaster
+chmod +x /opt/jarmaster/jarmaster
+cd /opt/jarmaster
+./jarmaster stop 2>/dev/null || true
+./jarmaster uninstall 2>/dev/null || true
+./jarmaster install
+./jarmaster start
 sleep 5
-curl -sf -o /dev/null -w "jarmanage HTTP %{http_code}\n" http://127.0.0.1:8555/ || true
-systemctl is-active jarmanage || true
+curl -sf -o /dev/null -w "jarmaster HTTP %{http_code}\n" http://127.0.0.1:8555/ || true
+systemctl is-active jarmaster || true
 `)
 	fmt.Print(out)
 	if err != nil {
@@ -60,10 +60,10 @@ systemctl is-active jarmanage || true
 
 	fmt.Println("==> 检查服务状态...")
 	check, err := runRemote(client, `
-systemctl status jarmanage --no-pager -l | tail -10
+systemctl status jarmaster --no-pager -l | tail -10
 ss -tlnp | grep 8555 || true
-ls -lh /opt/jarmanage/jarmanage
-test -f /opt/jarmanage/run/resources/rabbitmq/linux-amd64.zip && echo "rabbitmq zip: ok" || echo "rabbitmq zip: missing (首次启动后从 embed 解压)"
+ls -lh /opt/jarmaster/jarmaster
+test -f /opt/jarmaster/run/resources/rabbitmq/linux-amd64.zip && echo "rabbitmq zip: ok" || echo "rabbitmq zip: missing (首次启动后从 embed 解压)"
 `)
 	fmt.Print(check)
 	return err
@@ -101,7 +101,7 @@ func runRemote(client *ssh.Client, script string) (string, error) {
 }
 
 func uploadBinary(client *ssh.Client) error {
-	if _, err := runRemote(client, "mkdir -p /opt/jarmanage"); err != nil {
+	if _, err := runRemote(client, "mkdir -p /opt/jarmaster"); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
 	}
 	localPath, err := filepath.Abs(binary)
@@ -130,7 +130,7 @@ func uploadBinary(client *ssh.Client) error {
 	}
 	var stderr bytes.Buffer
 	session.Stderr = &stderr
-	if err := session.Start("sh -c 'cat > /opt/jarmanage/jarmanage.new'"); err != nil {
+	if err := session.Start("sh -c 'cat > /opt/jarmaster/jarmaster.new'"); err != nil {
 		return err
 	}
 	buf := make([]byte, 1024*1024)

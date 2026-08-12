@@ -1,10 +1,10 @@
 package websocket
 
 import (
-	"jarmanage-go/util/logutil"
-	"jarmanage-go/util/resultutil"
-	"jarmanage-go/util/sessionutil"
-	"jarmanage-go/util/sshutil"
+	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/resultutil"
+	"jarmaster-go/util/sessionutil"
+	"jarmaster-go/util/sshutil"
 	"net/http"
 
 	"github.com/gin-gonic/gin"

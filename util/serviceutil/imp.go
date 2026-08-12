@@ -1,8 +1,8 @@
 package serviceutil
 
 import (
-	"jarmanage-go/util/cmdutil"
-	"jarmanage-go/util/enviromentutil"
+	"jarmaster-go/util/cmdutil"
+	"jarmaster-go/util/enviromentutil"
 	"strconv"
 	"strings"
 )

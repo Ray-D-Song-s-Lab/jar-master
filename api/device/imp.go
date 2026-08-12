@@ -2,9 +2,9 @@ package device
 
 import (
 	"github.com/gin-gonic/gin"
-	"jarmanage-go/api/common"
-	"jarmanage-go/db/devicemanage"
-	"jarmanage-go/util/resultutil"
+	"jarmaster-go/api/common"
+	"jarmaster-go/db/devicemanage"
+	"jarmaster-go/util/resultutil"
 )
 
 // ListHandler 设备列表 - POST /api/device/list

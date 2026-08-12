@@ -3,7 +3,7 @@ package rabbitmqinstall
 import (
 	"bufio"
 	"fmt"
-	"jarmanage-go/util/logutil"
+	"jarmaster-go/util/logutil"
 	"os"
 	"path/filepath"
 	"runtime"

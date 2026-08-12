@@ -3,17 +3,17 @@ package redisinstall
 import (
 	"errors"
 	"fmt"
-	"jarmanage-go/util/configutil"
-	"jarmanage-go/util/fileutil"
-	"jarmanage-go/util/platformutil"
-	"jarmanage-go/util/ziputil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/platformutil"
+	"jarmaster-go/util/ziputil"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
 
-const ServiceName = "jarmanage-redis"
+const ServiceName = "jarmaster-redis"
 
 const installRoot = "run/components/redis"
 
