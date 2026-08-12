@@ -4,6 +4,7 @@ package redisinstall
 
 import (
 	"encoding/xml"
+	"fmt"
 	"jarmanage-go/util/cmdutil"
 	"jarmanage-go/util/fileutil"
 	"os"
@@ -12,14 +13,14 @@ import (
 )
 
 type winRedisServiceXML struct {
-	XMLName     xml.Name `xml:"service"`
-	ID          string   `xml:"id"`
-	Name        string   `xml:"name"`
-	Description string   `xml:"description"`
-	Executable  string   `xml:"executable"`
-	Arguments   string   `xml:"arguments"`
-	StartMode   string   `xml:"startmode"`
-	LogPath     string   `xml:"logpath"`
+	XMLName     xml.Name  `xml:"service"`
+	ID          string    `xml:"id"`
+	Name        string    `xml:"name"`
+	Description string    `xml:"description"`
+	Executable  string    `xml:"executable"`
+	Arguments   string    `xml:"arguments"`
+	StartMode   string    `xml:"startmode"`
+	LogPath     string    `xml:"logpath"`
 	Log         winLogXML `xml:"log"`
 }
 
@@ -34,6 +35,13 @@ func registerAndStart(log *strings.Builder) (string, error) {
 		return "", err
 	}
 	conf, err := filepath.Abs(confPath())
+	if err != nil {
+		return "", err
+	}
+	// The bundled Windows Redis is an MSYS2 build. Passing a native Windows
+	// path makes its runtime prepend the working directory (for example,
+	// /redis/C:\\...), so Redis cannot find its configuration file.
+	confArg, err := msysPath(conf)
 	if err != nil {
 		return "", err
 	}
@@ -58,7 +66,7 @@ func registerAndStart(log *strings.Builder) (string, error) {
 		Name:        ServiceName,
 		Description: "jarmanage redis",
 		Executable:  bin,
-		Arguments:   `"` + conf + `"`,
+		Arguments:   confArg,
 		StartMode:   "Automatic",
 		LogPath:     logDir,
 		Log:         winLogXML{Mode: "reset"},
@@ -79,4 +87,19 @@ func registerAndStart(log *strings.Builder) (string, error) {
 	out.WriteString(cmdutil.ExecuteWindowCommand("net start " + ServiceName))
 	log.WriteString("已注册并启动 Windows 服务\n")
 	return out.String(), nil
+}
+
+// msysPath converts an absolute Windows path to the form expected by MSYS2
+// programs. Example: C:\\redis\\redis.conf becomes /cygdrive/c/redis/redis.conf.
+func msysPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	volume := filepath.VolumeName(abs)
+	if len(volume) != 2 || volume[1] != ':' {
+		return "", fmt.Errorf("无法转换为 MSYS 路径: %s", abs)
+	}
+	rest := strings.TrimPrefix(abs, volume)
+	return "/cygdrive/" + strings.ToLower(volume[:1]) + filepath.ToSlash(rest), nil
 }
