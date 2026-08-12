@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Badge, Button, Form, InputGroup, Modal, Nav, Spinner, Stack } from 'react-bootstrap'
+import { Alert, Badge, Button, Card, Form, InputGroup, Modal, Nav, Spinner, Stack } from 'react-bootstrap'
 import { useForm } from 'react-hook-form'
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/error.ts'
@@ -36,22 +36,21 @@ function WarningResult({ title, subTitle }: { title: string; subTitle?: string }
   )
 }
 
-function RedisUnavailablePanel({ status }: { status: RedisStatus }) {
+function StatusTags({ status }: { status: RedisStatus }) {
+  return (
+    <Stack gap={2} className="mt-3 small">
+      <div><span className="text-secondary">连接状态：</span>{status.available ? <Badge bg="success">可用</Badge> : <Badge bg="warning">不可用</Badge>}</div>
+      <div><span className="text-secondary">组件安装：</span>{status.installed ? <Badge bg="primary">已安装</Badge> : <Badge bg="secondary">未安装</Badge>}</div>
+      <div><span className="text-secondary">平台：</span>{status.target ?? status.platform ?? '-'}</div>
+      {status.installPath && <div><span className="text-secondary">安装路径：</span>{status.installPath}</div>}
+    </Stack>
+  )
+}
+
+function InstallPanel({ status }: { status: RedisStatus }) {
   const toast = useToast()
   const queryClient = useQueryClient()
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ host: string; port: number }>({
-    defaultValues: { host: status.host || 'localhost', port: Number(status.port) || 6379 },
-  })
   const [installOutput, setInstallOutput] = useState('')
-  const reconnectMutation = useMutation({
-    mutationFn: (values: { host: string; port: number }) => saveRedisConnection(values.host.trim(), String(values.port)),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['redis-status'] })
-      queryClient.invalidateQueries({ queryKey: ['redis-dbs'] })
-      toast.success('连接配置已保存，Redis 连接成功')
-    },
-    onError: error => toast.error(error.message),
-  })
   const installMutation = useMutation({
     mutationFn: installRedis,
     onSuccess: async data => {
@@ -66,80 +65,96 @@ function RedisUnavailablePanel({ status }: { status: RedisStatus }) {
     },
   })
 
+  return (
+    <>
+      <Button
+        className="w-100"
+        title={status.canInstall ? undefined : `当前系统（${status.target ?? status.platform}）不支持自动安装`}
+        disabled={!status.canInstall || installMutation.isPending}
+        onClick={() => installMutation.mutate()}
+      >
+        {installMutation.isPending ? '安装中...' : '安装 Redis'}
+      </Button>
+      {installOutput && (
+        <div className="mt-3">
+          <div className="text-secondary small">安装日志</div>
+          <pre className="mt-2 overflow-auto rounded bg-light p-3 small" style={{ maxHeight: 240 }}>{installOutput}</pre>
+        </div>
+      )}
+    </>
+  )
+}
+
+function RedisUnavailablePanel({ status }: { status: RedisStatus }) {
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ host: string; port: number }>({
+    defaultValues: { host: status.host || 'localhost', port: Number(status.port) || 6379 },
+  })
+  const reconnectMutation = useMutation({
+    mutationFn: (values: { host: string; port: number }) => saveRedisConnection(values.host.trim(), String(values.port)),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['redis-status'] })
+      queryClient.invalidateQueries({ queryKey: ['redis-dbs'] })
+      toast.success('连接配置已保存，Redis 连接成功')
+    },
+    onError: error => toast.error(error.message),
+  })
+
   useEffect(() => {
     reset({ host: status.host || 'localhost', port: Number(status.port) || 6379 })
   }, [status.host, status.port, reset])
 
   return (
     <div className="d-flex h-100 align-items-center justify-content-center p-4">
-      <div className="w-100" style={{ maxWidth: 384 }}>
-        <WarningResult
-          title="未侦测到可用 redis 服务"
-          subTitle={`当前侦测地址：${status.host}:${status.port}，请修改地址和端口后重试`}
-        />
-        <Form key={`${status.host}:${status.port}`} onSubmit={handleSubmit(values => reconnectMutation.mutate(values))}>
-          <Form.Group className="mb-3">
-            <Form.Label>Redis 地址</Form.Label>
-            <Form.Control
-              autoFocus
-              placeholder="例如 localhost"
-              isInvalid={Boolean(errors.host)}
-              {...register('host', { required: '请输入地址' })}
-            />
-            <Form.Control.Feedback type="invalid">{errors.host?.message}</Form.Control.Feedback>
-          </Form.Group>
-          <Form.Group className="mb-3">
-            <Form.Label>Redis 端口</Form.Label>
-            <Form.Control
-              type="number"
-              min={1}
-              max={65535}
-              isInvalid={Boolean(errors.port)}
-              {...register('port', {
-                required: '请输入端口',
-                valueAsNumber: true,
-                min: { value: 1, message: '端口必须为 1-65535 之间的数字' },
-                max: { value: 65535, message: '端口必须为 1-65535 之间的数字' },
-              })}
-            />
-            <Form.Control.Feedback type="invalid">{errors.port?.message}</Form.Control.Feedback>
-          </Form.Group>
-          <Button type="submit" variant="primary" className="w-100" disabled={reconnectMutation.isPending}>
-            {reconnectMutation.isPending ? '保存中...' : '保存并重连'}
-          </Button>
-        </Form>
-
-        <div className="position-relative text-center my-4">
-          <hr />
-          <span className="position-absolute top-50 start-50 translate-middle bg-body px-2 text-secondary small">或</span>
-        </div>
-
-        <p className="text-secondary text-center mb-3">
-          {status.installed
-            ? `本地已安装 Redis 组件（${status.target ?? status.platform}），可尝试重新安装并启动服务`
-            : `未检测到 Redis 服务，可尝试自动安装（${status.target ?? status.platform}）`}
-        </p>
-        <Button
-          className="w-100"
-          disabled={!status.canInstall || installMutation.isPending}
-          title={status.canInstall ? undefined : `当前系统（${status.target ?? status.platform}）不支持自动安装`}
-          onClick={() => installMutation.mutate()}
-        >
-          {installMutation.isPending ? '安装中...' : '安装 Redis'}
-        </Button>
-
-        {installOutput && (
-          <div className="mt-4 mb-0">
-            <span className="text-secondary">安装日志</span>
-            <pre
-              className="mt-2 overflow-auto rounded p-3 small text-break mb-0"
-              style={{ maxHeight: 160, backgroundColor: 'rgba(0, 0, 0, 0.05)' }}
-            >
-              {installOutput}
-            </pre>
+      <Card className="w-100" style={{ maxWidth: 520 }}>
+        <Card.Header>Redis 状态</Card.Header>
+        <Card.Body>
+          <div className="text-center mb-4">
+            <h5 className="text-warning">未侦测到可用 Redis 服务</h5>
+            <p className="text-secondary mb-0">当前侦测地址：{status.host}:{status.port}</p>
           </div>
-        )}
-      </div>
+          <StatusTags status={status} />
+          <Form className="mt-4" onSubmit={handleSubmit(values => reconnectMutation.mutate(values))}>
+            <Form.Group className="mb-3">
+              <Form.Label>Redis 地址</Form.Label>
+              <Form.Control
+                autoFocus
+                placeholder="例如 localhost"
+                isInvalid={Boolean(errors.host)}
+                {...register('host', { required: '请输入地址' })}
+              />
+              <Form.Control.Feedback type="invalid">{errors.host?.message}</Form.Control.Feedback>
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>Redis 端口</Form.Label>
+              <Form.Control
+                type="number"
+                min={1}
+                max={65535}
+                isInvalid={Boolean(errors.port)}
+                {...register('port', {
+                  required: '请输入端口',
+                  valueAsNumber: true,
+                  min: { value: 1, message: '端口必须为 1-65535 之间的数字' },
+                  max: { value: 65535, message: '端口必须为 1-65535 之间的数字' },
+                })}
+              />
+              <Form.Control.Feedback type="invalid">{errors.port?.message}</Form.Control.Feedback>
+            </Form.Group>
+            <Button type="submit" variant="primary" className="w-100" disabled={reconnectMutation.isPending}>
+              {reconnectMutation.isPending ? '保存中...' : '保存并重连'}
+            </Button>
+          </Form>
+          <div className="text-center text-secondary my-3"><span className="px-2 bg-white">或</span><hr className="mt-n3" /></div>
+          <p className="text-secondary text-center small">
+            {status.installed
+              ? `本地已安装 Redis 组件（${status.target ?? status.platform}），可尝试重新安装并启动服务`
+              : `未检测到 Redis 服务，可尝试自动安装（${status.target ?? status.platform}）`}
+          </p>
+          <InstallPanel status={status} />
+        </Card.Body>
+      </Card>
     </div>
   )
 }
