@@ -114,7 +114,7 @@ func verifyDelayedPlugin(i *installer) error {
 	if home == "" {
 		return fmt.Errorf("未找到 RabbitMQ 安装目录")
 	}
-	target := filepath.Join(home, "etc", "rabbitmq", "enabled_plugins")
+	target := enabledPluginsPath(home)
 	data, err := os.ReadFile(target)
 	if err != nil {
 		return fmt.Errorf("读取 enabled_plugins 失败: %w", err)
