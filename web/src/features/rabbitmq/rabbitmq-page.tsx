@@ -78,7 +78,7 @@ function InstallPanel({
       {installOutput && (
         <div className="mt-3">
           <div className="text-secondary small">安装日志</div>
-          <pre className="mt-2 overflow-auto rounded bg-light p-3 small" style={{ maxHeight: 240 }}>{installOutput}</pre>
+          <pre className="mt-2 overflow-auto small" style={{ maxHeight: 240 }}>{installOutput}</pre>
         </div>
       )}
     </>
@@ -99,7 +99,7 @@ function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
           <div className="mt-4">
             <ConnectionForm status={status} />
           </div>
-          <div className="text-center text-secondary my-3"><span className="px-2 bg-white">或</span><hr className="mt-n3" /></div>
+          <div className="text-center text-secondary my-3"><span className="px-2 bg-surface">或</span><hr className="mt-n3" /></div>
           <p className="text-secondary text-center small">
             {status.installed
               ? `本地已安装组件（${status.target ?? status.platform}），可重新安装并启动`

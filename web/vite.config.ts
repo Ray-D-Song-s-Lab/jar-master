@@ -9,6 +9,15 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
+  css: {
+    preprocessorOptions: {
+      scss: {
+        // Tabler 仍使用 legacy @import 与全局颜色函数，屏蔽其弃用告警
+        quietDeps: true,
+        silenceDeprecations: ['import', 'global-builtin', 'color-functions'],
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {

@@ -43,7 +43,7 @@ function LogModal({ projectID, onClose }: { projectID: string; onClose: () => vo
           <span>自动刷新</span>
           <Form.Check type="switch" checked={refresh} onChange={event => setRefresh(event.target.checked)} />
         </Stack>
-        {logQuery.error ? <Alert variant="danger">{logQuery.error.message}</Alert> : <pre className="log-output small text-white bg-dark p-3 mb-0">{logQuery.data}</pre>}
+        {logQuery.error ? <Alert variant="danger">{logQuery.error.message}</Alert> : <pre className="log-output small mb-0">{logQuery.data}</pre>}
       </Modal.Body>
     </Modal>
   )

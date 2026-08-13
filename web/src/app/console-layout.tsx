@@ -98,11 +98,11 @@ export function ConsoleLayout() {
   }
 
   return (
-    <div className="d-flex flex-column flex-fill min-vh-0">
+    <div className="page d-flex flex-column flex-fill min-vh-0">
       <ConsoleTitle />
-      <nav className="navbar navbar-dark bg-dark px-3 flex-shrink-0">
-        <span className="navbar-brand mb-0 h4 text-nowrap flex-shrink-0">ARGUS</span>
-        <Nav variant="tabs" className="flex-fill border-0 ms-3 me-3 overflow-auto flex-nowrap">
+      <header className="navbar navbar-dark px-3 flex-shrink-0 align-items-center d-print-none" data-bs-theme="dark">
+        <span className="navbar-brand text-nowrap flex-shrink-0">ARGUS</span>
+        <Nav variant="tabs" className="console-tabs flex-fill border-0 ms-3 me-3 overflow-auto flex-nowrap">
           {visibleTabs.map(tab => (
             <Nav.Item key={tab.key}>
               <Nav.Link
@@ -140,11 +140,11 @@ export function ConsoleLayout() {
             退出
           </Button>
         </div>
-      </nav>
+      </header>
       <div className="d-flex flex-fill min-vh-0">
-        <aside className="bg-body border-end flex-shrink-0" style={{ width: 200 }}>
+        <aside className="console-sidebar bg-surface border-end flex-shrink-0 overflow-auto">
           <div className="px-3 py-3 text-secondary text-truncate">{device.deviceName}</div>
-          <Nav variant="pills" className="flex-column px-2 pb-3">
+          <Nav variant="pills" className="nav-vertical px-2 pb-3">
             {menuItems.map(item => (
               <Nav.Link
                 key={item.tag}
@@ -152,23 +152,29 @@ export function ConsoleLayout() {
                 onClick={() => openTab(item)}
                 className="d-flex align-items-center gap-2"
               >
-                <i className={`bi ${item.icon}`} />
+                <span className="nav-link-icon"><i className={`bi ${item.icon}`} /></span>
                 {item.name}
               </Nav.Link>
             ))}
           </Nav>
         </aside>
-        <div className="d-flex flex-column flex-fill min-vh-0 px-4 pb-4">
-          <Breadcrumb className="my-3 flex-shrink-0">
-            <Breadcrumb.Item active={!activePageName}>ARGUS</Breadcrumb.Item>
-            <Breadcrumb.Item active={!activePageName}>{device.deviceName}</Breadcrumb.Item>
-            {activePageName && <Breadcrumb.Item active>{activePageName}</Breadcrumb.Item>}
-          </Breadcrumb>
-          <main className="bg-body rounded console-content p-3">
-            {visibleTabs.map(tab => (
-              <TabPanel key={tab.key} tabKey={tab.key} active={tab.key === currentActiveKey} />
-            ))}
-          </main>
+        <div className="page-wrapper d-flex flex-column flex-fill min-vh-0 px-4">
+          <div className="page-header d-print-none flex-shrink-0">
+            <Breadcrumb className="breadcrumb-arrows">
+              <Breadcrumb.Item active={!activePageName}>ARGUS</Breadcrumb.Item>
+              <Breadcrumb.Item active={!activePageName}>{device.deviceName}</Breadcrumb.Item>
+              {activePageName && <Breadcrumb.Item active>{activePageName}</Breadcrumb.Item>}
+            </Breadcrumb>
+          </div>
+          <div className="page-body d-flex flex-column flex-fill min-h-0 mt-2">
+            <main className="card flex-fill min-h-0 mb-0">
+              <div className="card-body console-content">
+                {visibleTabs.map(tab => (
+                  <TabPanel key={tab.key} tabKey={tab.key} active={tab.key === currentActiveKey} />
+                ))}
+              </div>
+            </main>
+          </div>
         </div>
       </div>
     </div>
