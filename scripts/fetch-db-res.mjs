@@ -11,6 +11,7 @@ const resourcesRoot = join(scriptDir, '..', 'resources')
 const COMPONENTS = [
   { name: 'mysql', repo: 'Ray-D-Song/chroot-mysql', tag: 'v0.1.0', label: 'MySQL' },
   { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.1', label: 'PostgreSQL' },
+  { name: 'redis', repo: 'Ray-D-Song/chroot-redis', tag: 'v0.1.0', label: 'Redis' },
 ]
 
 const BUNDLE_SUFFIX = '-linux-amd64.tar.gz'
@@ -27,6 +28,8 @@ function parseArgs() {
       options.tags.mysql = arg.slice('--mysql-tag='.length)
     } else if (arg.startsWith('--pg-tag=')) {
       options.tags.postgres = arg.slice('--pg-tag='.length)
+    } else if (arg.startsWith('--redis-tag=')) {
+      options.tags.redis = arg.slice('--redis-tag='.length)
     } else {
       throw new Error(`未知参数: ${arg}`)
     }
@@ -115,6 +118,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(`获取数据库安装包失败: ${error.message}`)
+  console.error(`获取 chroot 安装包失败: ${error.message}`)
   process.exit(1)
 })

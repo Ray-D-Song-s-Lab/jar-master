@@ -56,6 +56,17 @@ func postInstall(t *testing.T, router *gin.Engine, body string) string {
 	return envelope.Msg
 }
 
+// customConfig returns application-custom.yml, which must stay untouched when
+// an install request is rejected.
+func customConfig(t *testing.T) string {
+	t.Helper()
+	saved, err := os.ReadFile(filepath.Join("run", "resources", "application-custom.yml"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("read custom config: %v", err)
+	}
+	return string(saved)
+}
+
 func TestInstallRejectsChineseInstallPath(t *testing.T) {
 	router := newTestRouter(t)
 
@@ -69,11 +80,7 @@ func TestInstallRejectsChineseInstallPath(t *testing.T) {
 	if path := configutil.GetRedisConfig().InstallPath; path != "" {
 		t.Errorf("installPath = %q, want it left untouched", path)
 	}
-	saved, err := os.ReadFile(filepath.Join("run", "resources", "application-custom.yml"))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatalf("read custom config: %v", err)
-	}
-	if strings.Contains(string(saved), "我的组件") {
+	if saved := customConfig(t); strings.Contains(saved, "我的组件") {
 		t.Errorf("application-custom.yml = %q, want the rejected path absent", saved)
 	}
 }
@@ -87,16 +94,50 @@ func TestInstallRejectsPathWithSpace(t *testing.T) {
 	}
 }
 
-// A named ACL user is meaningless without a password, so the pair is rejected
-// before anything is persisted.
-func TestInstallRejectsUserWithoutPassword(t *testing.T) {
+func TestInstallRejectsDataPathWithChinese(t *testing.T) {
 	router := newTestRouter(t)
 
-	msg := postInstall(t, router, `{"user":"jarmaster"}`)
-	if !strings.Contains(msg, "必须同时设置密码") {
-		t.Errorf("msg = %q, want it to mention 必须同时设置密码", msg)
+	msg := postInstall(t, router, `{"dataPath":"/var/lib/数据"}`)
+	if !strings.Contains(msg, "不能包含中文") {
+		t.Errorf("msg = %q, want it to mention 不能包含中文", msg)
 	}
-	if user := configutil.GetRedisConfig().User; user != "" {
-		t.Errorf("user = %q, want it left untouched", user)
+	if path := configutil.GetRedisConfig().DataPath; path != "" {
+		t.Errorf("dataPath = %q, want it left untouched", path)
+	}
+}
+
+func TestInstallRejectsInvalidPort(t *testing.T) {
+	router := newTestRouter(t)
+
+	msg := postInstall(t, router, `{"port":"70000"}`)
+	if !strings.Contains(msg, "1-65535") {
+		t.Errorf("msg = %q, want it to mention the port range", msg)
+	}
+	if saved := customConfig(t); strings.Contains(saved, "70000") {
+		t.Errorf("application-custom.yml = %q, want the rejected port absent", saved)
+	}
+}
+
+// The bind value is written verbatim into redis.conf, so anything install.sh
+// would reject is refused before the rootfs is unpacked.
+func TestInstallRejectsInvalidBind(t *testing.T) {
+	router := newTestRouter(t)
+
+	msg := postInstall(t, router, `{"listen":"127.0.0.1;rm -rf /"}`)
+	if !strings.Contains(msg, "绑定地址") {
+		t.Errorf("msg = %q, want it to mention 绑定地址", msg)
+	}
+}
+
+// A custom password ends up in redis.conf and in the credentials file unquoted.
+func TestInstallRejectsWeakPassword(t *testing.T) {
+	router := newTestRouter(t)
+
+	msg := postInstall(t, router, `{"password":"short"}`)
+	if !strings.Contains(msg, "8 位") {
+		t.Errorf("msg = %q, want it to mention the minimum length", msg)
+	}
+	if password := configutil.GetRedisConfig().Password; password != "" {
+		t.Errorf("password = %q, want it left untouched", password)
 	}
 }

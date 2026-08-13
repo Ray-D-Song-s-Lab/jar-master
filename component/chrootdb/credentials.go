@@ -38,17 +38,21 @@ func (k Kind) ReadCredentials() (Credentials, error) {
 		if !found {
 			continue
 		}
-		switch key {
-		case k.CredUserKey:
+		switch {
+		case k.CredUserKey != "" && key == k.CredUserKey:
 			credentials.User = value
-		case k.CredPasswordKey:
+		case key == k.CredPasswordKey:
 			credentials.Password = value
-		case portKey:
+		case key == portKey:
 			credentials.Port = value
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return Credentials{}, fmt.Errorf("读取 %s 凭据文件失败: %w", k.Label, err)
+	}
+	// Bundles with a single built-in account do not write the account name.
+	if credentials.User == "" && k.CredUserKey == "" {
+		credentials.User = k.DefaultUser
 	}
 	if credentials.User == "" || credentials.Password == "" {
 		return Credentials{}, fmt.Errorf("%s 凭据文件缺少账号或密码: %s", k.Label, k.CredentialsPath)
@@ -63,8 +67,11 @@ func (k Kind) WriteCredentials(credentials Credentials) error {
 	if err := os.MkdirAll(filepath.Dir(k.CredentialsPath), 0750); err != nil {
 		return fmt.Errorf("创建 %s 凭据目录失败: %w", k.Label, err)
 	}
-	content := fmt.Sprintf("%s=%s\n%s=%s\n%s=%s\n",
-		k.CredUserKey, credentials.User,
+	var content string
+	if k.CredUserKey != "" {
+		content = fmt.Sprintf("%s=%s\n", k.CredUserKey, credentials.User)
+	}
+	content += fmt.Sprintf("%s=%s\n%s=%s\n",
 		k.CredPasswordKey, credentials.Password,
 		k.credentialsPortKey(), credentials.Port)
 	if err := os.WriteFile(k.CredentialsPath, []byte(content), 0600); err != nil {
@@ -73,9 +80,11 @@ func (k Kind) WriteCredentials(credentials Credentials) error {
 	return nil
 }
 
-// credentialsPortKey derives the port entry name from the user key, which is
-// how both upstream scripts name it (MYSQL_USER / MYSQL_PORT).
+// credentialsPortKey derives the port entry name from the password key, which
+// is how every upstream script names it (MYSQL_PASSWORD / MYSQL_PORT). The
+// password key is used rather than the user key because the Redis bundle only
+// writes a password.
 func (k Kind) credentialsPortKey() string {
-	prefix, _, _ := strings.Cut(k.CredUserKey, "_")
+	prefix, _, _ := strings.Cut(k.CredPasswordKey, "_")
 	return prefix + credentialsPortKeySuffix
 }

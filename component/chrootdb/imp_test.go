@@ -88,6 +88,71 @@ func TestInstallArgsUsePerKindListenFlag(t *testing.T) {
 	}
 }
 
+// The Redis bundle keeps its configuration outside the rootfs and takes the
+// directory as a flag; the database bundles have no such flag and reject
+// unknown arguments.
+func TestInstallArgsAppendConfDirOnlyWhenSet(t *testing.T) {
+	withConfDir := Kind{
+		ServiceName:    "chroot-redis",
+		DefaultPrefix:  "/opt/chroot-redis",
+		DefaultDataDir: "/var/lib/chroot-redis/data",
+		DefaultPort:    "6379",
+		ListenFlag:     "--bind",
+		ListenDefault:  "127.0.0.1",
+		ConfDirFlag:    "--conf-dir",
+		DefaultConfDir: "/etc/chroot-redis/conf",
+	}
+
+	args := withConfDir.installArgs("/tmp/pkg/install.sh", InstallOptions{})
+	if got := argValue(args, "--conf-dir"); got != "/etc/chroot-redis/conf" {
+		t.Errorf("--conf-dir = %q, want /etc/chroot-redis/conf", got)
+	}
+	if got := argValue(args, "--bind"); got != "127.0.0.1" {
+		t.Errorf("--bind = %q, want 127.0.0.1", got)
+	}
+	if got := argValue(MySQL.installArgs("/tmp/pkg/install.sh", InstallOptions{}), "--conf-dir"); got != "" {
+		t.Errorf("mysql --conf-dir = %q, want it absent", got)
+	}
+}
+
+// The Redis bundle has a single built-in account, so its credentials file
+// carries no user entry.
+func TestCredentialsWithoutUserKey(t *testing.T) {
+	kind := Kind{
+		Label:           "Redis",
+		DefaultUser:     "default",
+		CredentialsPath: filepath.Join(t.TempDir(), "credentials"),
+		CredPasswordKey: "REDIS_PASSWORD",
+	}
+	content := "REDIS_PASSWORD=deadbeef\nREDIS_PORT=6380\n"
+	if err := os.WriteFile(kind.CredentialsPath, []byte(content), 0600); err != nil {
+		t.Fatalf("write credentials: %v", err)
+	}
+
+	credentials, err := kind.ReadCredentials()
+	if err != nil {
+		t.Fatalf("ReadCredentials: %v", err)
+	}
+	if credentials.User != "default" {
+		t.Errorf("user = %q, want the built-in account", credentials.User)
+	}
+	if credentials.Password != "deadbeef" || credentials.Port != "6380" {
+		t.Errorf("credentials = %+v, want deadbeef/6380", credentials)
+	}
+
+	if err := kind.WriteCredentials(Credentials{Password: "rotated1", Port: "6380"}); err != nil {
+		t.Fatalf("WriteCredentials: %v", err)
+	}
+	written, err := os.ReadFile(kind.CredentialsPath)
+	if err != nil {
+		t.Fatalf("read credentials: %v", err)
+	}
+	// install.sh only understands the two keys it writes itself.
+	if want := "REDIS_PASSWORD=rotated1\nREDIS_PORT=6380\n"; string(written) != want {
+		t.Errorf("file = %q, want %q", written, want)
+	}
+}
+
 func TestReadCredentialsParsesUpstreamFile(t *testing.T) {
 	dir := t.TempDir()
 	kind := MySQL

@@ -16,6 +16,7 @@ redis:
   host: localhost
   port: 6379
   installPath:
+  dataPath:
   user:
   password:
 mysql:

@@ -1,27 +1,73 @@
 import { post } from '../../api/client.ts'
+import { runInstallStream } from '../shared/install-stream.ts'
 import type { InstallOptions } from '../shared/install-options-modal.tsx'
 
 export interface RedisDb { dbIndex: number; dbName: string; keyCount: number }
 export interface RedisKey { key: string; keyType: string; keyExpire: number }
 export interface RedisRow { key?: string; value: string; index?: number; score?: number }
+
+/** chroot 为 Linux 的离线发行包，zip 为 Windows 的 msys2 构建，none 表示不支持自动安装 */
+export type RedisInstaller = 'chroot' | 'zip' | 'none'
+
 export interface RedisStatus {
   open: boolean
   available: boolean
   host: string
   port: string
   user?: string
+  installer: RedisInstaller
   canInstall: boolean
   installed: boolean
+  serviceActive: boolean
+  serviceName: string
   platform: string
   arch?: string
   target?: string
   installPath?: string
+  dataPath?: string
   defaultInstallPath?: string
+  defaultDataPath?: string
+  credentialsPath?: string
+  bundleVersion?: string
+  engineVersion?: string
+}
+
+export interface RedisCredentials {
+  user: string
+  password: string
+  port: string
+  credentialsPath: string
+}
+
+export interface RedisInstallOptions {
+  installPath: string
+  dataPath: string
+  port: string
+  /** 绑定地址，留空使用 127.0.0.1 */
+  listen: string
+  /** 留空表示沿用安装脚本生成的随机密码 */
+  password: string
 }
 
 export const getRedisStatus = () => post<RedisStatus>('api/redis/status')
-export const saveRedisConnection = (host: string, port: string) => post<{ available: boolean; host: string; port: string }>('api/redis/connection/save', { host, port })
+export const saveRedisConnection = (connection: { host: string; port: string; user?: string; password?: string }) =>
+  post<{ available: boolean; host: string; port: string }>('api/redis/connection/save', connection)
 export const installRedis = (options: InstallOptions) => post<{ available: boolean; host: string; port: string; output: string }>('api/redis/install', options)
+export const getRedisCredentials = () => post<RedisCredentials>('api/redis/credentials')
+export const changeRedisPassword = (password: string) => post<{ warning?: string }>('api/redis/password', { password })
+export const controlRedisService = (action: 'start' | 'stop' | 'restart') =>
+  post<{ output: string; serviceActive: boolean }>('api/redis/service', { action })
+
+export const installRedisChroot = (options: RedisInstallOptions, onProgress: (line: string) => void) =>
+  runInstallStream({
+    path: 'api/redis/install/stream',
+    body: options,
+    onProgress,
+    pollStatus: async () => {
+      const status = await getRedisStatus()
+      return { available: status.available, host: status.host, port: status.port, user: status.user ?? '' }
+    },
+  })
 export const listRedisDbs = () => post<{ obj: RedisDb[] }>('api/redis/getDataBaseInfo').then(data => data.obj)
 export const listRedisKeys = (dbIndex: number, pattern: string, pageIndex: number, pageSize: number) => post<{ rows: RedisKey[]; total: number }>('api/redis/getDataBaseKeyList', { dbIndex, pattern, pageIndex, pageSize })
 export const deleteRedisKey = (dbIndex: number, key: string) => post<void>('api/redis/deleteKey', { dbIndex, key })

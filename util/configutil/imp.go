@@ -34,23 +34,10 @@ type JarMasterConfig struct {
 	SessionTTLHours  int    `yaml:"sessionTTLHours"`
 }
 
-type RedisConfig struct {
-	Open        bool   `yaml:"open"`
-	Host        string `yaml:"host"`
-	Port        string `yaml:"port"`
-	InstallPath string `yaml:"installPath"`
-	User        string `yaml:"user"`
-	Password    string `yaml:"password"`
-}
-
-// InstallRootOrDefault returns the configured install directory, falling back
-// to the bundled default under run/components.
-func (c RedisConfig) InstallRootOrDefault(fallback string) string {
-	if root := strings.TrimSpace(c.InstallPath); root != "" {
-		return root
-	}
-	return fallback
-}
+// RedisConfig has the same shape as the other chroot-packaged components:
+// Redis on Linux is installed from the same kind of bundle, and the Windows
+// installer only ever uses the subset that existed before.
+type RedisConfig = DatabaseConfig
 
 type RabbitMQConfig struct {
 	Open           bool   `yaml:"open"`
@@ -367,13 +354,17 @@ func GetPostgresConfig() DatabaseConfig {
 	return DatabaseConfig{}
 }
 
-// GetDatabaseConfig returns the configuration of the database section named by
-// the component ("mysql" or "postgres").
+// GetDatabaseConfig returns the configuration of the section named by the
+// component ("mysql", "postgres" or "redis").
 func GetDatabaseConfig(section string) DatabaseConfig {
-	if section == MySQLSection {
+	switch section {
+	case MySQLSection:
 		return GetMySQLConfig()
+	case RedisSection:
+		return GetRedisConfig()
+	default:
+		return GetPostgresConfig()
 	}
-	return GetPostgresConfig()
 }
 
 // GetFullConfig returns the complete AppConfig, always reading the latest
@@ -422,25 +413,8 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 			customConfig.JarMaster.ConfigFileExt = v
 		}
 	}
-	if rd, ok := data["redis"].(map[string]interface{}); ok {
-		if v, ok := rd["open"].(bool); ok {
-			customConfig.Redis.Open = v
-		}
-		if v, ok := rd["host"].(string); ok {
-			customConfig.Redis.Host = v
-		}
-		if v, ok := rd["port"].(string); ok {
-			customConfig.Redis.Port = v
-		}
-		if v, ok := rd["installPath"].(string); ok {
-			customConfig.Redis.InstallPath = v
-		}
-		if v, ok := rd["user"].(string); ok {
-			customConfig.Redis.User = v
-		}
-		if v, ok := rd["password"].(string); ok {
-			customConfig.Redis.Password = v
-		}
+	if rd, ok := data[RedisSection].(map[string]interface{}); ok {
+		applyDatabaseSection(&customConfig.Redis, rd)
 	}
 	if mq, ok := data["rabbitmq"].(map[string]interface{}); ok {
 		if v, ok := mq["open"].(bool); ok {
@@ -489,10 +463,11 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 	return nil
 }
 
-// Section names of the database components in application.yml.
+// Section names of the components sharing DatabaseConfig in application.yml.
 const (
 	MySQLSection    = "mysql"
 	PostgresSection = "postgres"
+	RedisSection    = "redis"
 )
 
 func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
@@ -550,39 +525,8 @@ func UpdateDatabaseConnection(section string, cfg DatabaseConfig) error {
 	return UpdateCustomConfig(map[string]interface{}{section: databaseSectionMap(cfg)})
 }
 
-// UpdateRedisConnection persists the Redis host and port to application-custom.yml.
-func UpdateRedisConnection(host, port string) error {
-	cfg := GetRedisConfig()
-	return UpdateCustomConfig(map[string]interface{}{
-		"redis": map[string]interface{}{
-			"open":     cfg.Open,
-			"host":     host,
-			"port":     port,
-			"user":     cfg.User,
-			"password": cfg.Password,
-		},
-	})
-}
-
-// UpdateRedisInstall persists the install location and credentials chosen for
-// a Redis install. It must run before the installer, which reads both the
-// install root and the credentials back from the configuration.
-func UpdateRedisInstall(installPath, user, password string) error {
-	cfg := GetRedisConfig()
-	return UpdateCustomConfig(map[string]interface{}{
-		"redis": map[string]interface{}{
-			"open":        cfg.Open,
-			"host":        cfg.Host,
-			"port":        cfg.Port,
-			"installPath": installPath,
-			"user":        user,
-			"password":    password,
-		},
-	})
-}
-
 // UpdateRabbitMQInstall persists the install location and credentials chosen
-// for a RabbitMQ install, for the same reason as UpdateRedisInstall.
+// for a RabbitMQ install, for the same reason as UpdateDatabaseInstall.
 func UpdateRabbitMQInstall(installPath, user, password string) error {
 	cfg := GetRabbitMQConfig()
 	return UpdateCustomConfig(map[string]interface{}{

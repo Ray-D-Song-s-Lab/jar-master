@@ -1,3 +1,6 @@
+// Package redisinstall installs Redis on Windows from the packaged msys2 build
+// and registers it as a WinSW service. Linux is served by the chroot bundle in
+// component/chrootredis, which does not depend on the host glibc.
 package redisinstall
 
 import (
@@ -47,20 +50,16 @@ func TargetName() string {
 }
 
 // CanInstall reports whether auto-install is supported on the current OS/arch.
+// Only Windows still uses this installer; Linux installs the chroot bundle.
 func CanInstall() bool {
-	switch TargetName() {
-	case "linux-amd64", "linux-arm64", "windows-amd64":
-		return true
-	default:
-		return false
-	}
+	return TargetName() == "windows-amd64"
 }
 
 // InstallPath returns the Redis component install directory. A custom path
 // from the configuration wins over the default under run/components, and every
 // other path in this package derives from it.
 func InstallPath() string {
-	root := configutil.GetRedisConfig().InstallRootOrDefault(defaultInstallRoot)
+	root := configutil.GetRedisConfig().InstallPathOrDefault(defaultInstallRoot)
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return root

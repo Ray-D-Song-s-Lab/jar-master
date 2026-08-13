@@ -1,38 +1,34 @@
 # Redis 安装包约定
 
-将以下压缩包放入本目录。构建发行二进制时，仅当前 `GOOS-GOARCH` 对应的包会被暂存并嵌入；安装时按运行时 `GOOS-GOARCH` 选择对应文件：
+Linux 与 Windows 使用两套完全不同的安装包，安装时按运行时 `GOOS-GOARCH` 选择：
 
-| 文件名 | 平台 |
-|--------|------|
-| `linux-amd64.zip` | Linux x86_64 |
-| `linux-arm64.zip` | Linux aarch64 / arm64 |
-| `windows-amd64.zip` | Windows x86_64 |
+| 文件名 | 平台 | 形式 |
+|--------|------|------|
+| `linux-amd64.tar.gz` | Linux x86_64 | chroot 发行包（Debian 12 rootfs + `install.sh`） |
+| `windows-amd64.zip` | Windows x86_64 | msys2 构建的 `redis-server.exe` |
 
-当前支持自动安装的目标：`linux-amd64`、`linux-arm64`、`windows-amd64`。
+`linux-arm64` 不再提供自动安装：chroot 发行包只构建 amd64，页面会提示改用外部 Redis。
 
-## zip 内容要求
+## Linux：chroot-redis
 
-- **Linux**：包含可执行文件 `redis-server`（可在顶层或 `bin/` 等子目录）
-- **Windows**：包含 `redis-server.exe`；若为 msys2 构建，需附带同目录下的 `msys-*.dll`
+`linux-amd64.tar.gz` 来自 [Ray-D-Song/chroot-redis](https://github.com/Ray-D-Song/chroot-redis) 的 Release（当前 `v0.1.0`，约 65 MB），执行下面的命令下载并按 Release 的 `SHA256SUMS` 校验：
 
-安装后解压到 `run/components/redis/`，二进制位于 `run/components/redis/bin/`。
+```bash
+task fetch-db-res -- --only=redis
+```
 
-## 当前包来源（已放入本目录）
+包内是完整的 Debian 12 rootfs，Redis 通过 chroot 运行，因此不依赖宿主机的 glibc 与 OpenSSL 版本——这正是替换旧 zip 包的原因：旧包直接从官方 Docker 镜像提取 `redis-server`，要求宿主 glibc ≥ 2.38，Ubuntu 22.04、Debian 12、RHEL 8/9 都跑不起来。
 
-| 文件 | 版本 | 来源 |
-|------|------|------|
-| `linux-amd64.zip` | Redis 8.8.1 | 官方 Docker 镜像 `redis:8.8.1`（`linux/amd64`，glibc）提取的 `redis-server` |
-| `linux-arm64.zip` | Redis 8.8.1 | 官方 Docker 镜像 `redis:8.8.1`（`linux/arm64`，glibc）提取的 `redis-server` |
-| `windows-amd64.zip` | Redis 8.8.1 | [redis-windows/redis-windows](https://github.com/redis-windows/redis-windows/releases/tag/8.8.1) 的 `Redis-8.8.1-Windows-x64-msys2.zip`（精简为 exe + 依赖 dll） |
+安装由包内 `install.sh` 完成，默认落到 `/opt/chroot-redis`（rootfs）、`/var/lib/chroot-redis/data`（数据）、`/etc/chroot-redis/conf`（配置）、`/etc/chroot-redis/credentials`（凭据），注册的 systemd 单元是 `chroot-redis`。JarMaster 默认传 `--bind 127.0.0.1`，与旧安装保持一致。
 
-说明：
+## Windows：msys2 构建
 
-- 官方 Redis **不提供** Windows 预编译包，Windows 使用社区维护构建。
-- Linux 官方通常只提供源码；本仓库的 Linux zip 从官方 Docker 镜像按架构提取，依赖目标机上的 glibc / libssl / libcrypto / libz / libzstd（常见发行版一般自带）。
-- **不要**在 arm64 机器上使用 amd64 包，反之亦然。
+`windows-amd64.zip` 需包含 `redis-server.exe` 以及同目录的 `msys-*.dll`，当前包为 Redis 8.8.1，取自 [redis-windows/redis-windows](https://github.com/redis-windows/redis-windows/releases/tag/8.8.1) 的 `Redis-8.8.1-Windows-x64-msys2.zip`（精简为 exe + 依赖 dll）。官方 Redis 不提供 Windows 预编译包，只能用社区构建。安装后解压到 `run/components/redis/bin/`，服务名 `jarmaster-redis`。
 
-## 按目标嵌入与校验
+## 按目标嵌入
 
-使用 `task build:windows`、`task build:linux-amd64` 或 `task build:linux-arm64` 构建发行包时，会校验当前目标的 `resources/redis/<target>.zip` 以及对应 RabbitMQ 包是否存在，并在 `go build` 前生成 `resources/embed/`。
+`task build:windows` / `task build:linux-amd64` / `task build:linux-arm64` 在 `go build` 前生成 `resources/embed/`，只放入当前目标需要的包：
 
-暂存目录只包含当前目标的 Redis、RabbitMQ zip；其他平台 zip 不会进入该发行二进制。若缺少 Redis 包，请按上方“当前包来源”重新提取或准备对应平台文件，构建会在编译前明确失败。
+- `windows-amd64`：必须存在 `windows-amd64.zip`，缺失即构建失败。
+- `linux-amd64`：`linux-amd64.tar.gz` 缺失只告警，构建出的二进制不含 Redis 自动安装能力。
+- `linux-arm64`：不含任何 Redis 安装包。

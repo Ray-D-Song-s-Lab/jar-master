@@ -4,12 +4,12 @@ import { Alert, Badge, Button, Card, Col, Row, Stack } from 'react-bootstrap'
 import { ApiError } from '../../api/error.ts'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
+import { PasswordModal } from '../shared/password-modal.tsx'
 import { useToast } from '../shared/use-toast.ts'
-import { DB_META, controlDbService, getDbCredentials, getDbStatus, installDatabase } from './api.ts'
+import { DB_META, changeDbPassword, controlDbService, getDbCredentials, getDbStatus, installDatabase } from './api.ts'
 import type { DbInstallOptions, DbKind, DbMeta, DbStatus } from './api.ts'
 import { ConnectionForm } from './connection-form.tsx'
 import { DbInstallModal } from './db-install-modal.tsx'
-import { PasswordModal } from './password-modal.tsx'
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -142,10 +142,26 @@ function UnavailablePanel({ meta, status }: { meta: DbMeta; status: DbStatus }) 
 function CredentialsCard({ meta, status }: { meta: DbMeta; status: DbStatus }) {
   const [revealed, setRevealed] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
+  const toast = useToast()
+  const queryClient = useQueryClient()
   const credentialsQuery = useQuery({
     queryKey: ['db-credentials', meta.kind],
     queryFn: () => getDbCredentials(meta.kind),
     enabled: revealed,
+  })
+  const passwordMutation = useMutation({
+    mutationFn: (password: string) => changeDbPassword(meta.kind, password),
+    onSuccess: async result => {
+      await queryClient.invalidateQueries({ queryKey: ['db-status', meta.kind] })
+      await queryClient.invalidateQueries({ queryKey: ['db-credentials', meta.kind] })
+      if (result?.warning) {
+        toast.error(`密码已修改，但凭据文件写入失败：${result.warning}`)
+      } else {
+        toast.success('密码已修改')
+      }
+      setPasswordOpen(false)
+    },
+    onError: error => toast.error(error.message),
   })
 
   return (
@@ -183,9 +199,11 @@ function CredentialsCard({ meta, status }: { meta: DbMeta; status: DbStatus }) {
       </Card.Body>
       <PasswordModal
         show={passwordOpen}
-        meta={meta}
-        user={status.user}
+        title={`修改 ${status.user} 密码`}
+        hint="密码会同时更新到数据库、JarMaster 配置与凭据文件；已经使用旧密码的应用需要同步修改。"
+        pending={passwordMutation.isPending}
         onClose={() => setPasswordOpen(false)}
+        onSubmit={password => passwordMutation.mutate(password)}
       />
     </Card>
   )

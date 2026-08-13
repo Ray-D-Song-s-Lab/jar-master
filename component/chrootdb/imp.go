@@ -1,7 +1,9 @@
-// Package chrootdb installs the chroot-packaged MySQL and PostgreSQL bundles
-// produced by Ray-D-Song/chroot-mysql and Ray-D-Song/chroot-pg. Both bundles
-// ship a Debian 12 rootfs plus an install.sh that registers a systemd unit, so
-// the two components only differ in a handful of constants captured by Kind.
+// Package chrootdb installs the chroot-packaged bundles produced by
+// Ray-D-Song/chroot-mysql, Ray-D-Song/chroot-pg and Ray-D-Song/chroot-redis.
+// Every bundle ships a Debian 12 rootfs plus an install.sh that registers a
+// systemd unit, so the components only differ in a handful of constants
+// captured by Kind. The MySQL and PostgreSQL kinds live here; the Redis one
+// lives in component/chrootredis together with its Redis-specific helpers.
 package chrootdb
 
 import (
@@ -36,14 +38,21 @@ type Kind struct {
 	DefaultPort string
 	// DefaultUser is the superuser install.sh provisions.
 	DefaultUser string
-	// ListenFlag differs between the two upstream scripts.
+	// ListenFlag differs between the upstream scripts.
 	ListenFlag string
 	// ListenDefault is the value passed with ListenFlag when unset.
 	ListenDefault string
+	// ConfDirFlag and DefaultConfDir describe the persistent configuration
+	// directory. Only bundles that keep their configuration outside the rootfs
+	// set them; an empty ConfDirFlag leaves the flag off the command line.
+	ConfDirFlag    string
+	DefaultConfDir string
 	// RootfsProbe is a path below <prefix>/rootfs that only exists once the
 	// bundle has been installed.
 	RootfsProbe string
 	// CredUserKey and CredPasswordKey name the entries of CredentialsPath.
+	// CredUserKey is empty for bundles with a single built-in account, whose
+	// credentials file only carries the password.
 	CredUserKey     string
 	CredPasswordKey string
 	// EngineVersionKey is the manifest.json field carrying the upstream package
@@ -217,7 +226,7 @@ func (k Kind) installArgs(script string, options InstallOptions) []string {
 	if dataDir == "" {
 		dataDir = k.DefaultDataDir
 	}
-	return []string{
+	args := []string{
 		script,
 		"--prefix", prefix,
 		"--data-dir", dataDir,
@@ -226,4 +235,8 @@ func (k Kind) installArgs(script string, options InstallOptions) []string {
 		"--service-name", k.ServiceName,
 		"--credentials-file", k.CredentialsPath,
 	}
+	if k.ConfDirFlag != "" {
+		args = append(args, k.ConfDirFlag, k.DefaultConfDir)
+	}
+	return args
 }

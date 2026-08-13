@@ -95,6 +95,23 @@ func CheckConnect() bool {
 	return true
 }
 
+// SetRequirePass applies a new password to a running instance with CONFIG SET.
+// The connection is passed explicitly rather than taken from the configuration
+// because the caller may be rotating a password that is not stored yet, such as
+// the one a fresh install generated.
+func SetRequirePass(host, port, user, currentPassword, newPassword string) error {
+	portNum, err := strconv.Atoi(port)
+	if err != nil {
+		return fmt.Errorf("端口无效: %s", port)
+	}
+	c := getConnect(host, portNum, user, currentPassword)
+	defer c.Close()
+	if err := c.ConfigSet(ctx, "requirepass", newPassword).Err(); err != nil {
+		return fmt.Errorf("修改 Redis 密码失败: %w", err)
+	}
+	return nil
+}
+
 // clientsByDB 按DB索引缓存的Redis客户端（每个DB独立的连接池，彻底消除SELECT竞态）
 var (
 	clientsByDB = make(map[int]*redis.Client)

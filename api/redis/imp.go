@@ -1,15 +1,16 @@
 package redis
 
 import (
-	"errors"
 	"fmt"
 	"jarmaster-go/api/common"
+	"jarmaster-go/component/chrootdb"
+	"jarmaster-go/component/chrootredis"
 	"jarmaster-go/component/redisinstall"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/logutil"
-	"jarmaster-go/util/pathutil"
 	"jarmaster-go/util/redisutil"
 	"jarmaster-go/util/resultutil"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,43 @@ func ensureRedisAvailable(c *gin.Context) bool {
 	return true
 }
 
+// defaultPort is the port used when the configuration does not set one.
+const defaultPort = "6379"
+
+// Names of the installers the status API reports, so the console can render the
+// matching install dialog.
+const (
+	installerChroot = "chroot"
+	installerBundle = "zip"
+	installerNone   = "none"
+)
+
+// useChroot reports whether Redis is installed from the chroot bundle. Linux
+// uses it exclusively; Windows keeps the zip installer.
+func useChroot() bool {
+	return runtime.GOOS == "linux"
+}
+
+func installerName() string {
+	if useChroot() {
+		if chrootdb.CanInstall() {
+			return installerChroot
+		}
+		return installerNone
+	}
+	if redisinstall.CanInstall() {
+		return installerBundle
+	}
+	return installerNone
+}
+
+func targetName() string {
+	if useChroot() {
+		return chrootdb.TargetName()
+	}
+	return redisinstall.TargetName()
+}
+
 // StatusHandler 获取 Redis 连接状态 - POST /api/redis/status
 func StatusHandler(c *gin.Context) {
 	cfg := configutil.GetRedisConfig()
@@ -47,95 +85,151 @@ func StatusHandler(c *gin.Context) {
 	result.Add("host", cfg.Host)
 	result.Add("port", cfg.Port)
 	result.Add("user", cfg.User)
-	result.Add("canInstall", redisinstall.CanInstall())
-	result.Add("installed", redisinstall.IsInstalled())
-	result.Add("platform", redisinstall.PlatformName())
-	result.Add("arch", redisinstall.ArchName())
-	result.Add("target", redisinstall.TargetName())
-	result.Add("installPath", redisinstall.InstallPath())
-	result.Add("defaultInstallPath", redisinstall.DefaultInstallPath())
+	result.Add("installer", installerName())
+	result.Add("target", targetName())
+
+	if useChroot() {
+		kind := chrootredis.Kind
+		manifest := kind.ReadManifest()
+		result.Add("canInstall", chrootdb.CanInstall())
+		result.Add("installed", kind.IsInstalled())
+		result.Add("serviceActive", kind.ServiceActive())
+		result.Add("serviceName", kind.ServiceName)
+		result.Add("platform", chrootdb.PlatformName())
+		result.Add("arch", chrootdb.ArchName())
+		result.Add("installPath", kind.InstallPath())
+		result.Add("dataPath", kind.DataPath())
+		result.Add("defaultInstallPath", kind.DefaultPrefix)
+		result.Add("defaultDataPath", kind.DefaultDataDir)
+		result.Add("credentialsPath", kind.CredentialsPath)
+		result.Add("bundleVersion", manifest.BundleVersion)
+		result.Add("engineVersion", manifest.EngineVersion)
+	} else {
+		result.Add("canInstall", redisinstall.CanInstall())
+		result.Add("installed", redisinstall.IsInstalled())
+		result.Add("serviceActive", false)
+		result.Add("serviceName", redisinstall.ServiceName)
+		result.Add("platform", redisinstall.PlatformName())
+		result.Add("arch", redisinstall.ArchName())
+		result.Add("installPath", redisinstall.InstallPath())
+		result.Add("dataPath", "")
+		result.Add("defaultInstallPath", redisinstall.DefaultInstallPath())
+		result.Add("defaultDataPath", "")
+		result.Add("credentialsPath", "")
+		result.Add("bundleVersion", "")
+		result.Add("engineVersion", "")
+	}
 	result.WriteJSON(c)
 }
 
-// applyInstallOptions validates the install location and credentials submitted
-// with the request and persists them before the installer runs: the installer
-// reads the install root and writes redis.conf from the configuration, which is
-// the single source of truth for both.
-//
-// An empty install path resets the component to the default location under
-// run/components, matching the placeholder shown in the install dialog. An
-// empty password installs an instance without authentication, as before.
-func applyInstallOptions(c *gin.Context) error {
-	paramMap := resultutil.GetParamMap(c)
-	installPath := strings.TrimSpace(common.GetString(paramMap, "installPath"))
-	if installPath != "" {
-		resolved, err := pathutil.ValidateInstallPath("Redis ", installPath)
-		if err != nil {
-			return err
-		}
-		installPath = resolved
-	}
-	user := strings.TrimSpace(common.GetString(paramMap, "user"))
-	password := common.GetString(paramMap, "password")
-	if user != "" && password == "" {
-		return errors.New("指定 Redis 用户名时必须同时设置密码")
-	}
-	if err := configutil.UpdateRedisInstall(installPath, user, password); err != nil {
-		return errors.New("保存安装配置失败: " + err.Error())
-	}
-	return nil
-}
-
-// InstallHandler 自动安装 Redis - POST /api/redis/install
-func InstallHandler(c *gin.Context) {
+// CredentialsHandler POST /api/redis/credentials returns the password of the
+// installed instance. The credentials file itself is root-only; this endpoint
+// sits behind the console login.
+func CredentialsHandler(c *gin.Context) {
 	cfg := configutil.GetRedisConfig()
 	if !cfg.Open {
 		resultutil.ErrorResultWithMsg("redis管理未开启").WriteJSON(c)
 		return
 	}
-	if !redisinstall.CanInstall() {
-		resultutil.ErrorResultWithMsg("当前系统不支持自动安装 Redis（" + redisinstall.TargetName() + "）").WriteJSON(c)
+	if !useChroot() {
+		resultutil.ErrorResultWithMsg("当前系统的 Redis 安装不提供凭据文件").WriteJSON(c)
 		return
 	}
-	if err := applyInstallOptions(c); err != nil {
+	kind := chrootredis.Kind
+	credentials, err := kind.ReadCredentials()
+	if err != nil {
+		// The configuration keeps its own copy, which also covers instances
+		// that were not installed by JarMaster.
+		if cfg.Password == "" {
+			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+			return
+		}
+		credentials = chrootdb.Credentials{
+			User:     kind.DefaultUser,
+			Password: cfg.Password,
+			Port:     cfg.PortOrDefault(defaultPort),
+		}
+	}
+	result := resultutil.OkResult()
+	result.Add("user", credentials.User)
+	result.Add("password", credentials.Password)
+	result.Add("port", credentials.Port)
+	result.Add("credentialsPath", kind.CredentialsPath)
+	result.WriteJSON(c)
+}
+
+// PasswordHandler POST /api/redis/password rotates requirepass and keeps
+// redis.conf, the credentials file and the configuration in sync.
+func PasswordHandler(c *gin.Context) {
+	cfg := configutil.GetRedisConfig()
+	if !cfg.Open {
+		resultutil.ErrorResultWithMsg("redis管理未开启").WriteJSON(c)
+		return
+	}
+	if !useChroot() {
+		resultutil.ErrorResultWithMsg("仅 Linux 的 chroot 安装支持在线修改 Redis 密码").WriteJSON(c)
+		return
+	}
+	paramMap := resultutil.GetParamMap(c)
+	password := common.GetString(paramMap, "password")
+	if err := chrootredis.ValidatePassword(password); err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
-	cfg = configutil.GetRedisConfig()
-	output, err := redisinstall.Install()
-	if err != nil {
-		result := resultutil.ErrorResultWithMsg(err.Error())
-		result.Add("output", output)
-		result.WriteJSON(c)
+	host := cfg.HostOrDefault()
+	port := cfg.PortOrDefault(defaultPort)
+	if err := redisutil.SetRequirePass(host, port, cfg.User, cfg.Password, password); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
-	host := "127.0.0.1"
-	port := cfg.Port
-	if port == "" {
-		port = "6379"
-	}
-	if err := configutil.UpdateRedisConnection(host, port); err != nil {
-		result := resultutil.ErrorResultWithMsg("保存配置失败")
-		result.Add("output", output)
-		result.WriteJSON(c)
+
+	updated := cfg
+	updated.Password = password
+	if err := configutil.UpdateDatabaseConnection(configutil.RedisSection, updated); err != nil {
+		resultutil.ErrorResultWithMsg("密码已修改，但保存配置失败: " + err.Error()).WriteJSON(c)
 		return
 	}
 	redisutil.ResetClients()
-	available := redisutil.CheckConnect()
-	if !available {
-		result := resultutil.ErrorResultWithMsg("安装完成但连接失败，请查看安装日志")
-		result.Add("output", output)
-		result.Add("available", false)
-		result.Add("host", host)
-		result.Add("port", port)
-		result.WriteJSON(c)
+
+	result := resultutil.OkResult()
+	// Persisting is best effort: the running instance already uses the new
+	// password, and the console must say so even if a file could not be written.
+	if err := chrootredis.RewriteRequirePass(password); err != nil {
+		result.Add("warning", err.Error())
+	} else if err := chrootredis.Kind.WriteCredentials(chrootdb.Credentials{
+		Password: password,
+		Port:     port,
+	}); err != nil {
+		result.Add("warning", err.Error())
+	}
+	result.WriteJSON(c)
+}
+
+// ServiceHandler POST /api/redis/service runs start, stop or restart against
+// the systemd unit registered by the bundle.
+func ServiceHandler(c *gin.Context) {
+	cfg := configutil.GetRedisConfig()
+	if !cfg.Open {
+		resultutil.ErrorResultWithMsg("redis管理未开启").WriteJSON(c)
 		return
 	}
+	if !useChroot() {
+		resultutil.ErrorResultWithMsg("当前系统不支持管理 Redis 服务").WriteJSON(c)
+		return
+	}
+	paramMap := resultutil.GetParamMap(c)
+	action := strings.TrimSpace(common.GetString(paramMap, "action"))
+	output, err := chrootredis.Kind.ControlService(action)
+	if err != nil {
+		failure := resultutil.ErrorResultWithMsg(err.Error())
+		failure.Add("output", output)
+		failure.WriteJSON(c)
+		return
+	}
+	redisutil.ResetClients()
 	result := resultutil.OkResult()
-	result.Add("available", true)
-	result.Add("host", host)
-	result.Add("port", port)
 	result.Add("output", output)
+	result.Add("serviceActive", chrootredis.Kind.ServiceActive())
 	result.WriteJSON(c)
 }
 
@@ -157,18 +251,27 @@ func ConnectionSaveHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("参数 port 不能为空").WriteJSON(c)
 		return
 	}
-	portNum, err := strconv.Atoi(port)
-	if err != nil || portNum < 1 || portNum > 65535 {
+	if !validPort(port) {
 		resultutil.ErrorResultWithMsg("端口必须为 1-65535 之间的数字").WriteJSON(c)
 		return
 	}
-	if err := configutil.UpdateRedisConnection(host, port); err != nil {
+
+	updated := cfg
+	updated.Host = host
+	updated.Port = port
+	updated.User = strings.TrimSpace(common.GetString(paramMap, "user"))
+	// An empty password means "keep the stored one", so the form does not have
+	// to echo the secret back.
+	if password := common.GetString(paramMap, "password"); password != "" {
+		updated.Password = password
+	}
+	if err := configutil.UpdateDatabaseConnection(configutil.RedisSection, updated); err != nil {
 		resultutil.ErrorResultWithMsg("保存配置失败").WriteJSON(c)
 		return
 	}
 	redisutil.ResetClients()
 	if !redisutil.CheckConnect() {
-		resultutil.ErrorResultWithMsg("连接失败，请检查地址和端口是否正确").WriteJSON(c)
+		resultutil.ErrorResultWithMsg("连接失败，请检查地址、端口与密码是否正确").WriteJSON(c)
 		return
 	}
 	result := resultutil.OkResult()
