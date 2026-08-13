@@ -2,7 +2,6 @@ package jreinstall
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -64,11 +63,7 @@ func installVersion(version string) error {
 		return nil
 	}
 
-	extension := ".tar.gz"
-	if runtime.GOOS == "windows" {
-		extension = ".zip"
-	}
-	archive := filepath.Join("run", "resources", "jre", "jre-"+version+extension)
+	archive := BundlePath(version)
 	if _, err := os.Stat(archive); err != nil {
 		return fmt.Errorf("内置 JRE %s 安装包不存在: %s", version, archive)
 	}
@@ -79,12 +74,7 @@ func installVersion(version string) error {
 	if err := os.MkdirAll(temporary, 0755); err != nil {
 		return err
 	}
-	var err error
-	if extension == ".zip" {
-		err = extractZIP(archive, temporary)
-	} else {
-		err = extractTarGZ(archive, temporary)
-	}
+	err := extractTarGZ(archive, temporary)
 	if err != nil {
 		_ = os.RemoveAll(temporary)
 		return fmt.Errorf("解压内置 JRE %s 失败: %w", version, err)
@@ -112,6 +102,13 @@ func installVersion(version string) error {
 		return err
 	}
 	return nil
+}
+
+// BundlePath returns the normalized bundled archive path for the current
+// platform. All JarMaster JRE resources use tar.gz regardless of OS.
+func BundlePath(version string) string {
+	target := runtime.GOOS + "-" + runtime.GOARCH
+	return filepath.Join("run", "resources", "jre", "jre-"+version+"-"+target+".tar.gz")
 }
 
 func archiveRoot(temporary string) (string, error) {
@@ -177,48 +174,6 @@ func resolveCustom(home string) (string, error) {
 		return "", fmt.Errorf("自定义 Java 路径无效: %w", err)
 	}
 	return filepath.Abs(path)
-}
-
-func extractZIP(archive, destination string) error {
-	reader, err := zip.OpenReader(archive)
-	if err != nil {
-		return err
-	}
-	defer reader.Close()
-	for _, file := range reader.File {
-		path, err := safeArchivePath(destination, file.Name)
-		if err != nil {
-			return err
-		}
-		if file.FileInfo().IsDir() {
-			if err := os.MkdirAll(path, 0755); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return err
-		}
-		src, err := file.Open()
-		if err != nil {
-			return err
-		}
-		dst, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, file.Mode())
-		if err != nil {
-			src.Close()
-			return err
-		}
-		_, copyErr := io.Copy(dst, src)
-		closeErr := dst.Close()
-		src.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-	}
-	return nil
 }
 
 func extractTarGZ(archive, destination string) error {

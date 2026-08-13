@@ -75,15 +75,13 @@ async function main() {
     await copyTargetBundle('redis', target)
   }
   if (target === 'linux-amd64' || target === 'windows-amd64') {
-    const platform = target.startsWith('windows') ? 'windows' : 'linux'
-    const extension = platform === 'windows' ? 'zip' : 'tar.gz'
     const jreDir = join(embedRoot, 'jre')
     await mkdir(jreDir, { recursive: true })
     for (const version of ['8', '17']) {
-      const names = await readdir(join(resourcesRoot, 'jre'))
-      const file = names.find(name => name.includes(`OpenJDK${version}U-jre_x64_${platform}_hotspot_`) && name.endsWith(`.${extension}`))
-      if (!file) throw new Error(`缺少 ${target} 的内置 JRE ${version} 安装包`)
-      await cp(join(resourcesRoot, 'jre', file), join(jreDir, `jre-${version}.${extension}`))
+      const file = `jre-${version}-${target}.tar.gz`
+      const source = join(resourcesRoot, 'jre', file)
+      if (!(await exists(source))) throw new Error(`缺少 ${target} 的内置 JRE ${version} 安装包: ${source}`)
+      await cp(source, join(jreDir, file))
     }
   } else if (target === 'linux-arm64') {
     console.log('linux-arm64 不含内置 JRE；部署 Java 应用时请配置外部 Java 路径或 JAVA_HOME。')

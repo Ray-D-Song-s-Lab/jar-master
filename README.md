@@ -171,7 +171,7 @@ go test ./...
 pnpm --dir web check
 ```
 
-`task build` 会先构建前端，并将资源准备为可嵌入 Go 二进制的形式。只有在修改 RabbitMQ 安装包时才需要运行 `task build-rabbitmq-res`；该任务在 Linux 上依赖 Podman。
+`task build` 会先构建前端，并将资源准备为可嵌入 Go 二进制的形式。内置 JRE 资源统一使用 `resources/jre/jre-{8|17}-{linux|windows}-amd64.tar.gz` 命名；只有在修改 RabbitMQ 安装包时才需要运行 `task build-rabbitmq-res`，该任务在 Linux 上依赖 Podman。
 
 ## 项目结构
 

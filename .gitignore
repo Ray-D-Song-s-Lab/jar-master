@@ -29,4 +29,4 @@ resources/embed/*
 # Windows downloads may carry NTFS zone metadata; it is not a release asset.
 *Zone.Identifier*
 
-OpenJDK*
+jre-*
