@@ -1,6 +1,7 @@
 import { post } from '../../api/client.ts'
 import { ApiError } from '../../api/error.ts'
 import { getApiBaseUrl, getSessionAuthorization } from '../../api/device-target.ts'
+import type { InstallOptions } from '../shared/install-options-modal.tsx'
 
 export interface RabbitmqStatus {
   open: boolean
@@ -17,6 +18,7 @@ export interface RabbitmqStatus {
   arch?: string
   target?: string
   installPath?: string
+  defaultInstallPath?: string
   delayedPluginEnabled: boolean
 }
 
@@ -241,7 +243,10 @@ function resultFromComplete(complete: InstallEvent): RabbitmqInstallResult {
   }
 }
 
-export async function installRabbitmq(onProgress: (line: string) => void): Promise<RabbitmqInstallResult> {
+export async function installRabbitmq(
+  options: InstallOptions,
+  onProgress: (line: string) => void,
+): Promise<RabbitmqInstallResult> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 15 * 60 * 1000)
 
@@ -255,7 +260,7 @@ export async function installRabbitmq(onProgress: (line: string) => void): Promi
         'Content-Type': 'application/json;charset=utf-8',
         ...(authorization ? { Authorization: authorization } : {}),
       },
-      body: '{}',
+      body: JSON.stringify(options),
       signal: controller.signal,
     })
     if (!response.ok || !response.body) {

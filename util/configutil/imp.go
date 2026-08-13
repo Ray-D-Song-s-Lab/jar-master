@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -32,11 +33,21 @@ type JarMasterConfig struct {
 }
 
 type RedisConfig struct {
-	Open     bool   `yaml:"open"`
-	Host     string `yaml:"host"`
-	Port     string `yaml:"port"`
-	User     string `yaml:"user"`
-	Password string `yaml:"password"`
+	Open        bool   `yaml:"open"`
+	Host        string `yaml:"host"`
+	Port        string `yaml:"port"`
+	InstallPath string `yaml:"installPath"`
+	User        string `yaml:"user"`
+	Password    string `yaml:"password"`
+}
+
+// InstallRootOrDefault returns the configured install directory, falling back
+// to the bundled default under run/components.
+func (c RedisConfig) InstallRootOrDefault(fallback string) string {
+	if root := strings.TrimSpace(c.InstallPath); root != "" {
+		return root
+	}
+	return fallback
 }
 
 type RabbitMQConfig struct {
@@ -44,9 +55,36 @@ type RabbitMQConfig struct {
 	Host           string `yaml:"host"`
 	Port           string `yaml:"port"`
 	ManagementPort string `yaml:"managementPort"`
+	InstallPath    string `yaml:"installPath"`
 	User           string `yaml:"user"`
 	Password       string `yaml:"password"`
 	VHost          string `yaml:"vhost"`
+}
+
+// InstallRootOrDefault returns the configured install directory, falling back
+// to the bundled default under run/components.
+func (c RabbitMQConfig) InstallRootOrDefault(fallback string) string {
+	if root := strings.TrimSpace(c.InstallPath); root != "" {
+		return root
+	}
+	return fallback
+}
+
+// UserOrDefault returns the configured broker account, falling back to guest.
+func (c RabbitMQConfig) UserOrDefault() string {
+	if c.User == "" {
+		return "guest"
+	}
+	return c.User
+}
+
+// PasswordOrDefault returns the configured broker password, falling back to
+// guest so a default install stays usable.
+func (c RabbitMQConfig) PasswordOrDefault() string {
+	if c.Password == "" {
+		return "guest"
+	}
+	return c.Password
 }
 
 // HostOrDefault returns the configured host, falling back to loopback.
@@ -292,6 +330,12 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 		if v, ok := rd["port"].(string); ok {
 			customConfig.Redis.Port = v
 		}
+		if v, ok := rd["installPath"].(string); ok {
+			customConfig.Redis.InstallPath = v
+		}
+		if v, ok := rd["user"].(string); ok {
+			customConfig.Redis.User = v
+		}
 		if v, ok := rd["password"].(string); ok {
 			customConfig.Redis.Password = v
 		}
@@ -308,6 +352,9 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 		}
 		if v, ok := mq["managementPort"].(string); ok {
 			customConfig.RabbitMQ.ManagementPort = v
+		}
+		if v, ok := mq["installPath"].(string); ok {
+			customConfig.RabbitMQ.InstallPath = v
 		}
 		if v, ok := mq["password"].(string); ok {
 			customConfig.RabbitMQ.Password = v
@@ -342,7 +389,43 @@ func UpdateRedisConnection(host, port string) error {
 			"open":     cfg.Open,
 			"host":     host,
 			"port":     port,
+			"user":     cfg.User,
 			"password": cfg.Password,
+		},
+	})
+}
+
+// UpdateRedisInstall persists the install location and credentials chosen for
+// a Redis install. It must run before the installer, which reads both the
+// install root and the credentials back from the configuration.
+func UpdateRedisInstall(installPath, user, password string) error {
+	cfg := GetRedisConfig()
+	return UpdateCustomConfig(map[string]interface{}{
+		"redis": map[string]interface{}{
+			"open":        cfg.Open,
+			"host":        cfg.Host,
+			"port":        cfg.Port,
+			"installPath": installPath,
+			"user":        user,
+			"password":    password,
+		},
+	})
+}
+
+// UpdateRabbitMQInstall persists the install location and credentials chosen
+// for a RabbitMQ install, for the same reason as UpdateRedisInstall.
+func UpdateRabbitMQInstall(installPath, user, password string) error {
+	cfg := GetRabbitMQConfig()
+	return UpdateCustomConfig(map[string]interface{}{
+		"rabbitmq": map[string]interface{}{
+			"open":           cfg.Open,
+			"host":           cfg.Host,
+			"port":           cfg.Port,
+			"managementPort": cfg.ManagementPort,
+			"installPath":    installPath,
+			"user":           user,
+			"password":       password,
+			"vhost":          cfg.VHost,
 		},
 	})
 }

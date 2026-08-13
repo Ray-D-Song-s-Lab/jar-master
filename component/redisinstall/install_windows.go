@@ -83,6 +83,11 @@ func registerAndStart(log *strings.Builder) (string, error) {
 	log.WriteString("已生成 WinSW 配置: " + xmlPath + "\n")
 
 	var out strings.Builder
+	// A previous install may still be registered, possibly from another
+	// directory. Both commands fail harmlessly when no service exists.
+	log.WriteString("停止并注销可能存在的旧服务\n")
+	out.WriteString(cmdutil.ExecuteWindowCommand("net stop " + ServiceName))
+	out.WriteString(cmdutil.ExecuteWindowCommandWithPath(ServiceName+".exe uninstall", installDir))
 	out.WriteString(cmdutil.ExecuteWindowCommandWithPath(ServiceName+".exe install", installDir))
 	out.WriteString(cmdutil.ExecuteWindowCommand("net start " + ServiceName))
 	log.WriteString("已注册并启动 Windows 服务\n")

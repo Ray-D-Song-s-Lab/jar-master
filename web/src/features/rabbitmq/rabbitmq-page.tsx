@@ -6,6 +6,8 @@ import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { getRabbitmqStatus, installRabbitmq } from './api.ts'
 import type { RabbitmqStatus } from './api.ts'
+import { InstallOptionsModal } from '../shared/install-options-modal.tsx'
+import type { InstallOptions } from '../shared/install-options-modal.tsx'
 import { ConnectionForm } from './connection-form.tsx'
 import { ManagementConsole } from './management-console.tsx'
 
@@ -35,12 +37,13 @@ function InstallPanel({
 }) {
   const [installOutput, setInstallOutput] = useState('')
   const [lastProgress, setLastProgress] = useState('')
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const toast = useToast()
   const queryClient = useQueryClient()
 
   const installMutation = useMutation({
-    mutationFn: () =>
-      installRabbitmq(line => {
+    mutationFn: (options: InstallOptions) =>
+      installRabbitmq(options, line => {
         setLastProgress(line)
         setInstallOutput(current => `${current}${line}\n`)
       }),
@@ -68,10 +71,23 @@ function InstallPanel({
         className="w-100"
         title={status.canInstall ? undefined : `当前系统（${status.target}）不支持自动安装`}
         disabled={!status.canInstall || installMutation.isPending}
-        onClick={() => installMutation.mutate()}
+        onClick={() => setOptionsOpen(true)}
       >
         {installMutation.isPending ? pendingLabel : buttonLabel}
       </Button>
+      <InstallOptionsModal
+        show={optionsOpen}
+        title={buttonLabel}
+        currentPath={status.installPath}
+        defaultPath={status.defaultInstallPath}
+        submitLabel={buttonLabel}
+        passwordHint="将写入 rabbitmq.conf 的 default_user / default_pass；留空则沿用 guest。"
+        onCancel={() => setOptionsOpen(false)}
+        onSubmit={options => {
+          setOptionsOpen(false)
+          installMutation.mutate(options)
+        }}
+      />
       {installMutation.isPending && lastProgress && (
         <p className="text-secondary text-center small mt-2 mb-0">{lastProgress}</p>
       )}

@@ -1,4 +1,5 @@
 import { post } from '../../api/client.ts'
+import type { InstallOptions } from '../shared/install-options-modal.tsx'
 
 export interface RedisDb { dbIndex: number; dbName: string; keyCount: number }
 export interface RedisKey { key: string; keyType: string; keyExpire: number }
@@ -8,17 +9,19 @@ export interface RedisStatus {
   available: boolean
   host: string
   port: string
+  user?: string
   canInstall: boolean
   installed: boolean
   platform: string
   arch?: string
   target?: string
   installPath?: string
+  defaultInstallPath?: string
 }
 
 export const getRedisStatus = () => post<RedisStatus>('api/redis/status')
 export const saveRedisConnection = (host: string, port: string) => post<{ available: boolean; host: string; port: string }>('api/redis/connection/save', { host, port })
-export const installRedis = () => post<{ available: boolean; host: string; port: string; output: string }>('api/redis/install')
+export const installRedis = (options: InstallOptions) => post<{ available: boolean; host: string; port: string; output: string }>('api/redis/install', options)
 export const listRedisDbs = () => post<{ obj: RedisDb[] }>('api/redis/getDataBaseInfo').then(data => data.obj)
 export const listRedisKeys = (dbIndex: number, pattern: string, pageIndex: number, pageSize: number) => post<{ rows: RedisKey[]; total: number }>('api/redis/getDataBaseKeyList', { dbIndex, pattern, pageIndex, pageSize })
 export const deleteRedisKey = (dbIndex: number, key: string) => post<void>('api/redis/deleteKey', { dbIndex, key })

@@ -1,11 +1,13 @@
 package redis
 
 import (
+	"errors"
 	"fmt"
 	"jarmaster-go/api/common"
 	"jarmaster-go/component/redisinstall"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/pathutil"
 	"jarmaster-go/util/redisutil"
 	"jarmaster-go/util/resultutil"
 	"strconv"
@@ -44,13 +46,44 @@ func StatusHandler(c *gin.Context) {
 	result.Add("available", available)
 	result.Add("host", cfg.Host)
 	result.Add("port", cfg.Port)
+	result.Add("user", cfg.User)
 	result.Add("canInstall", redisinstall.CanInstall())
 	result.Add("installed", redisinstall.IsInstalled())
 	result.Add("platform", redisinstall.PlatformName())
 	result.Add("arch", redisinstall.ArchName())
 	result.Add("target", redisinstall.TargetName())
 	result.Add("installPath", redisinstall.InstallPath())
+	result.Add("defaultInstallPath", redisinstall.DefaultInstallPath())
 	result.WriteJSON(c)
+}
+
+// applyInstallOptions validates the install location and credentials submitted
+// with the request and persists them before the installer runs: the installer
+// reads the install root and writes redis.conf from the configuration, which is
+// the single source of truth for both.
+//
+// An empty install path resets the component to the default location under
+// run/components, matching the placeholder shown in the install dialog. An
+// empty password installs an instance without authentication, as before.
+func applyInstallOptions(c *gin.Context) error {
+	paramMap := resultutil.GetParamMap(c)
+	installPath := strings.TrimSpace(common.GetString(paramMap, "installPath"))
+	if installPath != "" {
+		resolved, err := pathutil.ValidateInstallPath("Redis ", installPath)
+		if err != nil {
+			return err
+		}
+		installPath = resolved
+	}
+	user := strings.TrimSpace(common.GetString(paramMap, "user"))
+	password := common.GetString(paramMap, "password")
+	if user != "" && password == "" {
+		return errors.New("指定 Redis 用户名时必须同时设置密码")
+	}
+	if err := configutil.UpdateRedisInstall(installPath, user, password); err != nil {
+		return errors.New("保存安装配置失败: " + err.Error())
+	}
+	return nil
 }
 
 // InstallHandler 自动安装 Redis - POST /api/redis/install
@@ -64,6 +97,11 @@ func InstallHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("当前系统不支持自动安装 Redis（" + redisinstall.TargetName() + "）").WriteJSON(c)
 		return
 	}
+	if err := applyInstallOptions(c); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	cfg = configutil.GetRedisConfig()
 	output, err := redisinstall.Install()
 	if err != nil {
 		result := resultutil.ErrorResultWithMsg(err.Error())

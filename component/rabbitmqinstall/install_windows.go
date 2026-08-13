@@ -37,8 +37,8 @@ type winEnv struct {
 
 func registerAndStart(i *installer) (string, error) {
 	installDir := InstallPath()
-	home := ServerHome()
-	if home == "" {
+	home, err := filepath.Abs(ServerHome())
+	if err != nil || ServerHome() == "" {
 		return "", fmt.Errorf("未找到 RabbitMQ 安装目录")
 	}
 
@@ -58,11 +58,24 @@ func registerAndStart(i *installer) (string, error) {
 		}
 	}
 
-	dataDir := filepath.Join(installDir, "data")
+	// WinSW records these verbatim in the service definition, so they must be
+	// absolute; a relative value would resolve against the service host's
+	// working directory rather than the install tree.
+	dataDir, err := filepath.Abs(filepath.Join(installDir, "data"))
+	if err != nil {
+		return "", err
+	}
 	_ = fileutil.InitFolderPath(dataDir)
-	erlangDir := erlangHome()
+	erlangDir, err := filepath.Abs(erlangHome())
+	if err != nil {
+		return "", err
+	}
 	if _, err := os.Stat(filepath.Join(erlangDir, "bin", "erl.exe")); err != nil {
 		return "", fmt.Errorf("未找到随 RabbitMQ 安装包提供的 Erlang 运行时: %w", err)
+	}
+	confFile, err := filepath.Abs(confPath())
+	if err != nil {
+		return "", err
 	}
 
 	svc := winRabbitMQServiceXML{
@@ -80,7 +93,7 @@ func registerAndStart(i *installer) (string, error) {
 		Env: []winEnv{
 			{Name: "ERLANG_HOME", Value: erlangDir},
 			{Name: "RABBITMQ_HOME", Value: home},
-			{Name: "RABBITMQ_CONFIG_FILE", Value: strings.TrimSuffix(confPath(), ".conf")},
+			{Name: "RABBITMQ_CONFIG_FILE", Value: strings.TrimSuffix(confFile, ".conf")},
 			{Name: "RABBITMQ_BASE", Value: dataDir},
 			{Name: "RABBITMQ_ENABLED_PLUGINS_FILE", Value: filepath.ToSlash(enabledPluginsPath(home))},
 		},
@@ -97,6 +110,11 @@ func registerAndStart(i *installer) (string, error) {
 	i.progress("已生成 WinSW 配置: %s", xmlPath)
 
 	var out strings.Builder
+	// A previous install may still be registered, possibly from another
+	// directory. Both commands fail harmlessly when no service exists.
+	i.progress("停止并注销可能存在的旧服务")
+	out.WriteString(cmdutil.ExecuteWindowCommand("net stop " + ServiceName))
+	out.WriteString(cmdutil.ExecuteWindowCommandWithPath(ServiceName+".exe uninstall", installDir))
 	out.WriteString(cmdutil.ExecuteWindowCommandWithPath(ServiceName+".exe install", installDir))
 	out.WriteString(cmdutil.ExecuteWindowCommand("net start " + ServiceName))
 	i.progress("已注册并启动 Windows 服务")

@@ -105,6 +105,12 @@ func registerAndStart(i *installer) (string, error) {
 func registerSystemService(i *installer, dir string) (string, error) {
 	servicePath := filepath.Join("/etc/systemd/system", ServiceName+".service")
 	templatePath := filepath.Join(linuxResourceDir(), "rabbitmq.service")
+	// Stop before rewriting the unit: a previous install may still be running
+	// from another directory, and its ExecStop must still point at the scripts
+	// that started it. Reinstalling without this leaves the old broker holding
+	// the AMQP port.
+	i.progress("停止可能存在的旧服务")
+	_ = cmdutil.ExecuteLinuxCommand("systemctl stop " + ServiceName + ".service")
 	_ = os.Remove(servicePath)
 	if err := fileutil.CopyFile(templatePath, servicePath); err != nil {
 		return "", err

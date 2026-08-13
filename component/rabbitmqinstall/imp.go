@@ -6,6 +6,7 @@ import (
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/pathutil"
 	"jarmaster-go/util/platformutil"
 	"jarmaster-go/util/ziputil"
 	"os"
@@ -17,7 +18,7 @@ import (
 
 const ServiceName = "jarmaster-rabbitmq"
 
-const installRoot = "run/components/rabbitmq"
+const defaultInstallRoot = "run/components/rabbitmq"
 
 const serverDirPrefix = "rabbitmq_server-"
 const delayedPluginName = "rabbitmq_delayed_message_exchange"
@@ -70,11 +71,24 @@ func CanInstall() bool {
 	}
 }
 
-// InstallPath returns the RabbitMQ component install directory.
-func InstallPath() string {
-	abs, err := filepath.Abs(installRoot)
+// DefaultInstallPath returns the install directory used when no custom path is
+// configured. The UI shows it as the placeholder of the install form.
+func DefaultInstallPath() string {
+	abs, err := filepath.Abs(defaultInstallRoot)
 	if err != nil {
-		return installRoot
+		return defaultInstallRoot
+	}
+	return abs
+}
+
+// InstallPath returns the RabbitMQ component install directory. A custom path
+// from the configuration wins over the default under run/components, and every
+// other path in this package derives from it.
+func InstallPath() string {
+	root := configutil.GetRabbitMQConfig().InstallRootOrDefault(defaultInstallRoot)
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return root
 	}
 	return abs
 }
@@ -135,6 +149,16 @@ func InstallWithUserProgress(onProgress func(string)) (string, error) {
 }
 
 func install(onProgress, onTrace func(string)) (string, error) {
+	if !CanInstall() {
+		return "", fmt.Errorf("当前系统不支持自动安装 RabbitMQ（%s）", TargetName())
+	}
+	// Guard before opening the trace log, which would otherwise create the
+	// rejected directory. Checking here rather than only in the API layer also
+	// covers CLI installs and paths edited straight into the YAML.
+	if _, err := pathutil.ValidateInstallPath("RabbitMQ ", InstallPath()); err != nil {
+		return "", err
+	}
+
 	i := &installer{
 		onProgress: onProgress,
 		onTrace:    onTrace,
@@ -144,9 +168,6 @@ func install(onProgress, onTrace func(string)) (string, error) {
 	i.openTraceLog()
 	defer i.closeTraceLog()
 
-	if !CanInstall() {
-		return "", fmt.Errorf("当前系统不支持自动安装 RabbitMQ（%s）", TargetName())
-	}
 	cfg := configutil.GetRabbitMQConfig()
 	i.progress("开始安装，目标平台: %s", TargetName())
 	i.trace("目标平台=%s 安装根目录=%s", TargetName(), InstallPath())
@@ -173,7 +194,7 @@ func install(onProgress, onTrace func(string)) (string, error) {
 	i.endStep("installDelayedPlugin")
 
 	i.beginStep("writeRabbitMQConf")
-	if err := writeRabbitMQConf(cfg.Port, i); err != nil {
+	if err := writeRabbitMQConf(cfg, i); err != nil {
 		logutil.Error("[RabbitMQ install] 写入配置失败: %v", err)
 		return i.log.String(), err
 	}
@@ -203,6 +224,10 @@ func install(onProgress, onTrace func(string)) (string, error) {
 		return i.log.String(), err
 	}
 	i.endStep("waitForBrokerReady")
+
+	i.beginStep("provisionUser")
+	provisionUser(i, cfg)
+	i.endStep("provisionUser")
 
 	i.beginStep("verifyDelayedPlugin")
 	if err := verifyDelayedPlugin(i); err != nil {
@@ -438,10 +463,7 @@ func installDelayedPlugin(i *installer) error {
 	return nil
 }
 
-func writeRabbitMQConf(port string, i *installer) error {
-	if port == "" {
-		port = "5672"
-	}
+func writeRabbitMQConf(cfg configutil.RabbitMQConfig, i *installer) error {
 	home := ServerHome()
 	if home == "" {
 		return errors.New("未找到 RabbitMQ 安装目录")
@@ -458,23 +480,28 @@ func writeRabbitMQConf(port string, i *installer) error {
 	serverConfDir := filepath.Join(home, "etc", "rabbitmq")
 	_ = fileutil.InitFolderPath(serverConfDir)
 
+	// default_user and default_pass only take effect on the very first boot of
+	// an empty mnesia database; provisionUser covers reinstalls over existing
+	// data.
 	content := fmt.Sprintf(`listeners.tcp.default = %s
-management.tcp.port = 15672
-default_user = guest
-default_pass = guest
-default_vhost = /
+management.tcp.port = %s
+default_user = %s
+default_pass = %s
+default_vhost = %s
 log.dir = %s
 vm_memory_high_watermark.relative = 0.6
 disk_free_limit.absolute = 50MB
-`, port, filepath.ToSlash(logDir))
+`, cfg.PortOrDefault(), cfg.ManagementPortOrDefault(), cfg.UserOrDefault(), cfg.PasswordOrDefault(),
+		cfg.VHostOrDefault(), filepath.ToSlash(logDir))
 
 	confFile := confPath()
-	if err := fileutil.WriteFileManage(confFile, content); err != nil {
-		return fmt.Errorf("写入 rabbitmq.conf 失败: %w", err)
-	}
 	serverConf := filepath.Join(serverConfDir, "rabbitmq.conf")
-	if err := fileutil.WriteFileManage(serverConf, content); err != nil {
-		return fmt.Errorf("写入 server rabbitmq.conf 失败: %w", err)
+	for _, target := range []string{confFile, serverConf} {
+		if err := fileutil.WriteFileManage(target, content); err != nil {
+			return fmt.Errorf("写入 rabbitmq.conf 失败: %w", err)
+		}
+		// The file now carries a plaintext password.
+		_ = os.Chmod(target, 0600)
 	}
 	i.progress("已生成配置: %s", confFile)
 	return nil

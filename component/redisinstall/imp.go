@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/pathutil"
 	"jarmaster-go/util/platformutil"
 	"jarmaster-go/util/ziputil"
 	"os"
@@ -15,7 +16,17 @@ import (
 
 const ServiceName = "jarmaster-redis"
 
-const installRoot = "run/components/redis"
+const defaultInstallRoot = "run/components/redis"
+
+// DefaultInstallPath returns the install directory used when no custom path is
+// configured. The UI shows it as the placeholder of the install form.
+func DefaultInstallPath() string {
+	abs, err := filepath.Abs(defaultInstallRoot)
+	if err != nil {
+		return defaultInstallRoot
+	}
+	return abs
+}
 
 // ArchName returns the normalized CPU architecture used in bundle filenames.
 // Maps GOARCH values like "amd64"/"arm64" (and aliases) to stable names.
@@ -45,11 +56,14 @@ func CanInstall() bool {
 	}
 }
 
-// InstallPath returns the Redis component install directory.
+// InstallPath returns the Redis component install directory. A custom path
+// from the configuration wins over the default under run/components, and every
+// other path in this package derives from it.
 func InstallPath() string {
-	abs, err := filepath.Abs(installRoot)
+	root := configutil.GetRedisConfig().InstallRootOrDefault(defaultInstallRoot)
+	abs, err := filepath.Abs(root)
 	if err != nil {
-		return installRoot
+		return root
 	}
 	return abs
 }
@@ -83,6 +97,11 @@ func Install() (string, error) {
 	if !CanInstall() {
 		return "", fmt.Errorf("当前系统不支持自动安装 Redis（%s）", TargetName())
 	}
+	// Guard here rather than only in the API layer, so CLI installs and paths
+	// edited straight into the YAML are checked too.
+	if _, err := pathutil.ValidateInstallPath("Redis ", InstallPath()); err != nil {
+		return "", err
+	}
 	cfg := configutil.GetRedisConfig()
 	log.WriteString("目标平台: " + TargetName() + "\n")
 	if err := ensureLayout(&log); err != nil {
@@ -91,7 +110,7 @@ func Install() (string, error) {
 	if err := extractIfNeeded(&log); err != nil {
 		return log.String(), err
 	}
-	if err := writeRedisConf(cfg.Port, &log); err != nil {
+	if err := writeRedisConf(cfg, &log); err != nil {
 		return log.String(), err
 	}
 	out, err := registerAndStart(&log)
@@ -208,7 +227,8 @@ func extractIfNeeded(log *strings.Builder) error {
 	return nil
 }
 
-func writeRedisConf(port string, log *strings.Builder) error {
+func writeRedisConf(cfg configutil.RedisConfig, log *strings.Builder) error {
+	port := cfg.Port
 	if port == "" {
 		port = "6379"
 	}
@@ -226,12 +246,29 @@ port %s
 dir %s
 daemonize %s
 pidfile %s
-`, port, filepath.ToSlash(dataDir), daemonize, filepath.ToSlash(filepath.Join(dataDir, "redis.pid")))
+%s`, port, filepath.ToSlash(dataDir), daemonize, filepath.ToSlash(filepath.Join(dataDir, "redis.pid")), authDirectives(cfg))
 	if err := fileutil.WriteFileManage(confFile, content); err != nil {
 		return fmt.Errorf("写入 redis.conf 失败: %w", err)
 	}
+	// The file now carries a plaintext password.
+	_ = os.Chmod(confFile, 0600)
 	log.WriteString("已生成配置: " + confFile + "\n")
 	return nil
+}
+
+// authDirectives renders the authentication part of redis.conf. An empty
+// password leaves the instance open, matching the previous behaviour. A named
+// user gets an ACL entry alongside requirepass so the default user keeps
+// working too, which avoids locking the operator out of their own instance.
+func authDirectives(cfg configutil.RedisConfig) string {
+	if cfg.Password == "" {
+		return ""
+	}
+	directives := fmt.Sprintf("requirepass %s\n", cfg.Password)
+	if user := strings.TrimSpace(cfg.User); user != "" && user != "default" {
+		directives += fmt.Sprintf("user %s on >%s ~* &* +@all\n", user, cfg.Password)
+	}
+	return directives
 }
 
 // PlatformName returns the deploy platform identifier for status API.

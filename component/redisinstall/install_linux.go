@@ -97,6 +97,12 @@ func registerAndStart(log *strings.Builder) (string, error) {
 func registerSystemService(log *strings.Builder, dir string) (string, error) {
 	servicePath := filepath.Join("/etc/systemd/system", ServiceName+".service")
 	templatePath := filepath.Join(linuxResourceDir(), "redis.service")
+	// Stop before rewriting the unit: a previous install may still be running
+	// from another directory, and its ExecStop must still point at the scripts
+	// that started it. Reinstalling without this leaves the old instance
+	// holding the Redis port.
+	log.WriteString("停止可能存在的旧服务\n")
+	_ = cmdutil.ExecuteLinuxCommand("systemctl stop " + ServiceName + ".service")
 	_ = os.Remove(servicePath)
 	if err := fileutil.CopyFile(templatePath, servicePath); err != nil {
 		return "", err

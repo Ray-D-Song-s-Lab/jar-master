@@ -6,6 +6,7 @@ import { ApiError } from '../../api/error.ts'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { DataTable } from '../shared/data-table.tsx'
+import { InstallOptionsModal } from '../shared/install-options-modal.tsx'
 import { SingleSelect } from '../shared/multi-select.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import {
@@ -51,6 +52,7 @@ function InstallPanel({ status }: { status: RedisStatus }) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [installOutput, setInstallOutput] = useState('')
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const installMutation = useMutation({
     mutationFn: installRedis,
     onSuccess: async data => {
@@ -71,10 +73,24 @@ function InstallPanel({ status }: { status: RedisStatus }) {
         className="w-100"
         title={status.canInstall ? undefined : `当前系统（${status.target ?? status.platform}）不支持自动安装`}
         disabled={!status.canInstall || installMutation.isPending}
-        onClick={() => installMutation.mutate()}
+        onClick={() => setOptionsOpen(true)}
       >
         {installMutation.isPending ? '安装中...' : '安装 Redis'}
       </Button>
+      <InstallOptionsModal
+        show={optionsOpen}
+        title="安装 Redis"
+        currentPath={status.installPath}
+        defaultPath={status.defaultInstallPath}
+        submitLabel="开始安装"
+        requirePasswordWithUser
+        passwordHint="将写入 redis.conf 的 requirepass；填写用户名时还会额外创建同密码的 ACL 用户。"
+        onCancel={() => setOptionsOpen(false)}
+        onSubmit={options => {
+          setOptionsOpen(false)
+          installMutation.mutate(options)
+        }}
+      />
       {installOutput && (
         <div className="mt-3">
           <div className="text-secondary small">安装日志</div>
