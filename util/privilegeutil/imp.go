@@ -21,7 +21,7 @@ func RequireLinuxRoot() error {
 	if !IsLinux() || IsRoot() {
 		return nil
 	}
-	return errors.New("jarmaster 在 Linux 上必须以 root 用户运行，请执行: sudo ./jarmaster-linux-arm64 install && sudo systemctl enable --now jarmaster")
+	return errors.New("jarmaster 在 Linux 上必须以 root 用户运行，请执行: sudo ./jarmaster-linux-arm64 init")
 }
 
 // NeedsServicePrivilege reports whether a command changes a system service and
@@ -31,7 +31,7 @@ func NeedsServicePrivilege(args []string) bool {
 		return false
 	}
 	switch args[0] {
-	case "install", "uninstall", "start", "stop", "restart":
+	case "init", "install", "uninstall", "start", "stop", "restart":
 		return true
 	default:
 		return false

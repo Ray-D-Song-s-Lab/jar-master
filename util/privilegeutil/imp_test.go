@@ -10,6 +10,7 @@ func TestNeedsServicePrivilege(t *testing.T) {
 	}{
 		{name: "empty", args: nil, want: false},
 		{name: "status", args: []string{"status"}, want: false},
+		{name: "init", args: []string{"init"}, want: true},
 		{name: "install", args: []string{"install"}, want: true},
 		{name: "rabbitmq install", args: []string{"install", "rabbitmq"}, want: true},
 		{name: "start", args: []string{"start"}, want: true},

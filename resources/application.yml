@@ -1,6 +1,6 @@
 jarmaster:
   contextpath: /
-  port: 8555
+  port: 18555
   username: admin
   password: abcd@1234
   backupcount: 5

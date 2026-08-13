@@ -12,7 +12,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:8555'
+        target: 'http://localhost:18555'
       }
     }
   }

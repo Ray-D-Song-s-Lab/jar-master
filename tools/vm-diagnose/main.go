@@ -30,7 +30,7 @@ date
 echo
 echo "========== jarmaster =========="
 systemctl is-active jarmaster
-ss -tlnp | grep 8555
+ss -tlnp | grep 18555
 
 echo
 echo "========== jarmaster-rabbitmq systemd unit =========="

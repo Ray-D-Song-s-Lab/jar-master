@@ -40,13 +40,13 @@ JarMaster 是一个面向服务器的 Web 管理工具，用于部署和维护 J
 
    如果通过 systemd 运行，请同时在服务环境中设置 `JAVA_HOME`，而非只在交互式终端设置。
 
-4. 首次以前台方式启动：
+4. 初始化并启动系统服务：
 
    ```bash
-   sudo ./jarmaster-linux-amd64
+   sudo ./jarmaster-linux-amd64 init
    ```
 
-5. 默认访问地址为 `http://<服务器地址>:8555/`。初始登录账号为 `admin`，密码为 `abcd@1234`。**请在首次登录后立即修改密码。**
+5. 默认访问地址为 `http://<服务器地址>:18555/`。初始登录账号为 `admin`，密码为 `abcd@1234`。**请在首次登录后立即修改密码。**
 
 程序启动后会创建以下运行目录：
 
@@ -70,7 +70,7 @@ run/
 ```yaml
 jarmaster:
   contextpath: /
-  port: 8555
+  port: 18555
   username: admin
   password: 请替换为强密码
   backupcount: 5
@@ -103,7 +103,7 @@ rabbitmq:
 | 配置 | 说明 |
 | --- | --- |
 | `jarmaster.contextpath` | Web 服务的上下文路径；默认 `/`。部署在反向代理子路径时设置为例如 `/jarmaster`。 |
-| `jarmaster.port` | HTTP 监听端口，默认 `8555`。 |
+| `jarmaster.port` | HTTP 监听端口，默认 `18555`。 |
 | `jarmaster.username` / `password` | 管理界面登录凭据。请务必修改默认值。 |
 | `jarmaster.backupcount` | 部署备份的保留数量。 |
 | `jarmaster.uploadcount` | 上传版本的保留数量。 |
@@ -114,7 +114,7 @@ rabbitmq:
 如果将 `contextpath` 改为 `/jarmaster`，访问地址相应变为：
 
 ```text
-http://<服务器地址>:8555/jarmaster/
+http://<服务器地址>:18555/jarmaster/
 ```
 
 ## 安装为系统服务
@@ -122,6 +122,7 @@ http://<服务器地址>:8555/jarmaster/
 在可执行文件所在目录运行服务控制命令。Linux 请使用 `sudo`：
 
 ```bash
+sudo ./jarmaster-linux-amd64 init      # 注册（如需要）并确保服务已启动
 sudo ./jarmaster-linux-amd64 install
 sudo ./jarmaster-linux-amd64 start
 sudo ./jarmaster-linux-amd64 status
@@ -130,7 +131,9 @@ sudo ./jarmaster-linux-amd64 stop
 sudo ./jarmaster-linux-amd64 uninstall
 ```
 
-Windows 请以管理员身份打开终端，并将文件名替换为 `jarmaster-windows-amd64.exe`。服务名为 `jarmaster`，显示名为 `JarMaster Service`。
+Windows 可以直接双击 `jarmaster-windows-amd64.exe`：接受 UAC 提示后会自动执行 `init`，成功时显示本机访问地址。也可在管理员终端执行 `jarmaster-windows-amd64.exe init`。服务名为 `jarmaster`，显示名为 `JarMaster Service`。
+
+在 SELinux 为 Enforcing 的 Linux 发行版上，请勿从 `/home` 或 `/root` 目录注册服务；请将发布包放在 `/opt/jarmaster` 等系统目录。JarMaster 会在 `init` 或 `install` 前检测此冲突并提示迁移命令。
 
 ## 使用流程
 
@@ -157,7 +160,7 @@ sudo ./jarmaster-linux-amd64 install rabbitmq
 开发需要 Go `1.26.2`、Node.js 与 pnpm，以及 Task。
 
 ```bash
-# 启动前端开发服务器（默认代理后端 http://localhost:8555）
+# 启动前端开发服务器（默认代理后端 http://localhost:18555）
 task dev:web
 
 # 构建前端后以前台方式启动 Go 服务

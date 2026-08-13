@@ -20,7 +20,7 @@ const (
 	pass      = "114514"
 	binary    = "build/jarmaster-linux-amd64"
 	remote    = "/opt/jarmaster/jarmaster"
-	apiBase   = "http://192.168.113.128:8555"
+	apiBase   = "http://192.168.113.128:18555"
 	adminUser = "admin"
 	adminPass = "abcd@1234"
 )
@@ -58,10 +58,9 @@ chmod +x /opt/jarmaster/jarmaster
 cd /opt/jarmaster
 ./jarmaster stop 2>/dev/null || true
 ./jarmaster uninstall 2>/dev/null || true
-./jarmaster install
-./jarmaster start
+./jarmaster init
 sleep 5
-curl -sf -o /dev/null -w "jarmaster HTTP %{http_code}\n" http://127.0.0.1:8555/ || true
+curl -sf -o /dev/null -w "jarmaster HTTP %{http_code}\n" http://127.0.0.1:18555/ || true
 systemctl is-active jarmaster || true
 `)
 		fmt.Print(out)
@@ -249,7 +248,7 @@ func installRabbitmqRemote(client *ssh.Client) (string, error) {
 	// 安装可能持续数分钟，放宽 SSH 等待
 	session.Setenv("LC_ALL", "C")
 	script := `
-BASE=http://127.0.0.1:8555
+BASE=http://127.0.0.1:18555
 COOKIE=$(curl -sf --max-time 30 -c - -H 'Content-Type: application/json' -d '{"username":"admin","password":"abcd@1234"}' "$BASE/api/auth/login" | awk '/jarmaster-session/ {print $NF}')
 if [ -z "$COOKIE" ]; then
   echo "login failed" >&2

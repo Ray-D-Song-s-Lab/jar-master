@@ -48,7 +48,17 @@ func main() {
 	// 立即切换工作目录，确保后续所有初始化（资源解压、配置加载等）都在正确目录下执行
 	os.Chdir(absWorkDir)
 
-	if relaunched, err := privilegeutil.RelaunchElevatedForServiceCommand(os.Args[1:]); err != nil {
+	commandArgs := os.Args[1:]
+	autoInit := runtime.GOOS == "windows" && service.Interactive() &&
+		(len(commandArgs) == 0 || (len(commandArgs) == 2 && commandArgs[0] == "init" && commandArgs[1] == "--windows-auto-init"))
+	if autoInit {
+		commandArgs = []string{"init", "--windows-auto-init"}
+	}
+
+	if relaunched, err := privilegeutil.RelaunchElevatedForServiceCommand(commandArgs); err != nil {
+		if autoInit {
+			cli.ShowAutoInitResult(false, err.Error())
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	} else if relaunched {
@@ -73,8 +83,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	// 管理命令模式：install rabbitmq / install / uninstall / start / stop / restart / status
-	if len(os.Args) >= 3 && os.Args[1] == "install" && os.Args[2] == "rabbitmq" {
+	// 管理命令模式：init / install rabbitmq / install / uninstall / start / stop / restart / status
+	if len(commandArgs) >= 2 && commandArgs[0] == "install" && commandArgs[1] == "rabbitmq" {
 		cli.RunInstallRabbitMQ(func() error {
 			resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 			configutil.Init()
@@ -83,8 +93,33 @@ func main() {
 		return
 	}
 
-	if len(os.Args) > 1 {
-		action := os.Args[1]
+	if len(commandArgs) > 0 {
+		action := commandArgs[0]
+		if action == "init" || action == "install" {
+			if pathErr := privilegeutil.ValidateServiceInstallPath(); pathErr != nil {
+				if autoInit {
+					cli.ShowAutoInitResult(false, pathErr.Error())
+				}
+				fmt.Fprintln(os.Stderr, pathErr)
+				os.Exit(1)
+			}
+		}
+		if action == "init" {
+			address, initErr := cli.RunInit(s, cli.WaitForHTTPReady)
+			if initErr != nil {
+				if autoInit {
+					cli.ShowAutoInitResult(false, initErr.Error())
+				}
+				fmt.Fprintln(os.Stderr, initErr)
+				os.Exit(1)
+			}
+			message := "JarMaster 服务已启动，访问 " + address
+			fmt.Println(message)
+			if autoInit {
+				cli.ShowAutoInitResult(true, message)
+			}
+			return
+		}
 		err = service.Control(s, action)
 		if err != nil {
 			fmt.Printf("Service control %s failed: %v\n", action, err)

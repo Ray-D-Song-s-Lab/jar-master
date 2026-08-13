@@ -23,7 +23,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "失败: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Println("部署完成。请在浏览器访问 http://192.168.113.128:8555 手动验证 RabbitMQ 安装。")
+	fmt.Println("部署完成。请在浏览器访问 http://192.168.113.128:18555 手动验证 RabbitMQ 安装。")
 }
 
 func run() error {
@@ -47,10 +47,9 @@ chmod +x /opt/jarmaster/jarmaster
 cd /opt/jarmaster
 ./jarmaster stop 2>/dev/null || true
 ./jarmaster uninstall 2>/dev/null || true
-./jarmaster install
-./jarmaster start
+./jarmaster init
 sleep 5
-curl -sf -o /dev/null -w "jarmaster HTTP %{http_code}\n" http://127.0.0.1:8555/ || true
+curl -sf -o /dev/null -w "jarmaster HTTP %{http_code}\n" http://127.0.0.1:18555/ || true
 systemctl is-active jarmaster || true
 `)
 	fmt.Print(out)
@@ -61,7 +60,7 @@ systemctl is-active jarmaster || true
 	fmt.Println("==> 检查服务状态...")
 	check, err := runRemote(client, `
 systemctl status jarmaster --no-pager -l | tail -10
-ss -tlnp | grep 8555 || true
+ss -tlnp | grep 18555 || true
 ls -lh /opt/jarmaster/jarmaster
 test -f /opt/jarmaster/run/resources/rabbitmq/linux-amd64.zip && echo "rabbitmq zip: ok" || echo "rabbitmq zip: missing (首次启动后从 embed 解压)"
 `)
