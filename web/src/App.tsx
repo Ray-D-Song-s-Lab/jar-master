@@ -16,6 +16,8 @@ import { ManagePage } from './features/manage/manage-page.tsx'
 import { SystemFilePage } from './features/files/system-file-page.tsx'
 import { RabbitmqPage } from './features/rabbitmq/rabbitmq-page.tsx'
 import { RedisPage } from './features/redis/redis-page.tsx'
+import { MysqlPage } from './features/database/mysql-page.tsx'
+import { PostgresPage } from './features/database/postgres-page.tsx'
 import { NginxPage } from './features/nginx/nginx-page.tsx'
 import { StaticPage } from './features/static/static-page.tsx'
 import { LoginPage } from './features/auth/login-page.tsx'
@@ -48,6 +50,8 @@ function App() {
             <Route path="files" element={<SystemFilePage />} />
             <Route path="redis" element={<RedisPage />} />
             <Route path="rabbitmq" element={<RabbitmqPage />} />
+            <Route path="mysql" element={<MysqlPage />} />
+            <Route path="postgres" element={<PostgresPage />} />
             <Route path="nginx" element={<NginxPage />} />
             <Route path="static" element={<StaticPage />} />
           </Route>

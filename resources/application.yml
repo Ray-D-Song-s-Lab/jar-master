@@ -18,6 +18,22 @@ redis:
   installPath:
   user:
   password:
+mysql:
+  open: true
+  host: localhost
+  port: 3306
+  installPath:
+  dataPath:
+  user: root
+  password:
+postgres:
+  open: true
+  host: localhost
+  port: 5432
+  installPath:
+  dataPath:
+  user: postgres
+  password:
 rabbitmq:
   open: true
   host: localhost

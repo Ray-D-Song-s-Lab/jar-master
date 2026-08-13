@@ -11,6 +11,8 @@ export const CONSOLE_MENU_ITEMS: ConsoleMenuItem[] = [
   { tag: 'WarManage', name: 'War包部署', path: '/console/wars', icon: 'bi-cloud' },
   { tag: 'Redis', name: 'Redis管理', path: '/console/redis', icon: 'bi-grid' },
   { tag: 'RabbitMQ', name: 'RabbitMQ', path: '/console/rabbitmq', icon: 'bi-grid-3x3-gap' },
+  { tag: 'MySQL', name: 'MySQL', path: '/console/mysql', icon: 'bi-database' },
+  { tag: 'PostgreSQL', name: 'PostgreSQL', path: '/console/postgres', icon: 'bi-database-fill' },
   { tag: 'Nginx', name: 'Nginx管理', path: '/console/nginx', icon: 'bi-hdd-network' },
   { tag: 'File', name: '文件管理', path: '/console/files', icon: 'bi-file-earmark' },
   { tag: 'StaticDepoly', name: '静态部署', path: '/console/static', icon: 'bi-folder2-open' },

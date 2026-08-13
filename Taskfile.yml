@@ -88,6 +88,11 @@ tasks:
     cmds:
       - node scripts/prepare-embed-resources.mjs --target={{.TARGET}}
 
+  fetch-db-res:
+    desc: Download MySQL/PostgreSQL chroot bundles into resources/ (linux-amd64 only, ~310MB)
+    cmds:
+      - node scripts/fetch-db-res.mjs {{.CLI_ARGS}}
+
   build-rabbitmq-res:
     desc: Build all RabbitMQ install bundles (Windows native + Linux via Podman)
     cmds:

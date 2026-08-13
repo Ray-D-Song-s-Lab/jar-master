@@ -46,16 +46,27 @@ async function copyCommonResources(source, destination) {
   }
 }
 
-async function copyTargetBundle(component, target) {
-  const source = join(resourcesRoot, component, `${target}.zip`)
+async function copyTargetBundle(component, target, extension = 'zip') {
+  const source = join(resourcesRoot, component, `${target}.${extension}`)
   if (!(await exists(source))) {
     throw new Error(
-      `缺少 ${component} 的 ${target}.zip：${source}。请先准备该目标平台的安装包后再构建。`,
+      `缺少 ${component} 的 ${target}.${extension}：${source}。请先准备该目标平台的安装包后再构建。`,
     )
   }
   const destinationDir = join(embedRoot, component)
   await mkdir(destinationDir, { recursive: true })
-  await cp(source, join(destinationDir, `${target}.zip`))
+  await cp(source, join(destinationDir, `${target}.${extension}`))
+}
+
+// 数据库发行包每个约 150 MB，不是所有构建都需要。缺失时跳过而不是让构建失败，
+// 由 `task fetch-db-res` 按需准备。
+async function copyOptionalTargetBundle(component, target, extension) {
+  const source = join(resourcesRoot, component, `${target}.${extension}`)
+  if (!(await exists(source))) {
+    console.log(`跳过 ${component}：未找到 ${source}，该构建不含 ${component} 自动安装包。`)
+    return
+  }
+  await copyTargetBundle(component, target, extension)
 }
 
 async function main() {
@@ -73,6 +84,11 @@ async function main() {
   if (supportedTargets.has(target)) {
     await copyTargetBundle('rabbitmq', target)
     await copyTargetBundle('redis', target)
+  }
+  if (target === 'linux-amd64') {
+    // chroot 发行包只有 amd64 版本，其他目标平台不提供数据库自动安装。
+    await copyOptionalTargetBundle('mysql', target, 'tar.gz')
+    await copyOptionalTargetBundle('postgres', target, 'tar.gz')
   }
   if (target === 'linux-amd64' || target === 'windows-amd64') {
     const jreDir = join(embedRoot, 'jre')

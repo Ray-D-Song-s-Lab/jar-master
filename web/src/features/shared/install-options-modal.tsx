@@ -1,28 +1,12 @@
 import { useEffect } from 'react'
 import { Alert, Button, Form, Modal } from 'react-bootstrap'
 import { useForm } from 'react-hook-form'
+import { validateInstallPath } from './install-path.ts'
 
 export interface InstallOptions {
   installPath: string
   user: string
   password: string
-}
-
-// Erlang and the MSYS build of Redis both mishandle non-ASCII characters and
-// spaces in paths, so the same rules the backend enforces are mirrored here to
-// give immediate feedback. The backend still validates on submit.
-const CJK = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/
-// eslint-disable-next-line no-control-regex
-const NON_ASCII = /[^\x00-\x7F]/
-const WHITESPACE = /[ \t]/
-
-function validateInstallPath(value: string) {
-  const path = value.trim()
-  if (!path) return true
-  if (CJK.test(path)) return '安装路径不能包含中文'
-  if (NON_ASCII.test(path)) return '安装路径只能包含 ASCII 字符'
-  if (WHITESPACE.test(path)) return '安装路径不能包含空格'
-  return true
 }
 
 export function InstallOptionsModal({
@@ -88,7 +72,7 @@ export function InstallOptionsModal({
             <Form.Control
               placeholder={defaultPath ?? '留空使用默认路径'}
               isInvalid={Boolean(errors.installPath)}
-              {...register('installPath', { validate: validateInstallPath })}
+              {...register('installPath', { validate: value => validateInstallPath(value) })}
             />
             <Form.Control.Feedback type="invalid">{errors.installPath?.message}</Form.Control.Feedback>
             <Form.Text className="text-secondary">

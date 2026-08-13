@@ -15,6 +15,8 @@ type AppConfig struct {
 	JarMaster JarMasterConfig `yaml:"jarmaster"`
 	Redis     RedisConfig     `yaml:"redis"`
 	RabbitMQ  RabbitMQConfig  `yaml:"rabbitmq"`
+	MySQL     DatabaseConfig  `yaml:"mysql"`
+	Postgres  DatabaseConfig  `yaml:"postgres"`
 }
 
 type JarMasterConfig struct {
@@ -123,6 +125,65 @@ func (c RabbitMQConfig) VHostOrDefault() string {
 // ManagementBaseURL returns the root URL of the RabbitMQ management HTTP API.
 func (c RabbitMQConfig) ManagementBaseURL() string {
 	return "http://" + net.JoinHostPort(c.HostOrDefault(), c.ManagementPortOrDefault())
+}
+
+// DatabaseConfig describes a chroot-packaged database component. MySQL and
+// PostgreSQL are installed by the same machinery and only differ in defaults,
+// so they share one shape.
+type DatabaseConfig struct {
+	Open bool   `yaml:"open"`
+	Host string `yaml:"host"`
+	Port string `yaml:"port"`
+	// InstallPath is the chroot rootfs prefix, DataPath the persistent cluster
+	// directory. Both live outside the JarMaster working directory.
+	InstallPath string `yaml:"installPath"`
+	DataPath    string `yaml:"dataPath"`
+	User        string `yaml:"user"`
+	Password    string `yaml:"password"`
+}
+
+// HostOrDefault returns the configured host, falling back to loopback.
+func (c DatabaseConfig) HostOrDefault() string {
+	if host := strings.TrimSpace(c.Host); host != "" {
+		return host
+	}
+	return "127.0.0.1"
+}
+
+// PortOrDefault returns the configured port, falling back to the component
+// default passed by the caller.
+func (c DatabaseConfig) PortOrDefault(fallback string) string {
+	if port := strings.TrimSpace(c.Port); port != "" {
+		return port
+	}
+	return fallback
+}
+
+// InstallPathOrDefault returns the configured rootfs prefix, falling back to
+// the upstream default location.
+func (c DatabaseConfig) InstallPathOrDefault(fallback string) string {
+	if path := strings.TrimSpace(c.InstallPath); path != "" {
+		return path
+	}
+	return fallback
+}
+
+// DataPathOrDefault returns the configured data directory, falling back to the
+// upstream default location.
+func (c DatabaseConfig) DataPathOrDefault(fallback string) string {
+	if path := strings.TrimSpace(c.DataPath); path != "" {
+		return path
+	}
+	return fallback
+}
+
+// UserOrDefault returns the configured superuser, falling back to the account
+// the install script creates.
+func (c DatabaseConfig) UserOrDefault(fallback string) string {
+	if user := strings.TrimSpace(c.User); user != "" {
+		return user
+	}
+	return fallback
 }
 
 const (
@@ -274,6 +335,47 @@ func GetRabbitMQConfig() RabbitMQConfig {
 	return RabbitMQConfig{}
 }
 
+// GetMySQLConfig returns the MySQL configuration.
+func GetMySQLConfig() DatabaseConfig {
+	ensureFresh()
+
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if customConfig != nil && customConfig.MySQL.Host != "" {
+		return customConfig.MySQL
+	}
+	if defaultConfig != nil {
+		return defaultConfig.MySQL
+	}
+	return DatabaseConfig{}
+}
+
+// GetPostgresConfig returns the PostgreSQL configuration.
+func GetPostgresConfig() DatabaseConfig {
+	ensureFresh()
+
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if customConfig != nil && customConfig.Postgres.Host != "" {
+		return customConfig.Postgres
+	}
+	if defaultConfig != nil {
+		return defaultConfig.Postgres
+	}
+	return DatabaseConfig{}
+}
+
+// GetDatabaseConfig returns the configuration of the database section named by
+// the component ("mysql" or "postgres").
+func GetDatabaseConfig(section string) DatabaseConfig {
+	if section == MySQLSection {
+		return GetMySQLConfig()
+	}
+	return GetPostgresConfig()
+}
+
 // GetFullConfig returns the complete AppConfig, always reading the latest
 // file content from disk.
 func GetFullConfig() *AppConfig {
@@ -366,6 +468,12 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 			customConfig.RabbitMQ.VHost = v
 		}
 	}
+	if db, ok := data[MySQLSection].(map[string]interface{}); ok {
+		applyDatabaseSection(&customConfig.MySQL, db)
+	}
+	if db, ok := data[PostgresSection].(map[string]interface{}); ok {
+		applyDatabaseSection(&customConfig.Postgres, db)
+	}
 	dataBytes, err := yaml.Marshal(customConfig)
 	if err != nil {
 		return err
@@ -379,6 +487,67 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 		customModTime = info.ModTime()
 	}
 	return nil
+}
+
+// Section names of the database components in application.yml.
+const (
+	MySQLSection    = "mysql"
+	PostgresSection = "postgres"
+)
+
+func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
+	if v, ok := data["open"].(bool); ok {
+		target.Open = v
+	}
+	if v, ok := data["host"].(string); ok {
+		target.Host = v
+	}
+	if v, ok := data["port"].(string); ok {
+		target.Port = v
+	}
+	if v, ok := data["installPath"].(string); ok {
+		target.InstallPath = v
+	}
+	if v, ok := data["dataPath"].(string); ok {
+		target.DataPath = v
+	}
+	if v, ok := data["user"].(string); ok {
+		target.User = v
+	}
+	if v, ok := data["password"].(string); ok {
+		target.Password = v
+	}
+}
+
+func databaseSectionMap(cfg DatabaseConfig) map[string]interface{} {
+	return map[string]interface{}{
+		"open":        cfg.Open,
+		"host":        cfg.Host,
+		"port":        cfg.Port,
+		"installPath": cfg.InstallPath,
+		"dataPath":    cfg.DataPath,
+		"user":        cfg.User,
+		"password":    cfg.Password,
+	}
+}
+
+// UpdateDatabaseInstall persists the install location and port chosen for a
+// database install. It must run before the installer, which reads the paths
+// back from the configuration. The credentials are only known afterwards,
+// because the install script generates them.
+func UpdateDatabaseInstall(section, installPath, dataPath, port string) error {
+	cfg := GetDatabaseConfig(section)
+	cfg.InstallPath = installPath
+	cfg.DataPath = dataPath
+	cfg.Port = port
+	return UpdateCustomConfig(map[string]interface{}{section: databaseSectionMap(cfg)})
+}
+
+// UpdateDatabaseConnection persists the full connection settings of a database
+// component, keeping the open flag of the current configuration.
+func UpdateDatabaseConnection(section string, cfg DatabaseConfig) error {
+	cfg.Open = GetDatabaseConfig(section).Open
+	return UpdateCustomConfig(map[string]interface{}{section: databaseSectionMap(cfg)})
 }
 
 // UpdateRedisConnection persists the Redis host and port to application-custom.yml.

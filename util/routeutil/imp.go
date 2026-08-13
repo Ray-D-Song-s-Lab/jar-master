@@ -5,6 +5,7 @@ import (
 	"jarmaster-go/api/auth"
 	"jarmaster-go/api/command"
 	"jarmaster-go/api/config"
+	"jarmaster-go/api/database"
 	"jarmaster-go/api/depoly"
 	"jarmaster-go/api/depolyversion"
 	"jarmaster-go/api/device"
@@ -24,6 +25,7 @@ import (
 	"jarmaster-go/api/systemfile"
 	"jarmaster-go/api/war"
 	"jarmaster-go/api/websocket"
+	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/util/configutil"
 
 	"github.com/gin-gonic/gin"
@@ -195,6 +197,18 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/rabbitmq/bindings/list", rabbitmq.BindingListHandler)
 	r.POST(contextpath+"/api/rabbitmq/bindings/save", rabbitmq.BindingSaveHandler)
 	r.POST(contextpath+"/api/rabbitmq/bindings/delete", rabbitmq.BindingDeleteHandler)
+
+	// ========== 数据库（MySQL / PostgreSQL）状态与安装 ==========
+	for _, kind := range chrootdb.Kinds() {
+		prefix := contextpath + "/api/" + kind.Name
+		r.POST(prefix+"/status", database.StatusHandler(kind))
+		r.POST(prefix+"/install", database.InstallHandler(kind))
+		r.POST(prefix+"/install/stream", database.InstallStreamHandler(kind))
+		r.POST(prefix+"/credentials", database.CredentialsHandler(kind))
+		r.POST(prefix+"/password", database.PasswordHandler(kind))
+		r.POST(prefix+"/connection/save", database.ConnectionSaveHandler(kind))
+		r.POST(prefix+"/service", database.ServiceHandler(kind))
+	}
 
 	// ========== Phase 7：服务器监控模块（2端点的）==========
 	r.POST(contextpath+"/api/machine/detail", machine.DetailHandler)

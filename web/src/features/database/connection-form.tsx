@@ -1,0 +1,102 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button, Col, Form, Row } from 'react-bootstrap'
+import { useForm } from 'react-hook-form'
+import { useToast } from '../shared/use-toast.ts'
+import { saveDbConnection } from './api.ts'
+import type { DbMeta, DbStatus } from './api.ts'
+
+interface ConnectionValues {
+  host: string
+  port: number
+  user: string
+  password: string
+}
+
+export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatus }) {
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const { register, handleSubmit, formState: { errors } } = useForm<ConnectionValues>({
+    defaultValues: {
+      host: status.host || 'localhost',
+      port: Number(status.port) || Number(meta.defaultPort),
+      user: status.user || meta.defaultUser,
+      password: '',
+    },
+  })
+
+  const saveMutation = useMutation({
+    mutationFn: (values: ConnectionValues) =>
+      saveDbConnection(meta.kind, {
+        host: values.host.trim(),
+        port: String(values.port),
+        user: values.user.trim(),
+        password: values.password,
+      }),
+    onSuccess: async result => {
+      await queryClient.invalidateQueries({ queryKey: ['db-status', meta.kind] })
+      if (result.available) {
+        toast.success('连接配置已保存')
+      } else {
+        toast.error(`配置已保存，但仍未连通 ${meta.label}`)
+      }
+    },
+    onError: error => toast.error(error.message),
+  })
+
+  return (
+    <Form onSubmit={handleSubmit(values => saveMutation.mutate(values))}>
+      <Row>
+        <Col xs={8}>
+          <Form.Group className="mb-3">
+            <Form.Label>地址</Form.Label>
+            <Form.Control
+              placeholder="例如 localhost"
+              isInvalid={Boolean(errors.host)}
+              {...register('host', { required: '请输入地址' })}
+            />
+            <Form.Control.Feedback type="invalid">{errors.host?.message}</Form.Control.Feedback>
+          </Form.Group>
+        </Col>
+        <Col xs={4}>
+          <Form.Group className="mb-3">
+            <Form.Label>端口</Form.Label>
+            <Form.Control
+              type="number"
+              min={1}
+              max={65535}
+              isInvalid={Boolean(errors.port)}
+              {...register('port', {
+                required: '请输入端口',
+                valueAsNumber: true,
+                min: { value: 1, message: '端口必须为 1-65535 之间的数字' },
+                max: { value: 65535, message: '端口必须为 1-65535 之间的数字' },
+              })}
+            />
+            <Form.Control.Feedback type="invalid">{errors.port?.message}</Form.Control.Feedback>
+          </Form.Group>
+        </Col>
+      </Row>
+      <Row>
+        <Col xs={6}>
+          <Form.Group className="mb-3">
+            <Form.Label>用户名</Form.Label>
+            <Form.Control
+              isInvalid={Boolean(errors.user)}
+              {...register('user', { required: '请输入用户名' })}
+            />
+            <Form.Control.Feedback type="invalid">{errors.user?.message}</Form.Control.Feedback>
+          </Form.Group>
+        </Col>
+        <Col xs={6}>
+          <Form.Group className="mb-3">
+            <Form.Label>密码</Form.Label>
+            <Form.Control type="password" placeholder="留空表示不修改" {...register('password')} />
+          </Form.Group>
+        </Col>
+      </Row>
+      <Button type="submit" variant="primary" className="w-100" disabled={saveMutation.isPending}>
+        {saveMutation.isPending ? '保存中...' : '保存并重连'}
+      </Button>
+    </Form>
+  )
+}
