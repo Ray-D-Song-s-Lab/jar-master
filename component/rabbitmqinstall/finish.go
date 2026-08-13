@@ -24,7 +24,9 @@ func FinishInstall(cfg configutil.RabbitMQConfig) (FinishResult, error) {
 	if port == "" {
 		port = "5672"
 	}
-	if err := configutil.UpdateRabbitMQConnection(host, port); err != nil {
+	// The installer always provisions the management plugin on 15672 with the
+	// guest account, so a fresh install can be managed without extra input.
+	if err := configutil.UpdateRabbitMQConnection(host, port, "15672", "guest", "guest", cfg.VHostOrDefault()); err != nil {
 		return FinishResult{}, fmt.Errorf("保存配置失败: %w", err)
 	}
 	result := FinishResult{

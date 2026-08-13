@@ -7,6 +7,8 @@ import (
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/rabbitmqutil"
 	"jarmaster-go/util/resultutil"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -29,8 +31,14 @@ func StatusHandler(c *gin.Context) {
 	result := resultutil.OkResult()
 	result.Add("open", cfg.Open)
 	result.Add("available", available)
+	// Probing the management API costs an HTTP round trip, so only try it when
+	// the broker itself already answered on the AMQP port.
+	result.Add("managementAvailable", available && rabbitmqutil.CheckManagement())
 	result.Add("host", cfg.Host)
 	result.Add("port", cfg.Port)
+	result.Add("managementPort", cfg.ManagementPortOrDefault())
+	result.Add("user", cfg.User)
+	result.Add("vhost", cfg.VHostOrDefault())
 	result.Add("canInstall", rabbitmqinstall.CanInstall())
 	result.Add("installed", rabbitmqinstall.IsInstalled())
 	result.Add("platform", rabbitmqinstall.PlatformName())
@@ -141,21 +149,56 @@ func ConnectionSaveHandler(c *gin.Context) {
 		return
 	}
 	paramMap := resultutil.GetParamMap(c)
-	host := common.GetString(paramMap, "host")
-	port := common.GetString(paramMap, "port")
+	host := strings.TrimSpace(common.GetString(paramMap, "host"))
+	port := strings.TrimSpace(common.GetString(paramMap, "port"))
+	managementPort := strings.TrimSpace(common.GetString(paramMap, "managementPort"))
+	user := strings.TrimSpace(common.GetString(paramMap, "user"))
+	vhost := strings.TrimSpace(common.GetString(paramMap, "vhost"))
 	if host == "" || port == "" {
 		resultutil.ErrorResultWithMsg("host 和 port 不能为空").WriteJSON(c)
 		return
 	}
-	if err := configutil.UpdateRabbitMQConnection(host, port); err != nil {
+	if !validPort(port) {
+		resultutil.ErrorResultWithMsg("AMQP 端口必须为 1-65535 之间的数字").WriteJSON(c)
+		return
+	}
+	if managementPort == "" {
+		managementPort = "15672"
+	}
+	if !validPort(managementPort) {
+		resultutil.ErrorResultWithMsg("管理端口必须为 1-65535 之间的数字").WriteJSON(c)
+		return
+	}
+	if user == "" {
+		user = "guest"
+	}
+	if vhost == "" {
+		vhost = "/"
+	}
+	// An empty password means "keep the stored one", so the frontend never has
+	// to echo the secret back.
+	password := common.GetString(paramMap, "password")
+	if password == "" {
+		password = cfg.Password
+	}
+	if err := configutil.UpdateRabbitMQConnection(host, port, managementPort, user, password, vhost); err != nil {
 		resultutil.ErrorResultWithMsg("保存配置失败").WriteJSON(c)
 		return
 	}
 	available := rabbitmqutil.CheckConnect()
 	result := resultutil.OkResult()
 	result.Add("available", available)
+	result.Add("managementAvailable", available && rabbitmqutil.CheckManagement())
 	result.Add("host", host)
 	result.Add("port", port)
+	result.Add("managementPort", managementPort)
+	result.Add("user", user)
+	result.Add("vhost", vhost)
 	result.Add("delayedPluginEnabled", rabbitmqutil.IsDelayedPluginEnabled())
 	result.WriteJSON(c)
+}
+
+func validPort(port string) bool {
+	value, err := strconv.Atoi(port)
+	return err == nil && value >= 1 && value <= 65535
 }

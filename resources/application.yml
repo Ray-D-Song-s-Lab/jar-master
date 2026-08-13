@@ -21,6 +21,7 @@ rabbitmq:
   open: true
   host: localhost
   port: 5672
+  managementPort: 15672
   user: guest
   password: guest
   vhost: /

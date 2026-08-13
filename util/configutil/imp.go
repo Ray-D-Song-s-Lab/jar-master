@@ -3,6 +3,7 @@ package configutil
 import (
 	"gopkg.in/yaml.v3"
 	"jarmaster-go/util/logutil"
+	"net"
 	"os"
 	"strconv"
 	"sync"
@@ -39,12 +40,51 @@ type RedisConfig struct {
 }
 
 type RabbitMQConfig struct {
-	Open     bool   `yaml:"open"`
-	Host     string `yaml:"host"`
-	Port     string `yaml:"port"`
-	User     string `yaml:"user"`
-	Password string `yaml:"password"`
-	VHost    string `yaml:"vhost"`
+	Open           bool   `yaml:"open"`
+	Host           string `yaml:"host"`
+	Port           string `yaml:"port"`
+	ManagementPort string `yaml:"managementPort"`
+	User           string `yaml:"user"`
+	Password       string `yaml:"password"`
+	VHost          string `yaml:"vhost"`
+}
+
+// HostOrDefault returns the configured host, falling back to loopback.
+func (c RabbitMQConfig) HostOrDefault() string {
+	if c.Host == "" {
+		return "127.0.0.1"
+	}
+	return c.Host
+}
+
+// PortOrDefault returns the configured AMQP port, falling back to 5672.
+func (c RabbitMQConfig) PortOrDefault() string {
+	if c.Port == "" {
+		return "5672"
+	}
+	return c.Port
+}
+
+// ManagementPortOrDefault returns the configured management port, falling
+// back to the plugin default 15672.
+func (c RabbitMQConfig) ManagementPortOrDefault() string {
+	if c.ManagementPort == "" {
+		return "15672"
+	}
+	return c.ManagementPort
+}
+
+// VHostOrDefault returns the configured virtual host, falling back to "/".
+func (c RabbitMQConfig) VHostOrDefault() string {
+	if c.VHost == "" {
+		return "/"
+	}
+	return c.VHost
+}
+
+// ManagementBaseURL returns the root URL of the RabbitMQ management HTTP API.
+func (c RabbitMQConfig) ManagementBaseURL() string {
+	return "http://" + net.JoinHostPort(c.HostOrDefault(), c.ManagementPortOrDefault())
 }
 
 const (
@@ -266,6 +306,9 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 		if v, ok := mq["port"].(string); ok {
 			customConfig.RabbitMQ.Port = v
 		}
+		if v, ok := mq["managementPort"].(string); ok {
+			customConfig.RabbitMQ.ManagementPort = v
+		}
 		if v, ok := mq["password"].(string); ok {
 			customConfig.RabbitMQ.Password = v
 		}
@@ -304,17 +347,19 @@ func UpdateRedisConnection(host, port string) error {
 	})
 }
 
-// UpdateRabbitMQConnection persists RabbitMQ host and port.
-func UpdateRabbitMQConnection(host, port string) error {
+// UpdateRabbitMQConnection persists the RabbitMQ connection settings,
+// including the management API port and credentials.
+func UpdateRabbitMQConnection(host, port, managementPort, user, password, vhost string) error {
 	cfg := GetRabbitMQConfig()
 	return UpdateCustomConfig(map[string]interface{}{
 		"rabbitmq": map[string]interface{}{
-			"open":     cfg.Open,
-			"host":     host,
-			"port":     port,
-			"user":     cfg.User,
-			"password": cfg.Password,
-			"vhost":    cfg.VHost,
+			"open":           cfg.Open,
+			"host":           host,
+			"port":           port,
+			"managementPort": managementPort,
+			"user":           user,
+			"password":       password,
+			"vhost":          vhost,
 		},
 	})
 }

@@ -179,6 +179,23 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/rabbitmq/install/stream", rabbitmq.InstallStreamHandler)
 	r.POST(contextpath+"/api/rabbitmq/connection/save", rabbitmq.ConnectionSaveHandler)
 
+	// ========== RabbitMQ 管理接口（15端点） ==========
+	r.POST(contextpath+"/api/rabbitmq/overview", rabbitmq.OverviewHandler)
+	r.POST(contextpath+"/api/rabbitmq/vhosts", rabbitmq.VHostListHandler)
+	r.POST(contextpath+"/api/rabbitmq/queues/list", rabbitmq.QueueListHandler)
+	r.POST(contextpath+"/api/rabbitmq/queues/detail", rabbitmq.QueueDetailHandler)
+	r.POST(contextpath+"/api/rabbitmq/queues/save", rabbitmq.QueueSaveHandler)
+	r.POST(contextpath+"/api/rabbitmq/queues/delete", rabbitmq.QueueDeleteHandler)
+	r.POST(contextpath+"/api/rabbitmq/queues/purge", rabbitmq.QueuePurgeHandler)
+	r.POST(contextpath+"/api/rabbitmq/queues/messages", rabbitmq.QueueMessagesHandler)
+	r.POST(contextpath+"/api/rabbitmq/exchanges/list", rabbitmq.ExchangeListHandler)
+	r.POST(contextpath+"/api/rabbitmq/exchanges/save", rabbitmq.ExchangeSaveHandler)
+	r.POST(contextpath+"/api/rabbitmq/exchanges/delete", rabbitmq.ExchangeDeleteHandler)
+	r.POST(contextpath+"/api/rabbitmq/exchanges/publish", rabbitmq.ExchangePublishHandler)
+	r.POST(contextpath+"/api/rabbitmq/bindings/list", rabbitmq.BindingListHandler)
+	r.POST(contextpath+"/api/rabbitmq/bindings/save", rabbitmq.BindingSaveHandler)
+	r.POST(contextpath+"/api/rabbitmq/bindings/delete", rabbitmq.BindingDeleteHandler)
+
 	// ========== Phase 7：服务器监控模块（2端点的）==========
 	r.POST(contextpath+"/api/machine/detail", machine.DetailHandler)
 	r.POST(contextpath+"/api/machine/refresh", machine.RefreshHandler)

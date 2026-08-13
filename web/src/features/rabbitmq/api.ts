@@ -5,8 +5,12 @@ import { getApiBaseUrl, getSessionAuthorization } from '../../api/device-target.
 export interface RabbitmqStatus {
   open: boolean
   available: boolean
+  managementAvailable: boolean
   host: string
   port: string
+  managementPort: string
+  user: string
+  vhost: string
   canInstall: boolean
   installed: boolean
   platform?: string
@@ -16,12 +20,185 @@ export interface RabbitmqStatus {
   delayedPluginEnabled: boolean
 }
 
+export interface RabbitmqConnection {
+  host: string
+  port: string
+  managementPort: string
+  user: string
+  /** 留空表示沿用已保存的密码 */
+  password: string
+  vhost: string
+}
+
 export const getRabbitmqStatus = () => post<RabbitmqStatus>('api/rabbitmq/status')
-export const saveRabbitmqConnection = (host: string, port: string) =>
-  post<{ available: boolean; host: string; port: string; delayedPluginEnabled: boolean }>(
-    'api/rabbitmq/connection/save',
-    { host, port },
-  )
+
+export const saveRabbitmqConnection = (connection: RabbitmqConnection) =>
+  post<{
+    available: boolean
+    managementAvailable: boolean
+    host: string
+    port: string
+    managementPort: string
+    delayedPluginEnabled: boolean
+  }>('api/rabbitmq/connection/save', connection)
+
+// ========== 管理接口 ==========
+
+export interface RabbitmqOverview {
+  rabbitmq_version?: string
+  erlang_version?: string
+  product_name?: string
+  product_version?: string
+  cluster_name?: string
+  node?: string
+  management_version?: string
+  object_totals?: {
+    connections?: number
+    channels?: number
+    consumers?: number
+    exchanges?: number
+    queues?: number
+  }
+  queue_totals?: {
+    messages?: number
+    messages_ready?: number
+    messages_unacknowledged?: number
+  }
+  message_stats?: {
+    publish?: number
+    publish_details?: { rate?: number }
+    deliver_get?: number
+    deliver_get_details?: { rate?: number }
+    ack?: number
+    ack_details?: { rate?: number }
+  }
+}
+
+export interface RabbitmqNode {
+  name: string
+  type?: string
+  running?: boolean
+  uptime?: number
+  mem_used?: number
+  mem_limit?: number
+  disk_free?: number
+  fd_used?: number
+  fd_total?: number
+  proc_used?: number
+  proc_total?: number
+}
+
+export interface RabbitmqVHost {
+  name: string
+  description?: string
+  messages?: number
+}
+
+export interface RabbitmqQueue {
+  name: string
+  vhost: string
+  state?: string
+  durable?: boolean
+  auto_delete?: boolean
+  exclusive?: boolean
+  messages?: number
+  messages_ready?: number
+  messages_unacknowledged?: number
+  consumers?: number
+  memory?: number
+  node?: string
+}
+
+export interface RabbitmqExchange {
+  name: string
+  vhost: string
+  type: string
+  durable?: boolean
+  auto_delete?: boolean
+  internal?: boolean
+}
+
+export interface RabbitmqBinding {
+  source: string
+  vhost: string
+  destination: string
+  destination_type: string
+  routing_key: string
+  properties_key?: string
+  arguments?: Record<string, unknown>
+}
+
+export interface RabbitmqMessage {
+  payload: string
+  payload_bytes?: number
+  payload_encoding?: string
+  routing_key?: string
+  exchange?: string
+  redelivered?: boolean
+  message_count?: number
+  properties?: Record<string, unknown>
+}
+
+export const getRabbitmqOverview = () =>
+  post<{ overview: RabbitmqOverview; nodes: RabbitmqNode[] }>('api/rabbitmq/overview')
+
+export const listVhosts = () =>
+  post<{ rows: RabbitmqVHost[]; current: string }>('api/rabbitmq/vhosts')
+
+export const listQueues = (vhost: string) =>
+  post<{ rows: RabbitmqQueue[] }>('api/rabbitmq/queues/list', { vhost })
+
+export const getQueue = (vhost: string, name: string) =>
+  post<{ obj: RabbitmqQueue }>('api/rabbitmq/queues/detail', { vhost, name })
+
+export const createQueue = (input: { vhost: string; name: string; durable: boolean; autoDelete: boolean }) =>
+  post<unknown>('api/rabbitmq/queues/save', input)
+
+export const deleteQueue = (vhost: string, name: string) =>
+  post<unknown>('api/rabbitmq/queues/delete', { vhost, name })
+
+export const purgeQueue = (vhost: string, name: string) =>
+  post<unknown>('api/rabbitmq/queues/purge', { vhost, name })
+
+export const getQueueMessages = (vhost: string, name: string, count: number) =>
+  post<{ rows: RabbitmqMessage[] }>('api/rabbitmq/queues/messages', { vhost, name, count })
+
+export const listExchanges = (vhost: string) =>
+  post<{ rows: RabbitmqExchange[] }>('api/rabbitmq/exchanges/list', { vhost })
+
+export const createExchange = (input: {
+  vhost: string
+  name: string
+  type: string
+  durable: boolean
+  autoDelete: boolean
+  internal: boolean
+}) => post<unknown>('api/rabbitmq/exchanges/save', input)
+
+export const deleteExchange = (vhost: string, name: string) =>
+  post<unknown>('api/rabbitmq/exchanges/delete', { vhost, name })
+
+export const publishMessage = (input: { vhost: string; exchange: string; routingKey: string; payload: string }) =>
+  post<{ routed: boolean }>('api/rabbitmq/exchanges/publish', input)
+
+export const listBindings = (vhost: string) =>
+  post<{ rows: RabbitmqBinding[] }>('api/rabbitmq/bindings/list', { vhost })
+
+export const createBinding = (input: {
+  vhost: string
+  source: string
+  destination: string
+  destinationType: string
+  routingKey: string
+}) => post<unknown>('api/rabbitmq/bindings/save', input)
+
+export const deleteBinding = (input: {
+  vhost: string
+  source: string
+  destination: string
+  destinationType: string
+  propertiesKey: string
+}) => post<unknown>('api/rabbitmq/bindings/delete', input)
 export interface RabbitmqInstallResult {
   available: boolean
   host: string

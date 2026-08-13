@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Badge, Button, Card, Form, Spinner, Stack } from 'react-bootstrap'
-import { useForm } from 'react-hook-form'
+import { Alert, Badge, Button, Card, Stack } from 'react-bootstrap'
 import { useState } from 'react'
 import { ApiError } from '../../api/error.ts'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useToast } from '../shared/use-toast.ts'
-import { getRabbitmqStatus, installRabbitmq, saveRabbitmqConnection } from './api.ts'
+import { getRabbitmqStatus, installRabbitmq } from './api.ts'
 import type { RabbitmqStatus } from './api.ts'
+import { ConnectionForm } from './connection-form.tsx'
+import { ManagementConsole } from './management-console.tsx'
 
 function StatusTags({ status }: { status: RabbitmqStatus }) {
   return (
     <Stack gap={2} className="mt-3 small">
       <div><span className="text-secondary">连接状态：</span>{status.available ? <Badge bg="success">可用</Badge> : <Badge bg="warning">不可用</Badge>}</div>
+      <div><span className="text-secondary">管理接口：</span>{status.managementAvailable ? <Badge bg="success">可用</Badge> : <Badge bg="warning">不可用</Badge>}</div>
       <div><span className="text-secondary">组件安装：</span>{status.installed ? <Badge bg="primary">已安装</Badge> : <Badge bg="secondary">未安装</Badge>}</div>
       <div><span className="text-secondary">延时消息插件：</span>{status.delayedPluginEnabled ? <Badge bg="success">已启用</Badge> : <Badge bg="secondary">未启用</Badge>}</div>
       <div><span className="text-secondary">平台：</span>{status.target ?? status.platform ?? '-'}</div>
@@ -83,25 +86,9 @@ function InstallPanel({
 }
 
 function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
-  const toast = useToast()
-  const queryClient = useQueryClient()
-  const { register, handleSubmit, formState: { errors } } = useForm<{ host: string; port: number }>({
-    defaultValues: { host: status.host || 'localhost', port: Number(status.port) || 5672 },
-  })
-
-  const reconnectMutation = useMutation({
-    mutationFn: (values: { host: string; port: number }) =>
-      saveRabbitmqConnection(values.host.trim(), String(values.port)),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['rabbitmq-status'] })
-      toast.success('连接配置已保存')
-    },
-    onError: error => toast.error(error.message),
-  })
-
   return (
     <div className="d-flex h-100 align-items-center justify-content-center p-4">
-      <Card className="w-100" style={{ maxWidth: 520 }}>
+      <Card className="w-100" style={{ maxWidth: 620 }}>
         <Card.Header>RabbitMQ 状态</Card.Header>
         <Card.Body>
           <div className="text-center mb-4">
@@ -109,18 +96,9 @@ function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
             <p className="text-secondary mb-0">当前侦测地址：{status.host}:{status.port}</p>
           </div>
           <StatusTags status={status} />
-          <Form className="mt-4" onSubmit={handleSubmit(values => reconnectMutation.mutate(values))}>
-            <Form.Group className="mb-3">
-              <Form.Label>地址</Form.Label>
-              <Form.Control placeholder="localhost" isInvalid={Boolean(errors.host)} {...register('host', { required: '请输入地址' })} />
-              <Form.Control.Feedback type="invalid">{errors.host?.message}</Form.Control.Feedback>
-            </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label>端口</Form.Label>
-              <Form.Control type="number" isInvalid={Boolean(errors.port)} {...register('port', { required: true, valueAsNumber: true, min: 1, max: 65535 })} />
-            </Form.Group>
-            <Button type="submit" variant="primary" className="w-100" disabled={reconnectMutation.isPending}>保存并重连</Button>
-          </Form>
+          <div className="mt-4">
+            <ConnectionForm status={status} />
+          </div>
           <div className="text-center text-secondary my-3"><span className="px-2 bg-white">或</span><hr className="mt-n3" /></div>
           <p className="text-secondary text-center small">
             {status.installed
@@ -139,24 +117,30 @@ function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
   )
 }
 
-function AvailablePanel({ status }: { status: RabbitmqStatus }) {
+function ManagementUnavailablePanel({ status }: { status: RabbitmqStatus }) {
   return (
     <div className="d-flex h-100 align-items-center justify-content-center p-4">
-      <Card className="w-100" style={{ maxWidth: 520 }}>
-        <Card.Header>RabbitMQ 状态</Card.Header>
+      <Card className="w-100" style={{ maxWidth: 620 }}>
+        <Card.Header>RabbitMQ 管理接口</Card.Header>
         <Card.Body>
           <div className="text-center mb-4">
-            <h5 className="text-success">RabbitMQ 服务可用</h5>
-            <p className="text-secondary mb-0">{status.host}:{status.port}</p>
+            <h5 className="text-warning">Broker 已连通，但管理接口不可达</h5>
+            <p className="text-secondary mb-0">
+              管理地址：{status.host}:{status.managementPort}
+            </p>
           </div>
+          <Alert variant="warning" className="small mb-0">
+            <div className="fw-semibold mb-1">可按以下顺序排查：</div>
+            <ol className="mb-0 ps-3">
+              <li>确认 rabbitmq_management 插件已启用（rabbitmq-plugins enable rabbitmq_management）</li>
+              <li>确认管理端口（默认 15672）已监听且未被防火墙拦截</li>
+              <li>确认用户名与密码正确；默认的 guest 账号只允许从本机访问</li>
+              <li>插件启用后管理端口可能比 AMQP 端口晚就绪，可稍候重试</li>
+            </ol>
+          </Alert>
           <StatusTags status={status} />
           <div className="mt-4">
-            <InstallPanel
-              status={status}
-              buttonLabel="重新安装"
-              pendingLabel="安装中，冷启动约 3–4 分钟…"
-              onSuccessMessage="操作完成"
-            />
+            <ConnectionForm status={status} />
           </div>
         </Card.Body>
       </Card>
@@ -165,14 +149,10 @@ function AvailablePanel({ status }: { status: RabbitmqStatus }) {
 }
 
 export function RabbitmqPage() {
-  const statusQuery = useQuery({ queryKey: ['rabbitmq-status'], queryFn: getRabbitmqStatus, refetchInterval: 10000 })
+  const statusQuery = useQuery({ queryKey: ['rabbitmq-status'], queryFn: getRabbitmqStatus, refetchInterval: 30000 })
 
   if (statusQuery.isLoading) {
-    return (
-      <div className="d-flex h-100 align-items-center justify-content-center">
-        <Spinner animation="border" />
-      </div>
-    )
+    return <CenteredSpin variant="page" />
   }
 
   if (statusQuery.isError || !statusQuery.data) {
@@ -184,9 +164,13 @@ export function RabbitmqPage() {
     return <Alert variant="info" className="m-4">RabbitMQ 管理未开启</Alert>
   }
 
-  if (status.available) {
-    return <AvailablePanel status={status} />
+  if (!status.available) {
+    return <UnavailablePanel status={status} />
   }
 
-  return <UnavailablePanel status={status} />
+  if (!status.managementAvailable) {
+    return <ManagementUnavailablePanel status={status} />
+  }
+
+  return <ManagementConsole status={status} />
 }
