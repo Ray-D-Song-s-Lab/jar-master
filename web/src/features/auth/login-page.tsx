@@ -30,49 +30,47 @@ export function LoginPage() {
   })
 
   return (
-    <main className="page page-center flex-fill p-4">
-      <div className="container-tight">
-        <Card className="card-md">
-          <Card.Body>
-            <h2 className="text-center mb-1">JarMaster</h2>
-            <p className="text-secondary text-center mb-4">请输入账号密码登录</p>
-            <Form onSubmit={handleSubmit(values => loginMutation.mutate(values))}>
-              <Form.Group className="mb-3" controlId="username">
-                <Form.Label>用户名</Form.Label>
-                <div className="input-group">
-                  <span className="input-group-text"><i className="bi bi-person" /></span>
-                  <Form.Control
-                    autoComplete="username"
-                    autoFocus
-                    isInvalid={Boolean(errors.username)}
-                    {...register('username', { required: '请输入用户名' })}
-                  />
-                  <Form.Control.Feedback type="invalid">{errors.username?.message}</Form.Control.Feedback>
-                </div>
-              </Form.Group>
-              <Form.Group className="mb-3" controlId="password">
-                <Form.Label>密码</Form.Label>
-                <div className="input-group">
-                  <span className="input-group-text"><i className="bi bi-lock" /></span>
-                  <Form.Control
-                    type="password"
-                    autoComplete="current-password"
-                    isInvalid={Boolean(errors.password)}
-                    {...register('password', { required: '请输入密码' })}
-                  />
-                  <Form.Control.Feedback type="invalid">{errors.password?.message}</Form.Control.Feedback>
-                </div>
-              </Form.Group>
-              <Button type="submit" variant="primary" className="w-100" disabled={loginMutation.isPending}>
-                {loginMutation.isPending ? '登录中...' : '登录'}
-              </Button>
-            </Form>
-            {loginMutation.error && (
-              <Alert variant="danger" className="mt-3 mb-0">{loginMutation.error.message}</Alert>
-            )}
-          </Card.Body>
-        </Card>
-      </div>
+    <main className="min-vh-100 d-flex align-items-center justify-content-center bg-light p-4">
+      <Card className="w-100 shadow-sm" style={{ maxWidth: 420 }}>
+        <Card.Body>
+          <h3 className="text-center mb-1">JarMaster</h3>
+          <p className="text-secondary text-center mb-4">请输入账号密码登录</p>
+          <Form onSubmit={handleSubmit(values => loginMutation.mutate(values))}>
+            <Form.Group className="mb-3" controlId="username">
+              <Form.Label>用户名</Form.Label>
+              <div className="input-group">
+                <span className="input-group-text"><i className="bi bi-person" /></span>
+                <Form.Control
+                  autoComplete="username"
+                  autoFocus
+                  isInvalid={Boolean(errors.username)}
+                  {...register('username', { required: '请输入用户名' })}
+                />
+                <Form.Control.Feedback type="invalid">{errors.username?.message}</Form.Control.Feedback>
+              </div>
+            </Form.Group>
+            <Form.Group className="mb-3" controlId="password">
+              <Form.Label>密码</Form.Label>
+              <div className="input-group">
+                <span className="input-group-text"><i className="bi bi-lock" /></span>
+                <Form.Control
+                  type="password"
+                  autoComplete="current-password"
+                  isInvalid={Boolean(errors.password)}
+                  {...register('password', { required: '请输入密码' })}
+                />
+                <Form.Control.Feedback type="invalid">{errors.password?.message}</Form.Control.Feedback>
+              </div>
+            </Form.Group>
+            <Button type="submit" variant="primary" className="w-100" disabled={loginMutation.isPending}>
+              {loginMutation.isPending ? '登录中...' : '登录'}
+            </Button>
+          </Form>
+          {loginMutation.error && (
+            <Alert variant="danger" className="mt-3 mb-0">{loginMutation.error.message}</Alert>
+          )}
+        </Card.Body>
+      </Card>
     </main>
   )
 }

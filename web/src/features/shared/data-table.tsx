@@ -70,13 +70,13 @@ export function DataTable<T extends object>({
     <div className="position-relative">
       {loading && (
         <div
-          className="position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center bg-surface bg-opacity-75"
+          className="position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center bg-white bg-opacity-75"
           style={{ zIndex: 1 }}
         >
           <Spinner animation="border" />
         </div>
       )}
-      <Table responsive hover size={size} className="table-vcenter">
+      <Table responsive striped hover size={size}>
         <thead>
           <tr>
             {rowSelection && (
@@ -101,11 +101,8 @@ export function DataTable<T extends object>({
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length + (rowSelection ? 1 : 0)} className="p-0">
-                <div className="empty py-4">
-                  <div className="empty-icon"><i className="bi bi-inbox fs-1" /></div>
-                  <p className="empty-subtitle text-secondary mb-0">{locale?.emptyText ?? '暂无数据'}</p>
-                </div>
+              <td colSpan={columns.length + (rowSelection ? 1 : 0)} className="text-center text-muted py-4">
+                {locale?.emptyText ?? '暂无数据'}
               </td>
             </tr>
           ) : rows.map((record, index) => {
@@ -140,10 +137,7 @@ export function DataTable<T extends object>({
         </tbody>
       </Table>
       {pagination && totalPages > 1 && (
-        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 border-top pt-3">
-          <span className="text-secondary">共 {pagination.total} 条</span>
-          <Pagination className="m-0">{paginationItems}</Pagination>
-        </div>
+        <Pagination className="justify-content-end">{paginationItems}</Pagination>
       )}
     </div>
   )

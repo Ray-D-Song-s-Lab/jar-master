@@ -1,0 +1,33 @@
+@import "bootstrap/dist/css/bootstrap.min.css";
+@import "bootstrap-icons/font/bootstrap-icons.css";
+
+:root {
+  --bs-primary: #1677ff;
+  --bs-primary-rgb: 22, 119, 255;
+  --bs-border-radius: 6px;
+}
+
+html,
+body,
+#root {
+  min-width: 320px;
+  min-height: 100vh;
+  height: 100%;
+  margin: 0;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
+.log-output {
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.console-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

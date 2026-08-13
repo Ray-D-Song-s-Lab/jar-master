@@ -14,14 +14,12 @@ const statusText: Record<ErrorPageProps['status'], string> = {
 
 export function ErrorPage({ status, title }: ErrorPageProps) {
   return (
-    <div className="empty flex-fill">
-      <div className="empty-header">{statusText[status]}</div>
-      <p className="empty-title">{title}</p>
-      <div className="empty-action">
-        <Link to="/console">
-          <Button variant="primary">返回控制台</Button>
-        </Link>
-      </div>
+    <div className="d-flex flex-column align-items-center justify-content-center flex-fill py-5">
+      <h1 className="display-1 text-muted mb-3">{statusText[status]}</h1>
+      <p className="fs-5 text-secondary mb-4">{title}</p>
+      <Link to="/console">
+        <Button variant="primary">返回控制台</Button>
+      </Link>
     </div>
   )
 }

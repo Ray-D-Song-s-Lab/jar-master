@@ -65,7 +65,7 @@ export function MessagesModal({
                   {message.redelivered && <Badge bg="warning">重投递</Badge>}
                 </Card.Header>
                 <Card.Body className="p-0">
-                  <pre className="mb-0 overflow-auto small" style={{ maxHeight: 200 }}>
+                  <pre className="mb-0 overflow-auto bg-light p-3 small" style={{ maxHeight: 200 }}>
                     {message.payload}
                   </pre>
                 </Card.Body>
