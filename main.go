@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/kardianos/service"
 	"jarmaster-go/cli"
+	"jarmaster-go/component/jreinstall"
 	"jarmaster-go/filter"
 	"jarmaster-go/svc"
 	"jarmaster-go/util/commonutil"
@@ -105,7 +106,14 @@ func main() {
 			}
 		}
 		if action == "init" {
-			address, initErr := cli.RunInit(s, cli.WaitForHTTPReady)
+			address, initErr := cli.RunInit(s, func() error {
+				resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
+				message, err := jreinstall.Install()
+				if message != "" {
+					fmt.Println(message)
+				}
+				return err
+			}, cli.WaitForHTTPReady)
 			if initErr != nil {
 				if autoInit {
 					cli.ShowAutoInitResult(false, initErr.Error())

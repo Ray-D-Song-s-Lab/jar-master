@@ -16,7 +16,7 @@ JarMaster 是一个面向服务器的 Web 管理工具，用于部署和维护 J
 ## 系统要求
 
 - Linux amd64、Linux arm64 或 Windows amd64
-- 已安装 Java，并正确设置 `JAVA_HOME`。Jar/War 部署依赖该环境变量。
+- Windows amd64、Linux amd64 发布包自带 Eclipse Temurin JRE 8 与 JRE 17，无需预装 Java。Linux arm64 当前需配置外部 Java。
 - Linux 上以 `root` 身份运行（服务也会配置为 `root` 用户），以便管理服务、文件和防火墙。
 - 运行账户应能访问待部署应用、Nginx 和系统服务所在的目录。
 
@@ -31,22 +31,13 @@ JarMaster 是一个面向服务器的 Web 管理工具，用于部署和维护 J
    chmod +x jarmaster-linux-amd64
    ```
 
-3. 确认 Java 环境。例如 Linux：
-
-   ```bash
-   export JAVA_HOME=/path/to/jdk
-   java -version
-   ```
-
-   如果通过 systemd 运行，请同时在服务环境中设置 `JAVA_HOME`，而非只在交互式终端设置。
-
-4. 初始化并启动系统服务：
+3. 初始化并启动系统服务：
 
    ```bash
    sudo ./jarmaster-linux-amd64 init
    ```
 
-5. 默认访问地址为 `http://<服务器地址>:18555/`。初始登录账号为 `admin`，密码为 `abcd@1234`。**请在首次登录后立即修改密码。**
+4. 默认访问地址为 `http://<服务器地址>:18555/`。初始登录账号为 `admin`，密码为 `abcd@1234`。**请在首次登录后立即修改密码。**
 
 程序启动后会创建以下运行目录：
 
@@ -57,6 +48,8 @@ run/
 │   └── application-custom.yml  # 用户覆盖配置；首次启动时自动生成
 └── webapp/                    # React 管理界面及静态部署目录
     └── static/                # 通过“静态部署”上传的站点文件
+├── components/
+│   └── jre/                    # x64 平台 init 时解压的 JRE 8 与 JRE 17
 ```
 
 升级发布包时，`application-custom.yml` 会被保留；默认配置和前端静态资源会更新。请备份 `run/` 下的重要运行数据后再升级。
@@ -139,6 +132,7 @@ Windows 可以直接双击 `jarmaster-windows-amd64.exe`：接受 UAC 提示后�
 
 1. 登录后先在“服务器监控”检查目标机器状态。
 2. 在“Jar包部署”或“War包部署”创建项目，填写部署目录、服务名与端口等信息。
+   默认使用内置 JRE 17；旧应用可选择内置 JRE 8。选择“自定义 Java 路径”时，可填写 JRE/JDK 目录或 `java` 可执行文件路径。
 3. 上传构建产物并执行安装或替换启动；在项目详情中查看运行日志、备份和版本。
 4. 需要外部访问时，在“动态代理”或 Nginx 管理中配置入口，并按需添加防火墙规则。
 5. 通过“服务管理”“SSH终端”“文件管理”完成日常运维；执行命令或修改系统文件前请确认目标和权限。
@@ -196,7 +190,7 @@ scripts/      构建与资源准备脚本
 
 ## 故障排查
 
-- **无法启动或部署失败**：检查 `JAVA_HOME` 是否在当前进程/系统服务环境中可用，并确认 `java -version` 可执行。
+- **无法启动或部署失败**：确认已执行 `jarmaster init` 以解压内置 JRE，并检查项目选择的 Java 运行时；Linux arm64 请填写外部 Java 路径或设置 `JAVA_HOME`。
 - **无法登录**：检查 `run/resources/application-custom.yml` 中的用户名和密码，以及访问的上下文路径是否正确。
 - **页面打开但接口失败**：确认服务端口已放行、反向代理保留了配置的 `contextpath`，并查看服务日志。
 - **Linux 权限错误**：以 `root` 身份运行，并确认部署目录、服务管理和防火墙操作具有相应权限。

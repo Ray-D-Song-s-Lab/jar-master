@@ -16,6 +16,7 @@ export interface Project {
   sortNum: string
   groupGuid: string
   javaHome: string
+  javaRuntime: string
   needWatch: string
 }
 

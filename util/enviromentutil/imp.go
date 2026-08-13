@@ -27,11 +27,10 @@ const (
 var (
 	// 替换 UnSupportSystemException
 	ErrUnsupportedSystem = fmt.Errorf("unsupported operating system")
-	// 替换 LostJavaHomeConfigException
-	ErrJavaHomeNotSet = fmt.Errorf("JAVA_HOME environment variable is not set")
 )
 
-// CheckEnvInstall 检查运行环境（部署平台 + JAVA_HOME）
+// CheckEnvInstall checks the host platform. Java is resolved per deployed
+// project, normally from JarMaster's bundled JRE, so JAVA_HOME is optional.
 func CheckEnvInstall() error {
 	platform := GetDepolyPlatform()
 	if platform == UnDefined {
@@ -39,11 +38,11 @@ func CheckEnvInstall() error {
 	}
 	logutil.Info("【DepolyPlatform】：%s", platform)
 
-	javaHome := GetJavaHome()
-	if javaHome == "" {
-		return ErrJavaHomeNotSet
+	if javaHome := GetJavaHome(); javaHome != "" {
+		logutil.Info("【JavaHome】：%s", javaHome)
+	} else {
+		logutil.Info("【JavaHome】：未设置（x64 平台将使用内置 JRE）")
 	}
-	logutil.Info("【JavaHome】：%s", javaHome)
 	return nil
 }
 

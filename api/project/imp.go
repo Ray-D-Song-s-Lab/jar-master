@@ -34,6 +34,7 @@ type projectModel struct {
 	SortNum           string `json:"sortNum"`
 	GroupGuid         string `json:"groupGuid"`
 	JavaHome          string `json:"javaHome"`
+	JavaRuntime       string `json:"javaRuntime"`
 	NeedWatch         string `json:"needWatch"`
 	ProjectStatus     string `json:"projectStatus"`
 	ConfigFileCount   int    `json:"configFileCount"`
@@ -59,6 +60,7 @@ func toProjectModel(entity dbproject.Project) projectModel {
 		SortNum:           entity.SortNum,
 		GroupGuid:         entity.GroupGuid,
 		JavaHome:          entity.JavaHome,
+		JavaRuntime:       entity.JavaRuntime,
 		NeedWatch:         entity.NeedWatch,
 	}
 	// 检查 jar 文件是否存在 → 获取部署状态

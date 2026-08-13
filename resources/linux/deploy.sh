@@ -30,7 +30,7 @@ start(){
   if [ $? -eq 0 ]; then
     echo "${APP_NAME} is already running. pid=${pid}"
   else
-  	nohup java [depolyBeforeParam] -jar ${APP_NAME} [depolyAfterParam]  [depolyPort] >> [jarPackagePath]/deploylog/[serviceName].out.log 2>&1 &
+	nohup "[JAVA_EXECUTABLE]" [depolyBeforeParam] -jar ${APP_NAME} [depolyAfterParam]  [depolyPort] >> [jarPackagePath]/deploylog/[serviceName].out.log 2>&1 &
   fi
 }
 

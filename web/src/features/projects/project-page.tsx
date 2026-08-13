@@ -26,7 +26,7 @@ interface ProjectFormValues extends Omit<Project, 'projectID' | 'groupGuid' | 'd
 }
 
 const defaults: ProjectFormValues = {
-  projectName: '', serviceName: '', jarPackagePath: '', depolyPort: '', depolyBeforeParam: '-Dfile.encoding=UTF-8', depolyAfterParam: '', createDate: '', lastDepolyDate: '', depolyRemark: '', depolyType: '', sortNum: 0, groupGuid: [], dependService: [], javaHome: '', needWatch: '1',
+  projectName: '', serviceName: '', jarPackagePath: '', depolyPort: '', depolyBeforeParam: '-Dfile.encoding=UTF-8', depolyAfterParam: '', createDate: '', lastDepolyDate: '', depolyRemark: '', depolyType: '', sortNum: 0, groupGuid: [], dependService: [], javaHome: '', javaRuntime: 'embedded-17', needWatch: '1',
 }
 
 const split = (value: string) => value ? value.split('|').filter(Boolean) : []
@@ -60,7 +60,8 @@ function ProjectModal({ project, onClose }: { project: Project | null; onClose: 
   const queryClient = useQueryClient()
   const groupsQuery = useQuery({ queryKey: ['groups'], queryFn: listGroups })
   const servicesQuery = useQuery({ queryKey: ['services', 'all'], queryFn: () => listServices('', 1, 500).then(data => data.rows) })
-  const { register, handleSubmit, control, reset, formState: { errors } } = useForm<ProjectFormValues>()
+  const { register, handleSubmit, control, reset, watch, formState: { errors } } = useForm<ProjectFormValues>()
+  const javaRuntime = watch('javaRuntime')
   const mutation = useMutation({
     mutationFn: (values: ProjectFormValues) => saveProject({ ...values, projectID: project?.projectID ?? '', sortNum: String(values.sortNum), groupGuid: values.groupGuid.join('|'), dependService: values.dependService.join('|') }),
     onSuccess: async () => {
@@ -72,7 +73,7 @@ function ProjectModal({ project, onClose }: { project: Project | null; onClose: 
 
   useEffect(() => {
     const initialValues: ProjectFormValues = project
-      ? { ...project, sortNum: Number(project.sortNum), groupGuid: split(project.groupGuid), dependService: split(project.dependService) }
+      ? { ...project, javaRuntime: project.javaHome ? 'custom' : (project.javaRuntime || 'embedded-17'), sortNum: Number(project.sortNum), groupGuid: split(project.groupGuid), dependService: split(project.dependService) }
       : defaults
     reset(initialValues)
   }, [project, reset])
@@ -164,9 +165,17 @@ function ProjectModal({ project, onClose }: { project: Project | null; onClose: 
               </Col>
             </Row>
             <Form.Group className="mb-3">
-              <Form.Label>JDK 路径</Form.Label>
-              <Form.Control {...register('javaHome')} />
+              <Form.Label>Java 运行时</Form.Label>
+              <Form.Select {...register('javaRuntime')}>
+                <option value="embedded-17">内置 JRE 17（默认）</option>
+                <option value="embedded-8">内置 JRE 8</option>
+                <option value="custom">自定义 Java 路径</option>
+              </Form.Select>
             </Form.Group>
+            {javaRuntime === 'custom' && <Form.Group className="mb-3">
+              <Form.Label>自定义 Java 路径</Form.Label>
+              <Form.Control placeholder="Java 安装目录或 java 可执行文件路径" {...register('javaHome')} />
+            </Form.Group>}
             <Form.Group className="mb-3">
               <Form.Label>服务依赖</Form.Label>
               <Controller
@@ -283,7 +292,7 @@ function ProjectCard({ project, deleting, onEdit, onDelete }: { project: Project
           { label: '服务名称', value: project.serviceName },
           { label: '端口', value: project.depolyPort || '-' },
           { label: '服务地址', value: project.depolyPort ? <ServiceAddressLink port={project.depolyPort} /> : '-' },
-          { label: 'JDK 路径', value: project.javaHome || '-' },
+          { label: 'Java 运行时', value: project.javaHome || (project.javaRuntime === 'embedded-8' ? '内置 JRE 8' : '内置 JRE 17') },
           { label: '分类', value: project.groupName || '-' },
           { label: '排序', value: project.sortNum },
           { label: '创建时间', value: project.createDate },

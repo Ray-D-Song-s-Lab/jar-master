@@ -3,10 +3,10 @@
 package depoly
 
 import (
+	"jarmaster-go/component/jreinstall"
 	"jarmaster-go/db/config"
 	"jarmaster-go/db/project"
 	"jarmaster-go/util/cmdutil"
-	"jarmaster-go/util/enviromentutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/stringutil"
@@ -21,9 +21,14 @@ type LinuxDepolyService struct{}
 // Install 安装服务：保存 JAVA_HOME 配置并生成 systemd 服务文件
 func (s *LinuxDepolyService) Install(entity *project.Project) {
 	logutil.Info("LinuxDepolyService Install start: %s", entity.ServiceName)
-	// 保存或更新 JAVA_HOME 配置
+	// 保存本次使用的运行时路径，供旧的部署模板读取。
 	cfg, err := config.SelectOne("JAVA_HOME")
-	javaHomePath := enviromentutil.GetJavaHome()
+	javaHomePath, resolveErr := jreinstall.ResolveJava(entity.JavaRuntime, entity.JavaHome)
+	if resolveErr != nil {
+		logutil.Error("无法解析 Java 运行时: %v", resolveErr)
+		return
+	}
+	javaHomePath = filepath.Dir(filepath.Dir(javaHomePath))
 	if err != nil || cfg == nil {
 		newCfg := config.Config{
 			ConfigID:    "JAVA_HOME",
@@ -123,8 +128,10 @@ func (s *LinuxDepolyService) initDepolyFile(entity *project.Project) {
 	if err == nil && cfg != nil {
 		javaHome = cfg.ConfigValue
 	}
-	if !stringutil.IsEmpty(entity.JavaHome) {
-		javaHome = entity.JavaHome
+	javaExecutable, resolveErr := jreinstall.ResolveJava(entity.JavaRuntime, entity.JavaHome)
+	if resolveErr != nil {
+		logutil.Error("无法解析 Java 运行时: %v", resolveErr)
+		return
 	}
 
 	depolyFilePath := filepath.Join(entity.JarPackagePath, entity.ServiceName+".sh")
@@ -140,6 +147,7 @@ func (s *LinuxDepolyService) initDepolyFile(entity *project.Project) {
 	absJarPath, _ := filepath.Abs(entity.JarPackagePath)
 
 	fileContent = strings.ReplaceAll(fileContent, "[JAVA_HOME]", javaHome)
+	fileContent = strings.ReplaceAll(fileContent, "[JAVA_EXECUTABLE]", javaExecutable)
 	fileContent = strings.ReplaceAll(fileContent, "[serviceName]", entity.ServiceName)
 	fileContent = strings.ReplaceAll(fileContent, "[jarPackagePath]", absJarPath)
 	fileContent = strings.ReplaceAll(fileContent, "[depolyBeforeParam]", entity.DepolyBeforeParam)

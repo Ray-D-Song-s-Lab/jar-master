@@ -25,7 +25,10 @@ type ServiceController interface {
 
 // RunInit registers JarMaster when needed, ensures it is running, and waits
 // for its HTTP endpoint to become available.
-func RunInit(controller ServiceController, waitForReady func() (string, error)) (string, error) {
+func RunInit(controller ServiceController, prepare func() error, waitForReady func() (string, error)) (string, error) {
+	if err := prepare(); err != nil {
+		return "", err
+	}
 	status, err := controller.Status()
 	switch {
 	case errors.Is(err, service.ErrNotInstalled):

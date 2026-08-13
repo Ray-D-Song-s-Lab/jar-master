@@ -4,12 +4,12 @@ package depoly
 
 import (
 	"encoding/xml"
+	"jarmaster-go/component/jreinstall"
 	"jarmaster-go/db/config"
 	"jarmaster-go/db/project"
 	"jarmaster-go/util/cmdutil"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/converutil"
-	"jarmaster-go/util/enviromentutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/stringutil"
@@ -47,9 +47,14 @@ type WindowsDepolyService struct{}
 // Install 安装服务：保存配置并注册为 Windows 服务
 func (s *WindowsDepolyService) Install(entity *project.Project) {
 	logutil.Info("WindowsDepolyService Install start: %s", entity.ServiceName)
-	// 保存或更新 JAVA_HOME 配置
+	// 保存本次使用的运行时路径，兼容已有配置表。
 	cfg, err := config.SelectOne("JAVA_HOME")
-	javaHomePath := enviromentutil.GetJavaHome()
+	javaExecutable, resolveErr := jreinstall.ResolveJava(entity.JavaRuntime, entity.JavaHome)
+	if resolveErr != nil {
+		logutil.Error("无法解析 Java 运行时: %v", resolveErr)
+		return
+	}
+	javaHomePath := filepath.Dir(filepath.Dir(javaExecutable))
 	if err != nil || cfg == nil {
 		newCfg := config.Config{
 			ConfigID:    "JAVA_HOME",
@@ -154,11 +159,12 @@ func (s *WindowsDepolyService) saveConfig(entity *project.Project) {
 	svcXML.StartMode = "Automatic"
 
 	// 设置可执行文件路径
-	if !stringutil.IsEmpty(entity.JavaHome) {
-		svcXML.Executable = filepath.Join(entity.JavaHome, "bin", "java")
-	} else {
-		svcXML.Executable = "java"
+	javaExecutable, resolveErr := jreinstall.ResolveJava(entity.JavaRuntime, entity.JavaHome)
+	if resolveErr != nil {
+		logutil.Error("无法解析 Java 运行时: %v", resolveErr)
+		return
 	}
+	svcXML.Executable = javaExecutable
 
 	// 构建启动参数
 	absJarPath, _ := filepath.Abs(entity.JarPackagePath)

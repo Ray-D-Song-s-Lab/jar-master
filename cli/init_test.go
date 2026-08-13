@@ -39,7 +39,7 @@ func TestRunInit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			controller := tt.controller
-			_, err := RunInit(&controller, func() (string, error) { return "http://127.0.0.1:18555/", tt.readyErr })
+			_, err := RunInit(&controller, func() error { return nil }, func() (string, error) { return "http://127.0.0.1:18555/", tt.readyErr })
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("RunInit error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -47,6 +47,19 @@ func TestRunInit(t *testing.T) {
 				t.Fatalf("install/start = %d/%d, want %d/%d", controller.installs, controller.starts, tt.wantInstalls, tt.wantStarts)
 			}
 		})
+	}
+}
+
+func TestRunInitStopsWhenPreparationFails(t *testing.T) {
+	controller := fakeServiceController{status: service.StatusStopped}
+	_, err := RunInit(&controller, func() error { return errors.New("jre install failed") }, func() (string, error) {
+		return "http://127.0.0.1:18555/", nil
+	})
+	if err == nil {
+		t.Fatal("expected preparation failure")
+	}
+	if controller.starts != 0 {
+		t.Fatalf("service started despite preparation failure: %d", controller.starts)
 	}
 }
 

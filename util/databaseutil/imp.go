@@ -216,6 +216,7 @@ func InitDataBase() error {
 			{"SortNum", "INTEGER"},
 			{"GroupGuid", "TEXT"},
 			{"JavaHome", "TEXT"},
+			{"JavaRuntime", "TEXT"},
 			{"NeedWatch", "TEXT"},
 		},
 	}

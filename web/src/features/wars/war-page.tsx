@@ -32,7 +32,7 @@ const split = (value: string) => value ? value.split('|').filter(Boolean) : []
 const defaults: WarForm = {
   projectName: '', serviceName: '', jarPackagePath: '', depolyPort: '', depolyBeforeParam: '', depolyAfterParam: '',
   createDate: '', lastDepolyDate: '', depolyRemark: '', depolyType: 'war', sortNum: 0, groupGuid: [], dependService: [],
-  javaHome: '', initMemorySize: 512, maxMemorySize: 1024, contextPath: '/', warPort: '', skipScan: '',
+  javaHome: '', javaRuntime: 'embedded-17', initMemorySize: 512, maxMemorySize: 1024, contextPath: '/', warPort: '', skipScan: '',
 }
 
 const statusBadge: Record<string, string> = {
@@ -64,7 +64,8 @@ function WarModal({ project, onClose }: { project: WarProject | null; onClose: (
   const queryClient = useQueryClient()
   const groupsQuery = useQuery({ queryKey: ['groups'], queryFn: listGroups })
   const servicesQuery = useQuery({ queryKey: ['services', 'all'], queryFn: () => listServices('', 1, 500).then(data => data.rows) })
-  const { register, handleSubmit, control, reset, formState: { errors } } = useForm<WarForm>()
+  const { register, handleSubmit, control, reset, watch, formState: { errors } } = useForm<WarForm>()
+  const javaRuntime = watch('javaRuntime')
   const mutation = useMutation({
     mutationFn: (values: WarForm) => saveWar({
       ...values,
@@ -87,6 +88,7 @@ function WarModal({ project, onClose }: { project: WarProject | null; onClose: (
     const initial: WarForm = project
       ? {
         ...project,
+        javaRuntime: project.javaHome ? 'custom' : (project.javaRuntime || 'embedded-17'),
         groupGuid: split(project.groupGuid),
         dependService: split(project.dependService),
         sortNum: Number(project.sortNum),
@@ -171,9 +173,17 @@ function WarModal({ project, onClose }: { project: WarProject | null; onClose: (
               </Col>
             </Row>
             <Form.Group className="mb-3">
-              <Form.Label>JDK 路径</Form.Label>
-              <Form.Control {...register('javaHome')} />
+              <Form.Label>Java 运行时</Form.Label>
+              <Form.Select {...register('javaRuntime')}>
+                <option value="embedded-17">内置 JRE 17（默认）</option>
+                <option value="embedded-8">内置 JRE 8</option>
+                <option value="custom">自定义 Java 路径</option>
+              </Form.Select>
             </Form.Group>
+            {javaRuntime === 'custom' && <Form.Group className="mb-3">
+              <Form.Label>自定义 Java 路径</Form.Label>
+              <Form.Control placeholder="Java 安装目录或 java 可执行文件路径" {...register('javaHome')} />
+            </Form.Group>}
             <Form.Group className="mb-3">
               <Form.Label>跳过扫描</Form.Label>
               <Form.Control {...register('skipScan')} />
@@ -285,7 +295,7 @@ function WarCard({ project, deleting, onEdit, onDelete }: { project: WarSummary;
           { label: '服务名称', value: project.serviceName },
           { label: '端口', value: project.warPort },
           { label: '服务地址', value: project.warPort ? <ServiceAddressLink port={project.warPort} /> : '-' },
-          { label: 'JDK 路径', value: project.javaHome || '-' },
+          { label: 'Java 运行时', value: project.javaHome || (project.javaRuntime === 'embedded-8' ? '内置 JRE 8' : '内置 JRE 17') },
           { label: '映射路由', value: project.contextPath },
           { label: '内存', value: `${project.initMemorySize}/${project.maxMemorySize} MB` },
           { label: '分类', value: project.groupName || '-' },

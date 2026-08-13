@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"fmt"
 	"jarmaster-go/api/common"
+	"jarmaster-go/component/jreinstall"
 	dbdepolyversion "jarmaster-go/db/depolyuploadversion"
 	dbproject "jarmaster-go/db/project"
 	"jarmaster-go/depoly"
@@ -141,6 +142,10 @@ func InstallHandler(c *gin.Context) {
 	entity, err := dbproject.SelectOne(projectID)
 	if err != nil || entity == nil {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
+		return
+	}
+	if _, err := jreinstall.ResolveJava(entity.JavaRuntime, entity.JavaHome); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
 	// WAR项目需要复制 waragent

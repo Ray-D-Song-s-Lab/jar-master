@@ -34,6 +34,7 @@ type warModel struct {
 	SortNum           string `json:"sortNum"`
 	GroupGuid         string `json:"groupGuid"`
 	JavaHome          string `json:"javaHome"`
+	JavaRuntime       string `json:"javaRuntime"`
 	InitMemorySize    string `json:"initMemorySize"`
 	MaxMemorySize     string `json:"maxMemorySize"`
 	ContextPath       string `json:"contextPath"`
@@ -63,6 +64,7 @@ func toWarModel(entity dbwar.War) warModel {
 		SortNum:           entity.SortNum,
 		GroupGuid:         entity.GroupGuid,
 		JavaHome:          entity.JavaHome,
+		JavaRuntime:       entity.JavaRuntime,
 		InitMemorySize:    entity.InitMemorySize,
 		MaxMemorySize:     entity.MaxMemorySize,
 		ContextPath:       entity.ContextPath,

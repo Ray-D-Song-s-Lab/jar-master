@@ -23,6 +23,7 @@ type Project struct {
 	SortNum           string
 	GroupGuid         string
 	JavaHome          string
+	JavaRuntime       string
 	NeedWatch         string
 }
 

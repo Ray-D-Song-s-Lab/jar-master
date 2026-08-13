@@ -22,6 +22,7 @@ type War struct {
 	SortNum           string
 	GroupGuid         string
 	JavaHome          string
+	JavaRuntime       string
 	InitMemorySize    string
 	MaxMemorySize     string
 	ContextPath       string
