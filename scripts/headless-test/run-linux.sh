@@ -121,8 +121,10 @@ curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'con
 echo '==> bind delayed-message queue'
 curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/bindings/%2F/e/headless-delayed/q/headless-delayed" --data '{"routing_key":"delay","arguments":{}}' >/dev/null
 echo '==> publish delayed message'
-PUBLISH_RESULT="$(curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/exchanges/%2F/headless-delayed/publish" --data '{"properties":{"headers":{"x-delay":1000}},"routing_key":"delay","payload":"delayed-ok","payload_encoding":"string"}')"
-grep -q '"routed":true' <<<"$PUBLISH_RESULT"
+# A delayed exchange accepts the message immediately but only routes it after the
+# delay expires, so the management API's synchronous `routed` value is not a
+# reliable delivery signal.  The consume loop below is the authoritative check.
+curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/exchanges/%2F/headless-delayed/publish" --data '{"properties":{"headers":{"x-delay":1000}},"routing_key":"delay","payload":"delayed-ok","payload_encoding":"string"}' >/dev/null
 echo '==> consume delayed message'
 DELAYED_DELIVERED=false
 for _ in $(seq 1 8); do
