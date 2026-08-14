@@ -93,6 +93,17 @@ tasks:
     cmds:
       - node scripts/fetch-db-res.mjs {{.CLI_ARGS}}
 
+  fetch-runtime-resources:
+    desc: Download immutable non-chroot runtime resources from GitHub Release
+    cmds:
+      - node scripts/fetch-runtime-resources.mjs
+
+  fetch-build-resources:
+    desc: Download all runtime and Linux chroot resources needed for release builds
+    cmds:
+      - task: fetch-runtime-resources
+      - task: fetch-db-res
+
   build-rabbitmq-res:
     desc: Build all RabbitMQ install bundles (Windows native + Linux via Podman)
     cmds:

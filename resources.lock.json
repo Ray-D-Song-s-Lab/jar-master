@@ -1,0 +1,22 @@
+{
+  "repository": "Ray-D-Song/jar-master-resources",
+  "tag": "runtime-v1",
+  "assets": [
+    ["jre-8-linux-amd64.tar.gz", "resources/jre/jre-8-linux-amd64.tar.gz", "f1a7bea0804bfa5627dac412fe7a0d751c4228592e356d6a32a30da54a48ed7a"],
+    ["jre-17-linux-amd64.tar.gz", "resources/jre/jre-17-linux-amd64.tar.gz", "ef491a51a46ef90cc47fbc4abb219fde32483ff91be5ec66ddc896df43524b27"],
+    ["jre-8-windows-amd64.tar.gz", "resources/jre/jre-8-windows-amd64.tar.gz", "5df386dd7b939796e6dd0a5f0d10a1832420c64c7d69b0c1ec3ed069af234305"],
+    ["jre-17-windows-amd64.tar.gz", "resources/jre/jre-17-windows-amd64.tar.gz", "ccac3d1f2a54d555e18453fc645beb7307c6a974bf36639c932ed536e223937e"],
+    ["rabbitmq-linux-amd64.zip", "resources/rabbitmq/linux-amd64.zip", "dc8a1ea67d5d8914cea8f2b6461ed3c9708711108c2fe95b007af391a22d921a"],
+    ["rabbitmq-windows-amd64.zip", "resources/rabbitmq/windows-amd64.zip", "cac731fa5954c9621ae770addcd259c23638692ec62be014fce840c85f478eb1"],
+    ["redis-windows-amd64.zip", "resources/redis/windows-amd64.zip", "fe5def30ca582004c4d8934fb2be3177014e6ece958720ea40c067f8a041720e"],
+    ["nginx-windows-amd64.zip", "resources/nginx/windows-amd64.zip", "159294214d403f34f0bb4ae598801ab1f6a0d8c8da707f8f08748e294a222a01"],
+    ["waragent.jar", "resources/waragent/waragent.jar", "2f424781e1de7fb3fb23ff4df8e09211dc85cb2bd4613a69417bbdced151e4ce"],
+    ["ecj-3.26.0.jar", "resources/waragent/lib/ecj-3.26.0.jar", "ac0ba5876eaf7ebb47749a0d1be179c51f194b9dd0b875d1c09e1b530f5a2db5"],
+    ["tomcat-annotations-api-9.0.74.jar", "resources/waragent/lib/tomcat-annotations-api-9.0.74.jar", "95cb9b4a31dcf84adeacf667edda99815531c0f4e9788dbf7569e5915a504ec3"],
+    ["tomcat-embed-core-9.0.74.jar", "resources/waragent/lib/tomcat-embed-core-9.0.74.jar", "2eea24e1fadc4b7781556495e38b5190d551c715825e20f585d11df3db680e51"],
+    ["tomcat-embed-el-9.0.74.jar", "resources/waragent/lib/tomcat-embed-el-9.0.74.jar", "53c3513e0b3f8fdce0c8938716c9486a64479657ef7a636aaab64051f5419e97"],
+    ["tomcat-embed-jasper-9.0.74.jar", "resources/waragent/lib/tomcat-embed-jasper-9.0.74.jar", "a2fb107b9a17a993278ed7ec542adc44b28ad3075605612a193adfb4e35097f4"],
+    ["tomcat-embed-websocket-9.0.74.jar", "resources/waragent/lib/tomcat-embed-websocket-9.0.74.jar", "4f7f917be2089dc777ac860d071ff5cd8bc70566483cb2eaf38f7f6872970831"],
+    ["windows-deploy.exe", "resources/windows/deploy.exe", "abe54e1dba743fdf0403e33c1f9e6807800a2f9acd3d3101002cf59f3f2dea62"]
+  ]
+}

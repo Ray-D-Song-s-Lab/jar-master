@@ -29,3 +29,9 @@ resources/embed/*
 *Zone.Identifier*
 
 jre-*
+
+# Downloaded immutable runtime assets; manifests and resource documentation stay tracked.
+resources/**/*.zip
+resources/**/*.tar.gz
+resources/**/*.jar
+resources/**/*.exe
