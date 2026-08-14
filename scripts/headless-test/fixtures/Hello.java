@@ -11,7 +11,7 @@ public class Hello {
         port = Integer.parseInt(arg.substring("--server.port=".length()));
       }
     }
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+    HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
     server.createContext("/", exchange -> write(exchange, 200, "ok"));
     server.start();
     Thread.currentThread().join();

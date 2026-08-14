@@ -41,20 +41,27 @@ DB_PASSWORD='HeadlessPass1'
 JAR_SERVICE="headless-hello-$TEST_ID"
 JAR_DIR="/var/lib/jarmaster-jar-$TEST_ID"
 HELLO_JAR="$ROOT/scripts/headless-test/fixtures/hello.jar"
+REDIS_PREFIX="/opt/chroot-redis-test-$TEST_ID"
+MYSQL_PREFIX="/opt/chroot-mysql-test-$TEST_ID"
+PG_PREFIX="/opt/chroot-pg-test-$TEST_ID"
 
 cleanup() {
+  set +e
   if [[ -x "$INSTALL_DIR/jarmaster" ]]; then
     (cd "$INSTALL_DIR" && ./jarmaster stop 2>/dev/null || true)
     (cd "$INSTALL_DIR" && ./jarmaster uninstall 2>/dev/null || true)
   fi
-  for svc in "chroot-redis-test-$TEST_ID" "chroot-mysql-test-$TEST_ID" "chroot-pg-test-$TEST_ID" "$JAR_SERVICE" jarmaster-rabbitmq; do
+  for svc in chroot-redis chroot-mysql chroot-pg jarmaster-rabbitmq "$JAR_SERVICE"; do
     systemctl stop "$svc" 2>/dev/null || true
     systemctl disable "$svc" 2>/dev/null || true
   done
+  for prefix in "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX"; do
+    unmount_chroot_prefix "$prefix"
+  done
   rm -rf "$INSTALL_DIR" "$JAR_DIR" \
-    "/opt/chroot-redis-test-$TEST_ID" "/var/lib/chroot-redis-test-$TEST_ID" "/etc/chroot-redis-test-$TEST_ID" \
-    "/opt/chroot-mysql-test-$TEST_ID" "/var/lib/chroot-mysql-test-$TEST_ID" "/etc/chroot-mysql-test-$TEST_ID" \
-    "/opt/chroot-pg-test-$TEST_ID" "/var/lib/chroot-pg-test-$TEST_ID" "/etc/chroot-pg-test-$TEST_ID"
+    "$REDIS_PREFIX" "/var/lib/chroot-redis-test-$TEST_ID" \
+    "$MYSQL_PREFIX" "/var/lib/chroot-mysql-test-$TEST_ID" \
+    "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID"
 }
 trap cleanup EXIT
 
@@ -78,11 +85,11 @@ run_step() {
 REDIS_PORT="$(random_port)"
 run_step "install redis" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install redis \
-    --install-path '/opt/chroot-redis-test-$TEST_ID' \
+    --install-path '$REDIS_PREFIX' \
     --data-path '/var/lib/chroot-redis-test-$TEST_ID' \
     --port '$REDIS_PORT' \
     --listen '127.0.0.1'"
-systemctl is-active --quiet "chroot-redis-test-$TEST_ID"
+systemctl is-active --quiet chroot-redis
 
 RABBITMQ_RC=0
 set +e
@@ -106,32 +113,30 @@ fi
 MYSQL_PORT="$(random_port)"
 run_step "install mysql" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install mysql \
-    --install-path '/opt/chroot-mysql-test-$TEST_ID' \
+    --install-path '$MYSQL_PREFIX' \
     --data-path '/var/lib/chroot-mysql-test-$TEST_ID' \
     --port '$MYSQL_PORT' \
     --listen '127.0.0.1' \
     --password '$DB_PASSWORD'"
-systemctl is-active --quiet "chroot-mysql-test-$TEST_ID"
-MYSQL_CREDS="/etc/chroot-mysql-test-$TEST_ID/credentials"
-# shellcheck disable=SC1090
-source "$MYSQL_CREDS"
-MYSQL_PWD="$MYSQL_PASSWORD" chroot "/opt/chroot-mysql-test-$TEST_ID/rootfs" /usr/bin/mysql \
+systemctl is-active --quiet chroot-mysql
+# shellcheck disable=SC1091
+source /etc/chroot-mysql/credentials
+MYSQL_PWD="$MYSQL_PASSWORD" chroot "$MYSQL_PREFIX/rootfs" /usr/bin/mysql \
   --protocol=TCP -h 127.0.0.1 -P "$MYSQL_PORT" -u "${MYSQL_USER:-root}" -e 'SELECT 1'
 
 PG_PORT="$(random_port)"
 run_step "install postgres" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install postgres \
-    --install-path '/opt/chroot-pg-test-$TEST_ID' \
+    --install-path '$PG_PREFIX' \
     --data-path '/var/lib/chroot-pg-test-$TEST_ID' \
     --port '$PG_PORT' \
     --listen '127.0.0.1' \
     --password '$DB_PASSWORD'"
-systemctl is-active --quiet "chroot-pg-test-$TEST_ID"
-PG_CREDS="/etc/chroot-pg-test-$TEST_ID/credentials"
-# shellcheck disable=SC1090
-source "$PG_CREDS"
+systemctl is-active --quiet chroot-pg
+# shellcheck disable=SC1091
+source /etc/chroot-pg/credentials
 PG_BIN='/usr/lib/postgresql/17/bin'
-PGPASSWORD="$POSTGRES_PASSWORD" chroot "/opt/chroot-pg-test-$TEST_ID/rootfs" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U postgres
+PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U postgres
 
 DEPLOY_PORT="$(random_port)"
 mkdir -p "$JAR_DIR"

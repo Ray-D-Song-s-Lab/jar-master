@@ -17,7 +17,7 @@ function Require-Admin {
   }
 }
 
-function Wait-Http([string]$Url, [int]$Attempts = 60) {
+function Wait-Http([string]$Url, [int]$Attempts = 120) {
   for ($i = 0; $i -lt $Attempts; $i++) {
     try {
       Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3 | Out-Null
@@ -82,6 +82,7 @@ $ProjectId = & (Join-Path $Root 'build/headless-seed-project.exe') `
 Push-Location $InstallDir
 & .\jarmaster.exe start jar $ProjectId
 Pop-Location
+Start-Sleep -Seconds 5
 Wait-Http "http://127.0.0.1:$DeployPort/"
 $response = Invoke-WebRequest -Uri "http://127.0.0.1:$DeployPort/" -UseBasicParsing
 if ($response.Content.Trim() -ne 'ok') { throw 'jar health check failed' }

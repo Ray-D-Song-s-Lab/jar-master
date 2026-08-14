@@ -47,3 +47,10 @@ note_summary() {
   fi
   echo "$line"
 }
+
+unmount_chroot_prefix() {
+  local prefix=$1
+  grep -F "$prefix/rootfs" /proc/mounts 2>/dev/null | awk '{print $2}' | sort -r | while read -r mp; do
+    umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null || true
+  done
+}
