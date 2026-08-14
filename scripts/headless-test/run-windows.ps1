@@ -34,10 +34,10 @@ function Wait-Http([string]$Url, [int]$Attempts = 120) {
   throw "HTTP not ready: $Url"
 }
 
-function Test-TcpPort([string]$Host, [int]$Port) {
+function Test-TcpPort([string]$Address, [int]$Port) {
   $client = New-Object System.Net.Sockets.TcpClient
   try {
-    $task = $client.ConnectAsync($Host, $Port)
+    $task = $client.ConnectAsync($Address, $Port)
     return $task.Wait(1000) -and $client.Connected
   } catch {
     return $false
