@@ -107,7 +107,7 @@ run_step "install rabbitmq" \
     --bind-address '127.0.0.1' \
     --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-rabbitmq
-ss -ltn | grep -q ":$RABBITMQ_PORT" || { dump_service chroot-rabbitmq; exit 1; }
+ss -ltn | grep ":$RABBITMQ_PORT" >/dev/null || { dump_service chroot-rabbitmq; exit 1; }
 source /etc/chroot-rabbitmq/credentials
 curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "http://127.0.0.1:$RABBITMQ_MGMT_PORT/api/overview" >/dev/null
 RABBIT_URL="http://127.0.0.1:$RABBITMQ_MGMT_PORT/api"
