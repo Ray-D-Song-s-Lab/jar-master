@@ -17,6 +17,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: go-task/setup-task@v1
+        with:
+          version: 3.x
       - uses: pnpm/action-setup@v4
         with:
           version: 10
