@@ -22,6 +22,16 @@ jobs:
       - uses: go-task/setup-task@v1
         with:
           version: 3.x
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web build
       - name: Fetch build resources
         run: task fetch-build-resources
       - name: Build Linux amd64 binary
