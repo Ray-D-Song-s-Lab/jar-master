@@ -26,9 +26,13 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - name: Fetch immutable build resources
         run: task fetch-build-resources
-      - name: Build release binaries
-        run: task build:all
+      - name: Build Windows amd64 binary
+        run: task build:windows
+      - name: Build Linux amd64 binary
+        run: task build:linux-amd64
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: build/*
+          files: |
+            build/jarmaster-windows-amd64.exe
+            build/jarmaster-linux-amd64
