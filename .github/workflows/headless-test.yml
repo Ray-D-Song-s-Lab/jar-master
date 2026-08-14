@@ -38,10 +38,8 @@ jobs:
         run: task build:linux-amd64
       - name: Build Windows amd64 binary
         run: task build:windows
-      - name: Build headless seed helpers
-        run: |
-          go build -o build/headless-seed-project ./scripts/headless-test/seed-project
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o build/headless-seed-project.exe ./scripts/headless-test/seed-project
+      - name: Build Windows headless seed helper
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o build/headless-seed-project.exe ./scripts/headless-test/seed-project
       - name: Build hello.jar fixture
         run: bash scripts/headless-test/build-fixture.sh
       - uses: actions/upload-artifact@v4
@@ -50,7 +48,6 @@ jobs:
           path: |
             build/jarmaster-linux-amd64
             build/jarmaster-windows-amd64.exe
-            build/headless-seed-project
             build/headless-seed-project.exe
             scripts/headless-test/
 
@@ -66,7 +63,7 @@ jobs:
           name: headless-test-binaries
           path: .
       - name: Restore executable bits on artifacts
-        run: chmod +x build/jarmaster-linux-amd64 build/headless-seed-project 2>/dev/null || true
+        run: chmod +x build/jarmaster-linux-amd64 2>/dev/null || true
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --binary build/jarmaster-linux-amd64
 
@@ -81,12 +78,10 @@ jobs:
         with:
           name: headless-test-binaries
           path: .
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: false
+      - name: Ensure sqlite3
+        run: command -v sqlite3 >/dev/null || sudo yum install -y sqlite
       - name: Restore executable bits on artifacts
-        run: chmod +x build/jarmaster-linux-amd64 build/headless-seed-project 2>/dev/null || true
+        run: chmod +x build/jarmaster-linux-amd64 2>/dev/null || true
       - name: Run Linux headless test (RabbitMQ expected to fail on glibc 2.17)
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform centos7 --allow-rabbitmq-fail --binary build/jarmaster-linux-amd64
 

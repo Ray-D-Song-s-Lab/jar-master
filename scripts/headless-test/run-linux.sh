@@ -33,6 +33,7 @@ chmod +x "$JARMaster_BIN"
 require_root
 require_command curl
 require_command ss
+require_command sqlite3
 export LANG=C LC_ALL=C
 
 TEST_ID="$(test_id)"

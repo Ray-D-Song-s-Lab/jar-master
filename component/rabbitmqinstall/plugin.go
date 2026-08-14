@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const brokerReadyWait = 60 * time.Second
+
 func CommandEnv() []string {
 	home := ServerHome()
 	erl := erlangHome()
@@ -88,8 +90,8 @@ func waitForBrokerReady(i *installer, port string) error {
 	if port == "" {
 		port = "5672"
 	}
-	i.progress("等待 RabbitMQ AMQP 端口 %s 就绪，最多 10 分钟...", port)
-	deadline := time.Now().Add(10 * time.Minute)
+	i.progress("等待 RabbitMQ AMQP 端口 %s 就绪，最多 %s...", port, brokerReadyWait.Round(time.Second))
+	deadline := time.Now().Add(brokerReadyWait)
 	waitStarted := time.Now()
 	attempt := 0
 	for time.Now().Before(deadline) {

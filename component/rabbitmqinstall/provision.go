@@ -16,7 +16,7 @@ import (
 // IsDelayedPluginEnabled), so depending on it here would create a cycle.
 
 const (
-	managementWait    = 2 * time.Minute
+	managementWait    = 60 * time.Second
 	managementTimeout = 5 * time.Second
 )
 

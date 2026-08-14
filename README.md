@@ -53,8 +53,9 @@ The runner tree is cloned from an existing CentOS 7 runner (Node 20 substituted 
 ```bash
 task fetch-build-resources
 task build:linux-amd64
-go build -o build/headless-seed-project ./scripts/headless-test/seed-project
 sudo bash scripts/headless-test/run-linux.sh --binary build/jarmaster-linux-amd64
 ```
+
+Linux seeding uses `sqlite3` via `scripts/headless-test/seed-project.sh`. Windows CI still builds `build/headless-seed-project.exe` from `scripts/headless-test/seed-project/`.
 
 On CentOS 7 add `--allow-rabbitmq-fail`.

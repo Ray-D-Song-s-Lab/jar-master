@@ -6,11 +6,40 @@ JAR_DIR=${2:?}
 SERVICE_NAME=${3:?}
 DEPLOY_PORT=${4:?}
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SEED="$ROOT/build/headless-seed-project"
-seed_probe=$("$SEED" 2>&1 || true)
-if [[ ! -x "$SEED" ]] || ! grep -q 'usage:' <<<"$seed_probe"; then
-  command -v go >/dev/null || { echo "go is required to build headless-seed-project" >&2; exit 1; }
-  go build -o "$SEED" "$ROOT/scripts/headless-test/seed-project"
+command -v sqlite3 >/dev/null || {
+  echo "sqlite3 is required to seed headless project" >&2
+  exit 1
+}
+
+sql_escape() {
+  printf "%s" "$1" | sed "s/'/''/g"
+}
+
+DB_PATH="$INSTALL_DIR/run/database/manage.db"
+if [[ ! -f "$DB_PATH" ]]; then
+  echo "missing database: $DB_PATH (run jarmaster init first)" >&2
+  exit 1
 fi
-exec "$SEED" -install-dir "$INSTALL_DIR" -jar-dir "$JAR_DIR" -service "$SERVICE_NAME" -port "$DEPLOY_PORT"
+
+PROJECT_ID="headless$(date +%s)$$"
+CREATE_DATE="$(date '+%Y-%m-%d %H:%M:%S')"
+
+ESC_PROJECT="$(sql_escape "$PROJECT_ID")"
+ESC_JAR_DIR="$(sql_escape "$JAR_DIR")"
+ESC_SERVICE="$(sql_escape "$SERVICE_NAME")"
+ESC_PORT="$(sql_escape "$DEPLOY_PORT")"
+ESC_DATE="$(sql_escape "$CREATE_DATE")"
+
+sqlite3 "$DB_PATH" "INSERT INTO DepolyProject (
+  ProjectID, ProjectName, ServiceName, JarPackagePath, DepolyPort,
+  DepolyBeforeParam, DepolyAfterParam, CreateDate, LastDepolyDate,
+  DependService, DepolyRemark, DepolyType, SortNum, GroupGuid,
+  JavaHome, JavaRuntime, NeedWatch
+) VALUES (
+  '$ESC_PROJECT', 'Headless CI', '$ESC_SERVICE', '$ESC_JAR_DIR', '$ESC_PORT',
+  '-Djava.awt.headless=true', '', '$ESC_DATE', '',
+  '', 'headless-test', '', 0, '',
+  '', 'embedded-8', 'false'
+);"
+
+echo "$PROJECT_ID"
