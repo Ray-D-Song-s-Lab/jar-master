@@ -121,12 +121,14 @@ curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'con
 echo '==> bind delayed-message queue'
 curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/bindings/%2F/e/headless-delayed/q/headless-delayed" --data '{"routing_key":"delay","arguments":{}}' >/dev/null
 echo '==> publish delayed message'
-curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/exchanges/%2F/headless-delayed/publish" --data '{"properties":{"headers":{"x-delay":1000}},"routing_key":"delay","payload":"delayed-ok","payload_encoding":"string"}' | grep -q '"routed":true'
+PUBLISH_RESULT="$(curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/exchanges/%2F/headless-delayed/publish" --data '{"properties":{"headers":{"x-delay":1000}},"routing_key":"delay","payload":"delayed-ok","payload_encoding":"string"}')"
+grep -q '"routed":true' <<<"$PUBLISH_RESULT"
 echo '==> consume delayed message'
 DELAYED_DELIVERED=false
 for _ in $(seq 1 8); do
   sleep 1
-  if curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/queues/%2F/headless-delayed/get" --data '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}' | grep -q 'delayed-ok'; then
+  DELAYED_RESULT="$(curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/queues/%2F/headless-delayed/get" --data '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}')"
+  if grep -q 'delayed-ok' <<<"$DELAYED_RESULT"; then
     DELAYED_DELIVERED=true
     break
   fi
