@@ -6,7 +6,6 @@
     ["jre-17-linux-amd64.tar.gz", "resources/jre/jre-17-linux-amd64.tar.gz", "ef491a51a46ef90cc47fbc4abb219fde32483ff91be5ec66ddc896df43524b27"],
     ["jre-8-windows-amd64.tar.gz", "resources/jre/jre-8-windows-amd64.tar.gz", "5df386dd7b939796e6dd0a5f0d10a1832420c64c7d69b0c1ec3ed069af234305"],
     ["jre-17-windows-amd64.tar.gz", "resources/jre/jre-17-windows-amd64.tar.gz", "ccac3d1f2a54d555e18453fc645beb7307c6a974bf36639c932ed536e223937e"],
-    ["rabbitmq-linux-amd64.zip", "resources/rabbitmq/linux-amd64.zip", "dc8a1ea67d5d8914cea8f2b6461ed3c9708711108c2fe95b007af391a22d921a"],
     ["rabbitmq-windows-amd64.zip", "resources/rabbitmq/windows-amd64.zip", "cac731fa5954c9621ae770addcd259c23638692ec62be014fce840c85f478eb1"],
     ["redis-windows-amd64.zip", "resources/redis/windows-amd64.zip", "fe5def30ca582004c4d8934fb2be3177014e6ece958720ea40c067f8a041720e"],
     ["nginx-windows-amd64.zip", "resources/nginx/windows-amd64.zip", "159294214d403f34f0bb4ae598801ab1f6a0d8c8da707f8f08748e294a222a01"],

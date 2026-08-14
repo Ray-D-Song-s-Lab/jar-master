@@ -38,12 +38,12 @@ func RunHeadless(args []string, initComponent InitFunc, initProject InitFunc) bo
 	switch args[1] {
 	case "rabbitmq":
 		fs := flag.NewFlagSet("install rabbitmq", flag.ExitOnError)
-		path, user, password := fs.String("install-path", "", "安装路径"), fs.String("user", "", "用户名"), fs.String("password", "", "密码（会暴露在命令历史和进程列表中）")
+		path, data, conf, log, port, managementPort, bind, user, password := fs.String("install-path", "", "安装路径"), fs.String("data-path", "", "数据路径"), fs.String("conf-path", "", "配置路径"), fs.String("log-path", "", "日志路径"), fs.String("port", "", "AMQP 端口"), fs.String("management-port", "", "管理端口"), fs.String("bind-address", "", "绑定地址"), fs.String("user", "", "用户名（仅 Windows 生效）"), fs.String("password", "", "密码（会暴露在命令历史和进程列表中）")
 		_ = fs.Parse(args[2:])
 		if err := initComponent(); err != nil {
 			fail(fmt.Errorf("初始化失败: %w", err))
 		}
-		result, err := appservice.InstallRabbitMQ(appservice.RabbitMQRequest{InstallPath: *path, User: *user, Password: *password}, progress)
+		result, err := appservice.InstallRabbitMQ(appservice.RabbitMQRequest{InstallPath: *path, DataPath: *data, ConfPath: *conf, LogPath: *log, Port: *port, ManagementPort: *managementPort, BindAddress: *bind, User: *user, Password: *password}, progress)
 		if err != nil {
 			printOutput(result.Output)
 			fail(err)

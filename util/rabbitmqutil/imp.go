@@ -1,9 +1,11 @@
 package rabbitmqutil
 
 import (
+	"jarmaster-go/component/chrootrabbitmq"
 	"jarmaster-go/component/rabbitmqinstall"
 	"jarmaster-go/util/configutil"
 	"net"
+	"runtime"
 	"time"
 )
 
@@ -21,5 +23,8 @@ func CheckConnect() bool {
 
 // IsDelayedPluginEnabled checks whether the delayed message plugin is enabled.
 func IsDelayedPluginEnabled() bool {
+	if runtime.GOOS == "linux" {
+		return chrootrabbitmq.DelayedPluginEnabled(configutil.GetRabbitMQConfig().ConfPath)
+	}
 	return rabbitmqinstall.IsDelayedPluginEnabled()
 }

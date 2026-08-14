@@ -6,18 +6,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/headless-test/lib/common.sh"
 
 PLATFORM=ubuntu
-ALLOW_RABBITMQ_FAIL=false
 JARMaster_BIN="${JARMaster_BIN:-$ROOT/build/jarmaster-linux-amd64}"
 
 usage() {
-  echo "usage: $0 [--platform ubuntu|centos7] [--allow-rabbitmq-fail] [--binary PATH]" >&2
+  echo "usage: $0 [--platform ubuntu|centos7] [--binary PATH]" >&2
   exit 2
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --platform) PLATFORM=$2; shift 2 ;;
-    --allow-rabbitmq-fail) ALLOW_RABBITMQ_FAIL=true; shift ;;
     --binary) JARMaster_BIN=$2; shift 2 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
@@ -52,17 +50,19 @@ cleanup() {
     (cd "$INSTALL_DIR" && ./jarmaster stop 2>/dev/null || true)
     (cd "$INSTALL_DIR" && ./jarmaster uninstall 2>/dev/null || true)
   fi
-  for svc in chroot-redis chroot-mysql chroot-pg jarmaster-rabbitmq "$JAR_SERVICE"; do
+  for svc in chroot-redis chroot-mysql chroot-pg chroot-rabbitmq jarmaster-rabbitmq "$JAR_SERVICE"; do
     systemctl stop "$svc" 2>/dev/null || true
     systemctl disable "$svc" 2>/dev/null || true
   done
-  for prefix in "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX"; do
+  for prefix in "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX" "${RABBITMQ_PREFIX:-}"; do
+    [[ -n "$prefix" ]] || continue
     unmount_chroot_prefix "$prefix"
   done
   rm -rf "$INSTALL_DIR" "$JAR_DIR" \
     "$REDIS_PREFIX" "/var/lib/chroot-redis-test-$TEST_ID" \
     "$MYSQL_PREFIX" "/var/lib/chroot-mysql-test-$TEST_ID" \
-    "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID"
+    "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID" \
+    "$RABBITMQ_PREFIX" "/var/lib/chroot-rabbitmq-test-$TEST_ID" "/etc/chroot-rabbitmq-test-$TEST_ID" "/var/log/chroot-rabbitmq-test-$TEST_ID"
 }
 trap cleanup EXIT
 
@@ -93,24 +93,30 @@ run_step "install redis" \
     --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-redis
 
-RABBITMQ_RC=0
-set +e
+RABBITMQ_PORT="$(random_port)"
+RABBITMQ_MGMT_PORT="$(random_port)"
+RABBITMQ_PREFIX="/opt/chroot-rabbitmq-test-$TEST_ID"
 run_step "install rabbitmq" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install rabbitmq \
-    --user 'headless' \
+    --install-path '$RABBITMQ_PREFIX' \
+    --data-path '/var/lib/chroot-rabbitmq-test-$TEST_ID/data' \
+    --conf-path '/etc/chroot-rabbitmq-test-$TEST_ID/conf' \
+    --log-path '/var/log/chroot-rabbitmq-test-$TEST_ID' \
+    --port '$RABBITMQ_PORT' \
+    --management-port '$RABBITMQ_MGMT_PORT' \
+    --bind-address '127.0.0.1' \
     --password '$DB_PASSWORD'"
-RABBITMQ_RC=$?
-set -e
-if [[ $RABBITMQ_RC -ne 0 ]]; then
-  if [[ "$ALLOW_RABBITMQ_FAIL" == true ]]; then
-    note_summary "**expected failure**: RabbitMQ on $PLATFORM (glibc/el9 Erlang); continuing remaining steps."
-  else
-    dump_service jarmaster-rabbitmq
-    exit "$RABBITMQ_RC"
-  fi
-else
-  ss -ltn | grep -q ':5672' || { dump_service jarmaster-rabbitmq; exit 1; }
-fi
+systemctl is-active --quiet chroot-rabbitmq
+ss -ltn | grep -q ":$RABBITMQ_PORT" || { dump_service chroot-rabbitmq; exit 1; }
+source /etc/chroot-rabbitmq/credentials
+curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "http://127.0.0.1:$RABBITMQ_MGMT_PORT/api/overview" >/dev/null
+RABBIT_URL="http://127.0.0.1:$RABBITMQ_MGMT_PORT/api"
+curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/exchanges/%2F/headless-delayed" --data '{"type":"x-delayed-message","durable":false,"auto_delete":true,"arguments":{"x-delayed-type":"direct"}}' >/dev/null
+curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/queues/%2F/headless-delayed" --data '{"durable":false,"auto_delete":true,"arguments":{}}' >/dev/null
+curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/bindings/%2F/e/headless-delayed/q/headless-delayed" --data '{"routing_key":"delay","arguments":{}}' >/dev/null
+curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/exchanges/%2F/headless-delayed/publish" --data '{"properties":{"headers":{"x-delay":1000}},"routing_key":"delay","payload":"delayed-ok","payload_encoding":"string"}' | grep -q '"routed":true'
+sleep 2
+curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/queues/%2F/headless-delayed/get" --data '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}' | grep -q 'delayed-ok'
 
 MYSQL_PORT="$(random_port)"
 run_step "install mysql" \

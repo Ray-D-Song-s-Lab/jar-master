@@ -46,6 +46,10 @@ type RabbitMQConfig struct {
 	Port           string `yaml:"port"`
 	ManagementPort string `yaml:"managementPort"`
 	InstallPath    string `yaml:"installPath"`
+	DataPath       string `yaml:"dataPath"`
+	ConfPath       string `yaml:"confPath"`
+	LogPath        string `yaml:"logPath"`
+	BindAddress    string `yaml:"bindAddress"`
 	User           string `yaml:"user"`
 	Password       string `yaml:"password"`
 	VHost          string `yaml:"vhost"`
@@ -642,15 +646,25 @@ func UpdateDatabaseConnection(section string, cfg DatabaseConfig) error {
 // for a RabbitMQ install, for the same reason as UpdateDatabaseInstall.
 func UpdateRabbitMQInstall(installPath, user, password string) error {
 	cfg := GetRabbitMQConfig()
+	cfg.InstallPath, cfg.User, cfg.Password = installPath, user, password
+	return UpdateRabbitMQInstallOptions(cfg)
+}
+
+// UpdateRabbitMQInstallOptions persists all locations and bootstrap values.
+func UpdateRabbitMQInstallOptions(cfg RabbitMQConfig) error {
 	return UpdateCustomConfig(map[string]interface{}{
 		"rabbitmq": map[string]interface{}{
 			"open":           cfg.Open,
 			"host":           cfg.Host,
 			"port":           cfg.Port,
 			"managementPort": cfg.ManagementPort,
-			"installPath":    installPath,
-			"user":           user,
-			"password":       password,
+			"installPath":    cfg.InstallPath,
+			"dataPath":       cfg.DataPath,
+			"confPath":       cfg.ConfPath,
+			"logPath":        cfg.LogPath,
+			"bindAddress":    cfg.BindAddress,
+			"user":           cfg.User,
+			"password":       cfg.Password,
 			"vhost":          cfg.VHost,
 		},
 	})
@@ -666,6 +680,11 @@ func UpdateRabbitMQConnection(host, port, managementPort, user, password, vhost 
 			"host":           host,
 			"port":           port,
 			"managementPort": managementPort,
+			"installPath":    cfg.InstallPath,
+			"dataPath":       cfg.DataPath,
+			"confPath":       cfg.ConfPath,
+			"logPath":        cfg.LogPath,
+			"bindAddress":    cfg.BindAddress,
 			"user":           user,
 			"password":       password,
 			"vhost":          vhost,

@@ -89,7 +89,7 @@ tasks:
       - node scripts/prepare-embed-resources.mjs --target={{.TARGET}}
 
   fetch-db-res:
-    desc: Download Redis/MySQL/PostgreSQL/Nginx component bundles into resources/ (~430MB; use -- --only=nginx for one)
+    desc: Download Linux chroot component bundles into resources/ (use -- --only=rabbitmq for one)
     cmds:
       - node scripts/fetch-db-res.mjs {{.CLI_ARGS}}
 
@@ -105,7 +105,7 @@ tasks:
       - task: fetch-db-res
 
   build-rabbitmq-res:
-    desc: Build all RabbitMQ install bundles (Windows native + Linux via Podman)
+    desc: Build the legacy RabbitMQ zip bundles (Windows remains supported; Linux uses chroot-rabbitmq releases)
     cmds:
       - task: build-rabbitmq-res:windows
       - task: build-rabbitmq-res:linux

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/component/chrootnginx"
+	"jarmaster-go/component/chrootrabbitmq"
 	"jarmaster-go/component/chrootredis"
 	"jarmaster-go/component/nginxinstall"
 	"jarmaster-go/component/nginxsvc"
@@ -15,6 +16,7 @@ import (
 	"jarmaster-go/component/redisinstall"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/pathutil"
+	"jarmaster-go/util/rabbitmqutil"
 	"jarmaster-go/util/redisutil"
 	"runtime"
 	"strconv"
@@ -32,7 +34,7 @@ type Result struct {
 	DelayedPluginEnabled bool
 }
 
-type RabbitMQRequest struct{ InstallPath, User, Password string }
+type RabbitMQRequest struct{ InstallPath, DataPath, ConfPath, LogPath, Port, ManagementPort, BindAddress, User, Password string }
 type NginxRequest struct{ InstallPath, ConfDir, CertsDir, WwwDir, LogDir, Port string }
 type RedisRequest struct{ InstallPath, DataPath, Port, Listen, User, Password string }
 
@@ -43,6 +45,9 @@ func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error)
 	defer rabbitMQGate.Unlock()
 	if !configutil.GetRabbitMQConfig().Open {
 		return Result{}, errors.New("rabbitmq 管理未开启")
+	}
+	if runtime.GOOS == "linux" {
+		return installChrootRabbitMQ(request, progress)
 	}
 	if !rabbitmqinstall.CanInstall() {
 		return Result{}, fmt.Errorf("当前系统不支持自动安装 RabbitMQ（%s）", rabbitmqinstall.TargetName())
@@ -77,6 +82,60 @@ func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error)
 	result.Host, result.Port, result.Available, result.DelayedPluginEnabled = finish.Host, finish.Port, finish.Available, finish.DelayedPluginEnabled
 	if err != nil {
 		return result, err
+	}
+	return result, nil
+}
+
+func installChrootRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error) {
+	cfg := configutil.GetRabbitMQConfig()
+	options, err := chrootrabbitmq.ResolveOptions(chrootrabbitmq.Options{
+		InstallPath: first(request.InstallPath, cfg.InstallPath), DataPath: first(request.DataPath, cfg.DataPath), ConfPath: first(request.ConfPath, cfg.ConfPath), LogPath: first(request.LogPath, cfg.LogPath), Port: first(request.Port, cfg.Port), ManagementPort: first(request.ManagementPort, cfg.ManagementPort), BindAddress: first(request.BindAddress, cfg.BindAddress), Password: request.Password,
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	if err := chrootrabbitmq.CheckPortConflicts(options.Port, options.ManagementPort); err != nil {
+		return Result{}, err
+	}
+	// The upstream chroot bundle always provisions admin; the request's user is
+	// intentionally ignored so Linux and Windows keep their distinct contracts.
+	cfg.InstallPath, cfg.DataPath, cfg.ConfPath, cfg.LogPath, cfg.BindAddress = options.InstallPath, options.DataPath, options.ConfPath, options.LogPath, options.BindAddress
+	cfg.Port, cfg.ManagementPort, cfg.User = options.Port, options.ManagementPort, chrootrabbitmq.DefaultUser
+	if request.Password != "" {
+		cfg.Password = request.Password
+	}
+	if err := configutil.UpdateRabbitMQInstallOptions(cfg); err != nil {
+		return Result{}, fmt.Errorf("保存安装配置失败: %w", err)
+	}
+	var output strings.Builder
+	emit := func(text string) {
+		output.WriteString(text)
+		output.WriteByte('\n')
+		if progress != nil {
+			progress(text)
+		}
+	}
+	emit("已接收安装请求，开始准备 chroot RabbitMQ...")
+	installed, err := chrootrabbitmq.Install(options, emit)
+	result := Result{Output: output.String(), Host: installed.Host, Port: installed.Port}
+	if err != nil {
+		return result, err
+	}
+	cfg = configutil.GetRabbitMQConfig()
+	cfg.Host, cfg.Port, cfg.ManagementPort, cfg.User, cfg.Password = installed.Host, installed.Port, installed.ManagementPort, installed.User, installed.Password
+	if err := configutil.UpdateRabbitMQInstallOptions(cfg); err != nil {
+		return result, fmt.Errorf("保存 RabbitMQ 凭据失败: %w", err)
+	}
+	result.Available = rabbitmqutil.CheckConnect()
+	result.DelayedPluginEnabled = result.Available && rabbitmqutil.IsDelayedPluginEnabled()
+	if !result.Available {
+		return result, errors.New("安装完成但连接失败，请查看 chroot-rabbitmq 服务日志")
+	}
+	if !rabbitmqutil.CheckManagement() {
+		return result, errors.New("安装完成但管理接口未就绪，请稍后重试")
+	}
+	if !result.DelayedPluginEnabled {
+		return result, errors.New("安装完成但延时消息插件未启用")
 	}
 	return result, nil
 }

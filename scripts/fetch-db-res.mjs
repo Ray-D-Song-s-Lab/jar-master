@@ -13,6 +13,7 @@ const COMPONENTS = [
   { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.6', label: 'PostgreSQL' },
   { name: 'redis', repo: 'Ray-D-Song/chroot-redis', tag: 'v0.1.5', label: 'Redis' },
   { name: 'nginx', repo: 'Ray-D-Song/chroot-nginx', tag: 'v0.1.0', label: 'Nginx' },
+  { name: 'rabbitmq', repo: 'Ray-D-Song/chroot-rabbitmq', tag: 'v0.1.2', label: 'RabbitMQ' },
 ]
 
 // nginx.org 只发布 PGP 签名，没有 SHA256SUMS，所以校验值写死在这里；
@@ -44,6 +45,8 @@ function parseArgs() {
       options.tags.redis = arg.slice('--redis-tag='.length)
     } else if (arg.startsWith('--nginx-tag=')) {
       options.tags.nginx = arg.slice('--nginx-tag='.length)
+    } else if (arg.startsWith('--rabbitmq-tag=')) {
+      options.tags.rabbitmq = arg.slice('--rabbitmq-tag='.length)
     } else {
       throw new Error(`未知参数: ${arg}`)
     }

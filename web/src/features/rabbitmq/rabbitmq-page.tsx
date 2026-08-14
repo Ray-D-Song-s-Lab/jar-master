@@ -6,8 +6,9 @@ import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { getRabbitmqStatus, installRabbitmq } from './api.ts'
 import type { RabbitmqStatus } from './api.ts'
+import { RabbitmqInstallModal } from './rabbitmq-install-modal.tsx'
+import type { RabbitmqInstallOptions } from './rabbitmq-install-modal.tsx'
 import { InstallOptionsModal } from '../shared/install-options-modal.tsx'
-import type { InstallOptions } from '../shared/install-options-modal.tsx'
 import { ConnectionForm } from './connection-form.tsx'
 import { ManagementConsole } from './management-console.tsx'
 
@@ -42,7 +43,7 @@ function InstallPanel({
   const queryClient = useQueryClient()
 
   const installMutation = useMutation({
-    mutationFn: (options: InstallOptions) =>
+    mutationFn: (options: RabbitmqInstallOptions) =>
       installRabbitmq(options, line => {
         setLastProgress(line)
         setInstallOutput(current => `${current}${line}\n`)
@@ -75,19 +76,15 @@ function InstallPanel({
       >
         {installMutation.isPending ? pendingLabel : buttonLabel}
       </Button>
-      <InstallOptionsModal
+      {status.target === 'linux-amd64' ? <RabbitmqInstallModal
         show={optionsOpen}
-        title={buttonLabel}
-        currentPath={status.installPath}
-        defaultPath={status.defaultInstallPath}
-        submitLabel={buttonLabel}
-        passwordHint="将写入 rabbitmq.conf 的 default_user / default_pass；留空则沿用 guest。"
+        status={status}
         onCancel={() => setOptionsOpen(false)}
         onSubmit={options => {
           setOptionsOpen(false)
           installMutation.mutate(options)
         }}
-      />
+      /> : <InstallOptionsModal show={optionsOpen} title={buttonLabel} currentPath={status.installPath} defaultPath={status.defaultInstallPath} submitLabel={buttonLabel} passwordHint="将写入 rabbitmq.conf 的 default_user / default_pass；留空则沿用 guest。" onCancel={() => setOptionsOpen(false)} onSubmit={options => { setOptionsOpen(false); installMutation.mutate(options) }} />}
       {installMutation.isPending && lastProgress && (
         <p className="text-secondary text-center small mt-2 mb-0">{lastProgress}</p>
       )}
