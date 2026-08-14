@@ -186,3 +186,33 @@ func CheckPortConflicts(port, managementPort string) error {
 	}
 	return nil
 }
+
+// WaitReady waits for both the AMQP and Management listeners after systemd
+// accepts the start request. RabbitMQ starts asynchronously, especially on a
+// fresh Mnesia directory, so probing immediately is a startup race.
+func WaitReady(port, managementPort string, emit func(string)) error {
+	return waitReady(port, managementPort, 60*time.Second, emit)
+}
+
+func waitReady(port, managementPort string, timeout time.Duration, emit func(string)) error {
+	deadline := time.Now().Add(timeout)
+	for _, item := range []struct{ label, port string }{{"AMQP", port}, {"管理", managementPort}} {
+		if emit != nil {
+			emit(fmt.Sprintf("等待 RabbitMQ %s 端口 %s 就绪...", item.label, item.port))
+		}
+		for time.Now().Before(deadline) {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", item.port), 2*time.Second)
+			if err == nil {
+				_ = conn.Close()
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", item.port), 2*time.Second)
+		if err != nil {
+			return fmt.Errorf("RabbitMQ %s端口 %s 未在 %s 内就绪", item.label, item.port, timeout)
+		}
+		_ = conn.Close()
+	}
+	return nil
+}

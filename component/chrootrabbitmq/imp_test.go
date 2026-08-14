@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestDefaultsAndBundleContract(t *testing.T) {
@@ -61,5 +62,11 @@ func TestRootfsProbe(t *testing.T) {
 	}
 	if !IsInstalled(dir) {
 		t.Fatal("rootfs probe not detected")
+	}
+}
+
+func TestWaitReadyRejectsClosedPort(t *testing.T) {
+	if err := waitReady("1", "1", time.Millisecond, nil); err == nil {
+		t.Fatal("WaitReady succeeded for closed ports")
 	}
 }

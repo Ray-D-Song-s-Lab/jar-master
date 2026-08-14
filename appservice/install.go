@@ -121,6 +121,9 @@ func installChrootRabbitMQ(request RabbitMQRequest, progress Progress) (Result, 
 	if err != nil {
 		return result, err
 	}
+	if err := chrootrabbitmq.WaitReady(installed.Port, installed.ManagementPort, emit); err != nil {
+		return result, err
+	}
 	cfg = configutil.GetRabbitMQConfig()
 	cfg.Host, cfg.Port, cfg.ManagementPort, cfg.User, cfg.Password = installed.Host, installed.Port, installed.ManagementPort, installed.User, installed.Password
 	if err := configutil.UpdateRabbitMQInstallOptions(cfg); err != nil {
