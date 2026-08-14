@@ -2,7 +2,7 @@ package nginxfile
 
 import (
 	"jarmaster-go/api/common"
-	"jarmaster-go/db/config"
+	"jarmaster-go/api/nginx"
 	"jarmaster-go/util/enviromentutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
@@ -18,23 +18,45 @@ import (
 	"github.com/google/uuid"
 )
 
-// getNginxRootPath 获取Nginx安装根目录，对应Java的 NGINX_HOME 配置项
-func getNginxRootPath() string {
-	cfg, _ := config.SelectOne("NGINX_HOME")
-	return cfg.ConfigValue
+// rootNames select which directory of the instance is browsed. The site
+// content is the default; the certificate directory is exposed so TLS material
+// can be uploaded without a shell.
+const (
+	rootWww   = "www"
+	rootCerts = "certs"
+)
+
+// getNginxRootPath returns the base directory of the requested root. Which
+// directories exist depends on the installer, so the layout comes from
+// component/nginxsvc rather than being derived from a single home directory.
+func getNginxRootPath(root string) string {
+	layout := nginx.Layout()
+	switch root {
+	case rootCerts:
+		return layout.CertsDir
+	case rootWww, "":
+		return layout.WwwDir
+	}
+	return layout.WwwDir
 }
 
-// getNginxCurrentPath 解析请求中的Nginx路径参数，对应Java的 prefix 参数
-// Java: basePath = NGINX_HOME/html/, filePath = basePath + prefix + fileName
-func getNginxCurrentPath(paramMap map[string]any) string {
-	root := getNginxRootPath()
-	prefix := stringutil.URLDecode(common.GetString(paramMap, "prefix"))
-	// Nginx文件默认在 html/ 目录下
-	basePath := filepath.Join(root, "html")
+// resolvePrefix joins the browsed subdirectory onto the root, clamping anything
+// that would climb out of it back to the root itself.
+func resolvePrefix(basePath, prefix string) string {
 	if prefix == "" {
 		return basePath
 	}
-	return filepath.Join(basePath, prefix)
+	joined := filepath.Join(basePath, prefix)
+	if validateNginxPath(basePath, joined) != nil {
+		return basePath
+	}
+	return joined
+}
+
+// getNginxCurrentPath 解析请求中的Nginx路径参数，对应Java的 prefix 参数
+func getNginxCurrentPath(paramMap map[string]any) string {
+	basePath := getNginxRootPath(common.GetString(paramMap, "root"))
+	return resolvePrefix(basePath, stringutil.URLDecode(common.GetString(paramMap, "prefix")))
 }
 
 // validateNginxPath 校验Nginx文件路径是否在允许的目录范围内，防止路径遍历攻击
@@ -158,13 +180,7 @@ func DeleteHandler(c *gin.Context) {
 func DownloadHandler(c *gin.Context) {
 	downloadPrefix := stringutil.URLDecode(c.Query("prefix"))
 	fileName := stringutil.URLDecode(c.Query("fileName"))
-	root := getNginxRootPath()
-	basePath := filepath.Join(root, "html")
-	if downloadPrefix == "" {
-		downloadPrefix = basePath
-	} else {
-		downloadPrefix = filepath.Join(basePath, downloadPrefix)
-	}
+	downloadPrefix = resolvePrefix(getNginxRootPath(c.Query("root")), downloadPrefix)
 	if fileName == "" {
 		c.String(400, "参数 fileName 不能为空")
 		return
@@ -191,13 +207,7 @@ func UploadHandler(c *gin.Context) {
 	}
 	uploadPrefix := stringutil.URLDecode(c.PostForm("prefix"))
 	autounzip := c.PostForm("autounzip") // 对应Java的autounzip参数，不为空则自动解压
-	root := getNginxRootPath()
-	basePath := filepath.Join(root, "html")
-	if uploadPrefix == "" {
-		uploadPrefix = basePath
-	} else {
-		uploadPrefix = filepath.Join(basePath, uploadPrefix)
-	}
+	uploadPrefix = resolvePrefix(getNginxRootPath(c.PostForm("root")), uploadPrefix)
 	if err := os.MkdirAll(uploadPrefix, os.ModePerm); err != nil {
 		resultutil.ErrorResultWithMsg("创建目录失败").WriteJSON(c)
 		return

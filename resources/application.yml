@@ -35,6 +35,13 @@ postgres:
   dataPath:
   user: postgres
   password:
+nginx:
+  installPath:
+  confPath:
+  certsPath:
+  wwwPath:
+  logPath:
+  port:
 rabbitmq:
   open: true
   host: localhost

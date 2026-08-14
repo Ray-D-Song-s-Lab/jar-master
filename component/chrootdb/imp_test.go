@@ -1,6 +1,7 @@
 package chrootdb
 
 import (
+	"jarmaster-go/component/chrootbundle"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,7 +94,7 @@ func TestInstallArgsUsePerKindListenFlag(t *testing.T) {
 // unknown arguments.
 func TestInstallArgsAppendConfDirOnlyWhenSet(t *testing.T) {
 	withConfDir := Kind{
-		ServiceName:    "chroot-redis",
+		Bundle:         chrootbundle.Bundle{ServiceName: "chroot-redis"},
 		DefaultPrefix:  "/opt/chroot-redis",
 		DefaultDataDir: "/var/lib/chroot-redis/data",
 		DefaultPort:    "6379",
@@ -119,7 +120,7 @@ func TestInstallArgsAppendConfDirOnlyWhenSet(t *testing.T) {
 // carries no user entry.
 func TestCredentialsWithoutUserKey(t *testing.T) {
 	kind := Kind{
-		Label:           "Redis",
+		Bundle:          chrootbundle.Bundle{Label: "Redis"},
 		DefaultUser:     "default",
 		CredentialsPath: filepath.Join(t.TempDir(), "credentials"),
 		CredPasswordKey: "REDIS_PASSWORD",

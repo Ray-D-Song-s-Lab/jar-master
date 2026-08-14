@@ -89,7 +89,7 @@ tasks:
       - node scripts/prepare-embed-resources.mjs --target={{.TARGET}}
 
   fetch-db-res:
-    desc: Download Redis/MySQL/PostgreSQL chroot bundles into resources/ (linux-amd64 only, ~375MB; use -- --only=redis for one)
+    desc: Download Redis/MySQL/PostgreSQL/Nginx component bundles into resources/ (~430MB; use -- --only=nginx for one)
     cmds:
       - node scripts/fetch-db-res.mjs {{.CLI_ARGS}}
 

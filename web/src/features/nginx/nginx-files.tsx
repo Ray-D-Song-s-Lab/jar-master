@@ -12,14 +12,18 @@ import { getZipProgress } from '../files/system-api.ts'
 
 interface FileInfo { fileName: string; fileID: string; checkDir: boolean; createDate: string; lastModifyDate: string }
 
-const list = (prefix: string) => post<{ obj: FileInfo[] }>('api/nginx/file/list', { prefix }).then(data => data.obj)
-const detail = (prefix: string, fileName: string) => post<{ obj: string }>('api/nginx/file/detail', { prefix, fileName }).then(data => data.obj)
-const save = (prefix: string, fileName: string, fileContent: string) => post<void>('api/nginx/file/update', { prefix, fileName, fileContent })
-const remove = (prefix: string, fileName: string) => post<void>('api/nginx/file/delete', { prefix, fileName })
-const zip = (prefix: string, fileName: string, zipGuid: string) => post<{ obj: string }>('api/nginx/file/zip', { prefix, fileName, zipGuid }).then(data => data.obj)
-const unzip = (prefix: string, fileName: string) => post<void>('api/nginx/file/unzip', { prefix, fileName })
-const send = (prefix: string, file: File, onProgress: (percent: number) => void) => {
+/** 站点文件与证书分别落在实例的 www 与 certs 目录，由后端按安装方式解析。 */
+export type NginxFileRoot = 'www' | 'certs'
+
+const list = (root: NginxFileRoot, prefix: string) => post<{ obj: FileInfo[] }>('api/nginx/file/list', { root, prefix }).then(data => data.obj)
+const detail = (root: NginxFileRoot, prefix: string, fileName: string) => post<{ obj: string }>('api/nginx/file/detail', { root, prefix, fileName }).then(data => data.obj)
+const save = (root: NginxFileRoot, prefix: string, fileName: string, fileContent: string) => post<void>('api/nginx/file/update', { root, prefix, fileName, fileContent })
+const remove = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/delete', { root, prefix, fileName })
+const zip = (root: NginxFileRoot, prefix: string, fileName: string, zipGuid: string) => post<{ obj: string }>('api/nginx/file/zip', { root, prefix, fileName, zipGuid }).then(data => data.obj)
+const unzip = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/unzip', { root, prefix, fileName })
+const send = (root: NginxFileRoot, prefix: string, file: File, onProgress: (percent: number) => void) => {
   const form = new FormData()
+  form.append('root', root)
   form.append('prefix', prefix)
   form.append('file', file)
   return upload<void>('api/nginx/file/upload', form, onProgress)
@@ -27,12 +31,12 @@ const send = (prefix: string, file: File, onProgress: (percent: number) => void)
 
 const language = (name: string) => name.endsWith('.html') ? 'html' : name.endsWith('.css') ? 'css' : name.endsWith('.js') ? 'javascript' : 'plaintext'
 
-function FileEditor({ prefix, fileName, onClose }: { prefix: string; fileName: string; onClose: () => void }) {
-  const query = useQuery({ queryKey: ['nginx-file', prefix, fileName], queryFn: () => detail(prefix, fileName) })
+function FileEditor({ root, prefix, fileName, onClose }: { root: NginxFileRoot; prefix: string; fileName: string; onClose: () => void }) {
+  const query = useQuery({ queryKey: ['nginx-file', root, prefix, fileName], queryFn: () => detail(root, prefix, fileName) })
   const [content, setContent] = useState<string>()
   const toast = useToast()
   const mutation = useMutation({
-    mutationFn: () => save(prefix, fileName, content ?? query.data ?? ''),
+    mutationFn: () => save(root, prefix, fileName, content ?? query.data ?? ''),
     onSuccess: () => {
       toast.success('保存成功')
       onClose()
@@ -70,18 +74,27 @@ function FileEditor({ prefix, fileName, onClose }: { prefix: string; fileName: s
   )
 }
 
-export function NginxFiles() {
+export function NginxFiles({
+  root = 'www',
+  rootLabel = '站点根目录',
+  allowArchive = true,
+}: {
+  root?: NginxFileRoot
+  rootLabel?: string
+  /** 证书目录里压缩包没有意义，关掉压缩与解压入口。 */
+  allowArchive?: boolean
+} = {}) {
   const input = useRef<HTMLInputElement>(null)
   const toast = useToast()
   const client = useQueryClient()
   const [prefix, setPrefix] = useState('')
   const [editing, setEditing] = useState<string>()
   const [progress, setProgress] = useState<number>()
-  const query = useQuery({ queryKey: ['nginx-files', prefix], queryFn: () => list(prefix) })
-  const refresh = () => client.invalidateQueries({ queryKey: ['nginx-files', prefix] })
+  const query = useQuery({ queryKey: ['nginx-files', root, prefix], queryFn: () => list(root, prefix) })
+  const refresh = () => client.invalidateQueries({ queryKey: ['nginx-files', root, prefix] })
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => send(prefix, file, setProgress),
+    mutationFn: (file: File) => send(root, prefix, file, setProgress),
     onSuccess: async () => {
       await refresh()
       toast.success('上传成功')
@@ -95,9 +108,9 @@ export function NginxFiles() {
 
   const actionMutation = useMutation({
     mutationFn: async ({ kind, file }: { kind: 'delete' | 'zip' | 'unzip'; file: FileInfo }) => {
-      if (kind === 'delete') await remove(prefix, file.fileName)
+      if (kind === 'delete') await remove(root, prefix, file.fileName)
       else if (kind === 'zip') {
-        const guid = await zip(prefix, file.fileName, crypto.randomUUID())
+        const guid = await zip(root, prefix, file.fileName, crypto.randomUUID())
         setProgress(0)
         let percent = 0
         while (percent < 100) {
@@ -106,7 +119,7 @@ export function NginxFiles() {
           setProgress(percent)
         }
         setProgress(undefined)
-      } else await unzip(prefix, file.fileName)
+      } else await unzip(root, prefix, file.fileName)
     },
     onSuccess: async () => {
       await refresh()
@@ -123,7 +136,7 @@ export function NginxFiles() {
   return (
     <Stack gap={3} className="w-100">
       <Stack direction="horizontal" gap={2} className="flex-wrap">
-        <Button variant="outline-secondary" onClick={() => setPrefix('')}>站点根目录</Button>
+        <Button variant="outline-secondary" onClick={() => setPrefix('')}>{rootLabel}</Button>
         {parts.map((part, index) => (
           <Button key={`${part}-${index}`} variant="link" onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}>
             {part}
@@ -175,12 +188,16 @@ export function NginxFiles() {
                   {!file.checkDir && (
                     <>
                       <Button size="sm" variant="outline-secondary" onClick={() => setEditing(file.fileName)}>编辑</Button>
-                      <DownloadButton path="api/nginx/file/download" params={{ prefix, fileName: file.fileName }} filename={file.fileName} />
+                      <DownloadButton path="api/nginx/file/download" params={{ root, prefix, fileName: file.fileName }} filename={file.fileName} />
                     </>
                   )}
-                  <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'zip', file })}>压缩</Button>
-                  {file.fileName.endsWith('.zip') && (
-                    <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'unzip', file })}>解压</Button>
+                  {allowArchive && (
+                    <>
+                      <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'zip', file })}>压缩</Button>
+                      {file.fileName.endsWith('.zip') && (
+                        <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'unzip', file })}>解压</Button>
+                      )}
+                    </>
                   )}
                   <ConfirmButton title="确认删除？" okText="删除" onConfirm={() => actionMutation.mutate({ kind: 'delete', file })}>
                     <Button size="sm" variant="outline-danger">删除</Button>
@@ -191,7 +208,7 @@ export function NginxFiles() {
           ]}
         />
       )}
-      {editing && <FileEditor prefix={prefix} fileName={editing} onClose={() => setEditing(undefined)} />}
+      {editing && <FileEditor root={root} prefix={prefix} fileName={editing} onClose={() => setEditing(undefined)} />}
     </Stack>
   )
 }

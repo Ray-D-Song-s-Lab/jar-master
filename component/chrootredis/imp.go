@@ -7,6 +7,7 @@ package chrootredis
 
 import (
 	"fmt"
+	"jarmaster-go/component/chrootbundle"
 	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/util/configutil"
 	"path/filepath"
@@ -18,22 +19,24 @@ import (
 // zip installer this replaces wrote "bind 127.0.0.1", and an upgrade must not
 // silently expose an existing instance to the network.
 var Kind = chrootdb.Kind{
-	Name:             "redis",
-	Label:            "Redis",
-	Section:          configutil.RedisSection,
-	ServiceName:      "chroot-redis",
-	DefaultPrefix:    "/opt/chroot-redis",
-	DefaultDataDir:   "/var/lib/chroot-redis/data",
-	CredentialsPath:  "/etc/chroot-redis/credentials",
-	DefaultPort:      "6379",
-	DefaultUser:      "default",
-	ListenFlag:       "--bind",
-	ListenDefault:    "127.0.0.1",
-	ConfDirFlag:      "--conf-dir",
-	DefaultConfDir:   "/etc/chroot-redis/conf",
-	RootfsProbe:      "usr/bin/redis-server",
-	CredPasswordKey:  "REDIS_PASSWORD",
-	EngineVersionKey: "redis_package_version",
+	Bundle: chrootbundle.Bundle{
+		Name:             "redis",
+		Label:            "Redis",
+		ServiceName:      "chroot-redis",
+		EngineVersionKey: "redis_package_version",
+	},
+	Section:         configutil.RedisSection,
+	DefaultPrefix:   "/opt/chroot-redis",
+	DefaultDataDir:  "/var/lib/chroot-redis/data",
+	CredentialsPath: "/etc/chroot-redis/credentials",
+	DefaultPort:     "6379",
+	DefaultUser:     "default",
+	ListenFlag:      "--bind",
+	ListenDefault:   "127.0.0.1",
+	ConfDirFlag:     "--conf-dir",
+	DefaultConfDir:  "/etc/chroot-redis/conf",
+	RootfsProbe:     "usr/bin/redis-server",
+	CredPasswordKey: "REDIS_PASSWORD",
 }
 
 // ConfPath returns the redis.conf the bundle bind mounts into the rootfs.

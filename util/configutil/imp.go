@@ -17,6 +17,7 @@ type AppConfig struct {
 	RabbitMQ  RabbitMQConfig  `yaml:"rabbitmq"`
 	MySQL     DatabaseConfig  `yaml:"mysql"`
 	Postgres  DatabaseConfig  `yaml:"postgres"`
+	Nginx     NginxConfig     `yaml:"nginx"`
 }
 
 type JarMasterConfig struct {
@@ -112,6 +113,58 @@ func (c RabbitMQConfig) VHostOrDefault() string {
 // ManagementBaseURL returns the root URL of the RabbitMQ management HTTP API.
 func (c RabbitMQConfig) ManagementBaseURL() string {
 	return "http://" + net.JoinHostPort(c.HostOrDefault(), c.ManagementPortOrDefault())
+}
+
+// NginxConfig records where an installed Nginx keeps its files. Nginx has no
+// account or connection of its own, so it does not share DatabaseConfig: what
+// matters is the set of directories the configuration and site file editors
+// operate on. The values are written by the installer and differ between the
+// Linux chroot bundle and the Windows package.
+type NginxConfig struct {
+	InstallPath string `yaml:"installPath"`
+	ConfPath    string `yaml:"confPath"`
+	CertsPath   string `yaml:"certsPath"`
+	WwwPath     string `yaml:"wwwPath"`
+	LogPath     string `yaml:"logPath"`
+	Port        string `yaml:"port"`
+}
+
+// InstallPathOrDefault returns the configured install directory, falling back
+// to the upstream default of the current platform's installer.
+func (c NginxConfig) InstallPathOrDefault(fallback string) string {
+	return firstNonEmpty(c.InstallPath, fallback)
+}
+
+// ConfPathOrDefault returns the directory holding the site *.conf files.
+func (c NginxConfig) ConfPathOrDefault(fallback string) string {
+	return firstNonEmpty(c.ConfPath, fallback)
+}
+
+// CertsPathOrDefault returns the TLS certificate directory.
+func (c NginxConfig) CertsPathOrDefault(fallback string) string {
+	return firstNonEmpty(c.CertsPath, fallback)
+}
+
+// WwwPathOrDefault returns the site content directory.
+func (c NginxConfig) WwwPathOrDefault(fallback string) string {
+	return firstNonEmpty(c.WwwPath, fallback)
+}
+
+// LogPathOrDefault returns the access and error log directory.
+func (c NginxConfig) LogPathOrDefault(fallback string) string {
+	return firstNonEmpty(c.LogPath, fallback)
+}
+
+// PortOrDefault returns the port the installer seeded the default site with.
+func (c NginxConfig) PortOrDefault(fallback string) string {
+	return firstNonEmpty(c.Port, fallback)
+}
+
+func firstNonEmpty(value, fallback string) string {
+	if trimmed := strings.TrimSpace(value); trimmed != "" {
+		return trimmed
+	}
+	return fallback
 }
 
 // DatabaseConfig describes a chroot-packaged database component. MySQL and
@@ -367,6 +420,24 @@ func GetDatabaseConfig(section string) DatabaseConfig {
 	}
 }
 
+// GetNginxConfig returns the Nginx paths recorded by the installer. Unlike the
+// database sections there is no host to key on, so any populated field in the
+// custom file means it owns the section.
+func GetNginxConfig() NginxConfig {
+	ensureFresh()
+
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if customConfig != nil && customConfig.Nginx != (NginxConfig{}) {
+		return customConfig.Nginx
+	}
+	if defaultConfig != nil {
+		return defaultConfig.Nginx
+	}
+	return NginxConfig{}
+}
+
 // GetFullConfig returns the complete AppConfig, always reading the latest
 // file content from disk.
 func GetFullConfig() *AppConfig {
@@ -448,6 +519,9 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 	if db, ok := data[PostgresSection].(map[string]interface{}); ok {
 		applyDatabaseSection(&customConfig.Postgres, db)
 	}
+	if ng, ok := data[NginxSection].(map[string]interface{}); ok {
+		applyNginxSection(&customConfig.Nginx, ng)
+	}
 	dataBytes, err := yaml.Marshal(customConfig)
 	if err != nil {
 		return err
@@ -469,6 +543,9 @@ const (
 	PostgresSection = "postgres"
 	RedisSection    = "redis"
 )
+
+// NginxSection is the application.yml key of the Nginx paths.
+const NginxSection = "nginx"
 
 func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 	if v, ok := data["open"].(bool); ok {
@@ -504,6 +581,42 @@ func databaseSectionMap(cfg DatabaseConfig) map[string]interface{} {
 		"user":        cfg.User,
 		"password":    cfg.Password,
 	}
+}
+
+func applyNginxSection(target *NginxConfig, data map[string]interface{}) {
+	if v, ok := data["installPath"].(string); ok {
+		target.InstallPath = v
+	}
+	if v, ok := data["confPath"].(string); ok {
+		target.ConfPath = v
+	}
+	if v, ok := data["certsPath"].(string); ok {
+		target.CertsPath = v
+	}
+	if v, ok := data["wwwPath"].(string); ok {
+		target.WwwPath = v
+	}
+	if v, ok := data["logPath"].(string); ok {
+		target.LogPath = v
+	}
+	if v, ok := data["port"].(string); ok {
+		target.Port = v
+	}
+}
+
+// UpdateNginxInstall persists the directories an Nginx install uses. It runs
+// before the installer, which reads the paths back from the configuration.
+func UpdateNginxInstall(cfg NginxConfig) error {
+	return UpdateCustomConfig(map[string]interface{}{
+		NginxSection: map[string]interface{}{
+			"installPath": cfg.InstallPath,
+			"confPath":    cfg.ConfPath,
+			"certsPath":   cfg.CertsPath,
+			"wwwPath":     cfg.WwwPath,
+			"logPath":     cfg.LogPath,
+			"port":        cfg.Port,
+		},
+	})
 }
 
 // UpdateDatabaseInstall persists the install location and port chosen for a

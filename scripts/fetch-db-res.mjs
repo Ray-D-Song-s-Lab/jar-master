@@ -12,6 +12,18 @@ const COMPONENTS = [
   { name: 'mysql', repo: 'Ray-D-Song/chroot-mysql', tag: 'v0.1.0', label: 'MySQL' },
   { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.1', label: 'PostgreSQL' },
   { name: 'redis', repo: 'Ray-D-Song/chroot-redis', tag: 'v0.1.0', label: 'Redis' },
+  { name: 'nginx', repo: 'Ray-D-Song/chroot-nginx', tag: 'v0.1.0', label: 'Nginx' },
+]
+
+// nginx.org 只发布 PGP 签名，没有 SHA256SUMS，所以校验值写死在这里；
+// 升级版本时同步替换 url 与 sha256（sha256sum nginx-<version>.zip）。
+const WINDOWS_BUNDLES = [
+  {
+    name: 'nginx',
+    label: 'Nginx（Windows）',
+    url: 'https://nginx.org/download/nginx-1.30.4.zip',
+    sha256: '159294214d403f34f0bb4ae598801ab1f6a0d8c8da707f8f08748e294a222a01',
+  },
 ]
 
 const BUNDLE_SUFFIX = '-linux-amd64.tar.gz'
@@ -30,6 +42,8 @@ function parseArgs() {
       options.tags.postgres = arg.slice('--pg-tag='.length)
     } else if (arg.startsWith('--redis-tag=')) {
       options.tags.redis = arg.slice('--redis-tag='.length)
+    } else if (arg.startsWith('--nginx-tag=')) {
+      options.tags.nginx = arg.slice('--nginx-tag='.length)
     } else {
       throw new Error(`未知参数: ${arg}`)
     }
@@ -51,6 +65,15 @@ async function download(url) {
   const headers = { Accept: 'application/octet-stream', 'User-Agent': 'jarmaster-fetch-db-res' }
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
   const response = await fetch(url, { headers, redirect: 'follow' })
+  if (!response.ok) {
+    throw new Error(`下载 ${url} 失败: ${response.status} ${response.statusText}`)
+  }
+  return Buffer.from(await response.arrayBuffer())
+}
+
+// downloadPlain fetches from outside GitHub, so it must not leak GITHUB_TOKEN.
+async function downloadPlain(url) {
+  const response = await fetch(url, { headers: { 'User-Agent': 'jarmaster-fetch-db-res' }, redirect: 'follow' })
   if (!response.ok) {
     throw new Error(`下载 ${url} 失败: ${response.status} ${response.statusText}`)
   }
@@ -104,16 +127,37 @@ async function fetchComponent(component, options) {
   console.log(`${component.label}: 已写入 ${destination}（${tag}，sha256 校验通过）`)
 }
 
+async function fetchWindowsBundle(bundle, options) {
+  const destination = join(resourcesRoot, bundle.name, 'windows-amd64.zip')
+  if (!options.force && (await alreadyValid(destination, bundle.sha256))) {
+    console.log(`${bundle.label}: ${destination} 已存在且校验通过，跳过下载。`)
+    return
+  }
+
+  console.log(`${bundle.label}: 下载 ${bundle.url} ...`)
+  const data = await downloadPlain(bundle.url)
+  const actual = sha256(data)
+  if (actual !== bundle.sha256) {
+    throw new Error(`${bundle.url} 校验失败：期望 ${bundle.sha256}，实际 ${actual}`)
+  }
+  await mkdir(dirname(destination), { recursive: true })
+  await writeFile(destination, data)
+  console.log(`${bundle.label}: 已写入 ${destination}（sha256 校验通过）`)
+}
+
 async function main() {
   const options = parseArgs()
-  const targets = options.only
-    ? COMPONENTS.filter(component => component.name === options.only)
-    : COMPONENTS
-  if (targets.length === 0) {
+  const byName = source => (options.only ? source.filter(item => item.name === options.only) : source)
+  const targets = byName(COMPONENTS)
+  const windowsTargets = byName(WINDOWS_BUNDLES)
+  if (targets.length === 0 && windowsTargets.length === 0) {
     throw new Error(`--only 只能取 ${COMPONENTS.map(c => c.name).join(' 或 ')}`)
   }
   for (const component of targets) {
     await fetchComponent(component, options)
+  }
+  for (const bundle of windowsTargets) {
+    await fetchWindowsBundle(bundle, options)
   }
 }
 

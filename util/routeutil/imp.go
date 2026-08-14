@@ -153,11 +153,18 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/app/config/detail", appconfig.DetailHandler)
 	r.POST(contextpath+"/api/app/config/update", appconfig.UpdateHandler)
 
-	// ========== Phase 5：Nginx管理模块（4端点的）==========
+	// ========== Phase 5：Nginx管理模块 ==========
+	r.POST(contextpath+"/api/nginx/status", nginx.StatusHandler)
+	r.POST(contextpath+"/api/nginx/install", nginx.InstallHandler)
+	r.POST(contextpath+"/api/nginx/install/stream", nginx.InstallStreamHandler)
+	r.POST(contextpath+"/api/nginx/service", nginx.ServiceHandler)
 	r.POST(contextpath+"/api/nginx/home/detail", nginx.HomeDetailHandler)
 	r.POST(contextpath+"/api/nginx/home/save", nginx.HomeSaveHandler)
-	r.POST(contextpath+"/api/nginx/config/detail", nginx.ConfigDetailHandler)
-	r.POST(contextpath+"/api/nginx/config/update", nginx.ConfigUpdateHandler)
+	r.POST(contextpath+"/api/nginx/conf/list", nginx.ConfListHandler)
+	r.POST(contextpath+"/api/nginx/conf/detail", nginx.ConfDetailHandler)
+	r.POST(contextpath+"/api/nginx/conf/save", nginx.ConfSaveHandler)
+	r.POST(contextpath+"/api/nginx/conf/delete", nginx.ConfDeleteHandler)
+	r.POST(contextpath+"/api/nginx/conf/test", nginx.ConfTestHandler)
 
 	// ========== Phase 6：Redis管理模块（11端点的）==========
 	r.POST(contextpath+"/api/redis/status", redis.StatusHandler)

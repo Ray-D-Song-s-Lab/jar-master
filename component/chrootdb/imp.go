@@ -1,32 +1,27 @@
 // Package chrootdb installs the chroot-packaged bundles produced by
 // Ray-D-Song/chroot-mysql, Ray-D-Song/chroot-pg and Ray-D-Song/chroot-redis.
-// Every bundle ships a Debian 12 rootfs plus an install.sh that registers a
-// systemd unit, so the components only differ in a handful of constants
-// captured by Kind. The MySQL and PostgreSQL kinds live here; the Redis one
-// lives in component/chrootredis together with its Redis-specific helpers.
+// The shared unpack-and-run machinery lives in component/chrootbundle; what is
+// left here is the part these three have in common and nginx does not: a
+// listening port, a data directory and a generated superuser password. The
+// MySQL and PostgreSQL kinds live here; the Redis one lives in
+// component/chrootredis together with its Redis-specific helpers.
 package chrootdb
 
 import (
-	"fmt"
+	"jarmaster-go/component/chrootbundle"
 	"jarmaster-go/util/configutil"
-	"jarmaster-go/util/platformutil"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 )
+
+// Manifest is the bundle version record shared by every chroot component.
+type Manifest = chrootbundle.Manifest
 
 // Kind describes one packaged database. Everything that differs between MySQL
 // and PostgreSQL lives here so the install and status code stays single-copy.
 type Kind struct {
-	// Name is the resource directory and API path segment, e.g. "mysql".
-	Name string
-	// Label is the human readable name used in messages, e.g. "MySQL".
-	Label string
+	chrootbundle.Bundle
 	// Section is the application.yml key holding this component's settings.
 	Section string
-	// ServiceName is the systemd unit the bundle registers.
-	ServiceName string
 	// DefaultPrefix is the rootfs install directory used by install.sh.
 	DefaultPrefix string
 	// DefaultDataDir is the persistent cluster directory, kept across reinstalls.
@@ -55,48 +50,49 @@ type Kind struct {
 	// credentials file only carries the password.
 	CredUserKey     string
 	CredPasswordKey string
-	// EngineVersionKey is the manifest.json field carrying the upstream package
-	// version, e.g. "mysql_package_version".
-	EngineVersionKey string
 }
 
 var (
 	// MySQL describes the chroot-mysql bundle.
 	MySQL = Kind{
-		Name:             "mysql",
-		Label:            "MySQL",
-		Section:          configutil.MySQLSection,
-		ServiceName:      "chroot-mysql",
-		DefaultPrefix:    "/opt/chroot-mysql",
-		DefaultDataDir:   "/var/lib/chroot-mysql/data",
-		CredentialsPath:  "/etc/chroot-mysql/credentials",
-		DefaultPort:      "3306",
-		DefaultUser:      "root",
-		ListenFlag:       "--bind-address",
-		ListenDefault:    "0.0.0.0",
-		RootfsProbe:      "usr/sbin/mysqld",
-		CredUserKey:      "MYSQL_USER",
-		CredPasswordKey:  "MYSQL_PASSWORD",
-		EngineVersionKey: "mysql_package_version",
+		Bundle: chrootbundle.Bundle{
+			Name:             "mysql",
+			Label:            "MySQL",
+			ServiceName:      "chroot-mysql",
+			EngineVersionKey: "mysql_package_version",
+		},
+		Section:         configutil.MySQLSection,
+		DefaultPrefix:   "/opt/chroot-mysql",
+		DefaultDataDir:  "/var/lib/chroot-mysql/data",
+		CredentialsPath: "/etc/chroot-mysql/credentials",
+		DefaultPort:     "3306",
+		DefaultUser:     "root",
+		ListenFlag:      "--bind-address",
+		ListenDefault:   "0.0.0.0",
+		RootfsProbe:     "usr/sbin/mysqld",
+		CredUserKey:     "MYSQL_USER",
+		CredPasswordKey: "MYSQL_PASSWORD",
 	}
 
 	// Postgres describes the chroot-pg bundle.
 	Postgres = Kind{
-		Name:             "postgres",
-		Label:            "PostgreSQL",
-		Section:          configutil.PostgresSection,
-		ServiceName:      "chroot-pg",
-		DefaultPrefix:    "/opt/chroot-pg",
-		DefaultDataDir:   "/var/lib/chroot-pg/data",
-		CredentialsPath:  "/etc/chroot-pg/credentials",
-		DefaultPort:      "5432",
-		DefaultUser:      "postgres",
-		ListenFlag:       "--listen-addresses",
-		ListenDefault:    "*",
-		RootfsProbe:      "usr/lib/postgresql/17/bin/postgres",
-		CredUserKey:      "POSTGRES_USER",
-		CredPasswordKey:  "POSTGRES_PASSWORD",
-		EngineVersionKey: "postgres_package_version",
+		Bundle: chrootbundle.Bundle{
+			Name:             "postgres",
+			Label:            "PostgreSQL",
+			ServiceName:      "chroot-pg",
+			EngineVersionKey: "postgres_package_version",
+		},
+		Section:         configutil.PostgresSection,
+		DefaultPrefix:   "/opt/chroot-pg",
+		DefaultDataDir:  "/var/lib/chroot-pg/data",
+		CredentialsPath: "/etc/chroot-pg/credentials",
+		DefaultPort:     "5432",
+		DefaultUser:     "postgres",
+		ListenFlag:      "--listen-addresses",
+		ListenDefault:   "*",
+		RootfsProbe:     "usr/lib/postgresql/17/bin/postgres",
+		CredUserKey:     "POSTGRES_USER",
+		CredPasswordKey: "POSTGRES_PASSWORD",
 	}
 )
 
@@ -107,31 +103,27 @@ func Kinds() []Kind {
 
 // ArchName returns the normalized CPU architecture used in bundle filenames.
 func ArchName() string {
-	switch runtime.GOARCH {
-	case "amd64", "x86_64":
-		return "amd64"
-	case "arm64", "aarch64":
-		return "arm64"
-	default:
-		return runtime.GOARCH
-	}
+	return chrootbundle.ArchName()
 }
 
 // TargetName returns "{os}-{arch}", e.g. linux-amd64.
 func TargetName() string {
-	return runtime.GOOS + "-" + ArchName()
+	return chrootbundle.TargetName()
 }
 
-// CanInstall reports whether auto-install is supported here. The upstream
-// bundles carry a Debian amd64 rootfs and require systemd, so Linux amd64 is
-// the only target.
+// CanInstall reports whether auto-install is supported here.
 func CanInstall() bool {
-	return TargetName() == "linux-amd64"
+	return chrootbundle.CanInstall()
 }
 
 // PlatformName returns the deploy platform identifier for the status API.
 func PlatformName() string {
-	return platformutil.GetDepolyPlatform() + "/" + ArchName()
+	return chrootbundle.PlatformName()
+}
+
+// BundleName is the install package file name of the only supported target.
+func BundleName() string {
+	return chrootbundle.BundleName()
 }
 
 // InstallPath returns the configured rootfs prefix of the component.
@@ -157,36 +149,7 @@ func (k Kind) User() string {
 // IsInstalled reports whether the bundle rootfs has been unpacked into the
 // configured prefix.
 func (k Kind) IsInstalled() bool {
-	_, err := os.Stat(filepath.Join(k.InstallPath(), "rootfs", filepath.FromSlash(k.RootfsProbe)))
-	return err == nil
-}
-
-// StateDir is where JarMaster keeps its own per-component files, currently only
-// the manifest copied out of the bundle.
-func (k Kind) StateDir() string {
-	return filepath.Join("run", "components", k.Name)
-}
-
-// BundleName is the install package file name of the only supported target.
-func BundleName() string {
-	return "linux-amd64.tar.gz"
-}
-
-// BundlePath locates the install package, preferring the copy unpacked from the
-// embedded resources at startup.
-func (k Kind) BundlePath() (string, error) {
-	name := BundleName()
-	candidates := []string{
-		filepath.Join("run", "resources", k.Name, name),
-		filepath.Join("resources", k.Name, name),
-	}
-	for _, candidate := range candidates {
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("%s 安装包不存在，请将 %s 放入 resources/%s/ 目录（可执行 task fetch-db-res -- --only=%s）",
-		k.Label, name, k.Name, k.Name)
+	return k.RootfsInstalled(k.InstallPath(), k.RootfsProbe)
 }
 
 // InstallOptions carries the choices made in the install dialog. Empty fields

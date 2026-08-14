@@ -58,7 +58,7 @@ async function copyTargetBundle(component, target, extension = 'zip') {
   await cp(source, join(destinationDir, `${target}.${extension}`))
 }
 
-// chroot 发行包体积很大（数据库各约 150 MB，Redis 约 65 MB），不是所有构建都需要。
+// chroot 发行包体积很大（数据库各约 150 MB，Redis 约 65 MB，Nginx 约 55 MB），不是所有构建都需要。
 // 缺失时跳过而不是让构建失败，由 `task fetch-db-res` 按需准备。
 async function copyOptionalTargetBundle(component, target, extension) {
   const source = join(resourcesRoot, component, `${target}.${extension}`)
@@ -87,14 +87,17 @@ async function main() {
   // Windows 用 msys2 构建的 zip，Linux 用 chroot 发行包，linux-arm64 没有可用包。
   if (target === 'windows-amd64') {
     await copyTargetBundle('redis', target)
+    // nginx.org 官方 Windows 包只有 2.7 MB，缺失时跳过而不是让构建失败。
+    await copyOptionalTargetBundle('nginx', target, 'zip')
   } else if (target === 'linux-arm64') {
-    console.log('linux-arm64 不含 Redis 安装包；chroot-redis 只构建 amd64，请连接外部 Redis。')
+    console.log('linux-arm64 不含 Redis / Nginx 安装包；chroot 发行包只构建 amd64，请连接外部服务。')
   }
   if (target === 'linux-amd64') {
     // chroot 发行包只有 amd64 版本，其他目标平台不提供这些组件的自动安装。
     await copyOptionalTargetBundle('redis', target, 'tar.gz')
     await copyOptionalTargetBundle('mysql', target, 'tar.gz')
     await copyOptionalTargetBundle('postgres', target, 'tar.gz')
+    await copyOptionalTargetBundle('nginx', target, 'tar.gz')
   }
   if (target === 'linux-amd64' || target === 'windows-amd64') {
     const jreDir = join(embedRoot, 'jre')

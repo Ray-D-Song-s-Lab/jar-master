@@ -1,7 +1,8 @@
-package chrootdb
+package chrootbundle
 
 import (
 	"encoding/json"
+	"jarmaster-go/util/fileutil"
 	"os"
 	"path/filepath"
 )
@@ -14,15 +15,15 @@ type Manifest struct {
 	EngineVersion string `json:"engineVersion"`
 }
 
-func (k Kind) manifestPath() string {
-	return filepath.Join(k.StateDir(), "manifest.json")
+func (b Bundle) manifestPath() string {
+	return filepath.Join(b.StateDir(), "manifest.json")
 }
 
 // ReadManifest returns the recorded versions. A missing or unreadable manifest
 // is not an error: installs made before this file existed, or instances the
 // operator installed by hand, simply report empty versions.
-func (k Kind) ReadManifest() Manifest {
-	data, err := os.ReadFile(k.manifestPath())
+func (b Bundle) ReadManifest() Manifest {
+	data, err := os.ReadFile(b.manifestPath())
 	if err != nil {
 		return Manifest{}
 	}
@@ -34,8 +35,24 @@ func (k Kind) ReadManifest() Manifest {
 	if value, ok := raw["bundle_version"].(string); ok {
 		manifest.BundleVersion = value
 	}
-	if value, ok := raw[k.EngineVersionKey].(string); ok {
+	if value, ok := raw[b.EngineVersionKey].(string); ok {
 		manifest.EngineVersion = value
 	}
 	return manifest
+}
+
+// saveManifest keeps the bundle version around for the status API. A failure
+// here only costs the version display, so it must not fail the install.
+func (b Bundle) saveManifest(packageDir string, emit func(string, ...any)) {
+	data, err := os.ReadFile(filepath.Join(packageDir, "manifest.json"))
+	if err != nil {
+		return
+	}
+	if err := fileutil.InitFolderPath(b.StateDir()); err != nil {
+		emit("记录安装包版本失败: %v", err)
+		return
+	}
+	if err := os.WriteFile(b.manifestPath(), data, 0644); err != nil {
+		emit("记录安装包版本失败: %v", err)
+	}
 }
