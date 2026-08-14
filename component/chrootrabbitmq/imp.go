@@ -111,7 +111,7 @@ func Install(input Options, emit func(string)) (Result, error) {
 	if err := Bundle.RunInstall(args, env, emit); err != nil {
 		return Result{}, err
 	}
-	c, err := ReadCredentials()
+	c, err := readCredentials(CredentialsPathForConf(o.ConfPath))
 	if err != nil {
 		return Result{}, err
 	}
@@ -122,8 +122,19 @@ func ReadCredentials() (Credentials, error) {
 	return readCredentials(CredentialsPath)
 }
 
+// CredentialsPathForConf keeps credentials beside a custom configuration
+// directory. This prevents one custom instance from reusing the default
+// instance's credentials and skipping its first-boot user initialization.
+func CredentialsPathForConf(confPath string) string {
+	confPath = resolve(confPath, DefaultConfDir)
+	if confPath == DefaultConfDir {
+		return CredentialsPath
+	}
+	return filepath.Join(filepath.Dir(confPath), "credentials")
+}
+
 func installArgs(script string, o Options) []string {
-	return []string{script, "--prefix", o.InstallPath, "--data-dir", o.DataPath, "--conf-dir", o.ConfPath, "--log-dir", o.LogPath, "--port", o.Port, "--mgmt-port", o.ManagementPort, "--bind-address", o.BindAddress, "--service-name", Bundle.ServiceName, "--credentials-file", CredentialsPath}
+	return []string{script, "--prefix", o.InstallPath, "--data-dir", o.DataPath, "--conf-dir", o.ConfPath, "--log-dir", o.LogPath, "--port", o.Port, "--mgmt-port", o.ManagementPort, "--bind-address", o.BindAddress, "--service-name", Bundle.ServiceName, "--credentials-file", CredentialsPathForConf(o.ConfPath)}
 }
 
 func readCredentials(path string) (Credentials, error) {

@@ -26,7 +26,7 @@ func TestInstallArgsAndCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"install.sh", "--prefix", "/opt/rabbit", "--data-dir", "/var/lib/rabbit", "--conf-dir", "/etc/rabbit", "--log-dir", "/var/log/rabbit", "--port", "5673", "--mgmt-port", "15673", "--bind-address", "127.0.0.1", "--service-name", "chroot-rabbitmq", "--credentials-file", CredentialsPath}
+	want := []string{"install.sh", "--prefix", "/opt/rabbit", "--data-dir", "/var/lib/rabbit", "--conf-dir", "/etc/rabbit", "--log-dir", "/var/log/rabbit", "--port", "5673", "--mgmt-port", "15673", "--bind-address", "127.0.0.1", "--service-name", "chroot-rabbitmq", "--credentials-file", "/etc/credentials"}
 	if got := installArgs("install.sh", o); !reflect.DeepEqual(got, want) {
 		t.Errorf("args = %#v, want %#v", got, want)
 	}
@@ -37,6 +37,15 @@ func TestInstallArgsAndCredentials(t *testing.T) {
 	c, err := readCredentials(file)
 	if err != nil || c != (Credentials{User: "admin", Password: "secret123", Port: "5673", ManagementPort: "15673"}) {
 		t.Errorf("credentials = %#v, %v", c, err)
+	}
+}
+
+func TestCredentialsPathForConf(t *testing.T) {
+	if got := CredentialsPathForConf(DefaultConfDir); got != CredentialsPath {
+		t.Fatalf("default credentials path = %q, want %q", got, CredentialsPath)
+	}
+	if got := CredentialsPathForConf("/etc/rabbit-test/conf"); got != "/etc/rabbit-test/credentials" {
+		t.Fatalf("custom credentials path = %q", got)
 	}
 }
 

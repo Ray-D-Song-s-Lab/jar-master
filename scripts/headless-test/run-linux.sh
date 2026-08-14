@@ -110,7 +110,7 @@ echo '==> verify rabbitmq service is active'
 systemctl is-active --quiet chroot-rabbitmq
 echo '==> verify rabbitmq AMQP listener'
 ss -ltn | grep ":$RABBITMQ_PORT" >/dev/null || { dump_service chroot-rabbitmq; exit 1; }
-source /etc/chroot-rabbitmq/credentials
+source "/etc/chroot-rabbitmq-test-$TEST_ID/credentials"
 echo '==> verify rabbitmq management API'
 curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "http://127.0.0.1:$RABBITMQ_MGMT_PORT/api/overview" >/dev/null
 RABBIT_URL="http://127.0.0.1:$RABBITMQ_MGMT_PORT/api"
