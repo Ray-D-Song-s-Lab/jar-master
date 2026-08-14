@@ -37,6 +37,7 @@ var Kind = chrootdb.Kind{
 	DefaultConfDir:  "/etc/chroot-redis/conf",
 	RootfsProbe:     "usr/bin/redis-server",
 	CredPasswordKey: "REDIS_PASSWORD",
+	PasswordEnvKey:  "CHROOT_REDIS_PASSWORD",
 }
 
 // ConfPath returns the redis.conf the bundle bind mounts into the rootfs.

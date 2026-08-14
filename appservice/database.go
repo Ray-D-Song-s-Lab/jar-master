@@ -46,12 +46,12 @@ func DatabaseTarget(k chrootdb.Kind) dbutil.Target {
 
 // ResolveDatabaseInstallRequest validates install options and persists paths
 // before the chroot installer runs.
-func ResolveDatabaseInstallRequest(k chrootdb.Kind, request DatabaseRequest) (chrootdb.InstallOptions, string, error) {
+func ResolveDatabaseInstallRequest(k chrootdb.Kind, request DatabaseRequest) (chrootdb.InstallOptions, error) {
 	installPath := strings.TrimSpace(request.InstallPath)
 	if installPath != "" {
 		resolved, err := pathutil.ValidateInstallPath(k.Label+" ", installPath)
 		if err != nil {
-			return chrootdb.InstallOptions{}, "", err
+			return chrootdb.InstallOptions{}, err
 		}
 		installPath = resolved
 	}
@@ -59,7 +59,7 @@ func ResolveDatabaseInstallRequest(k chrootdb.Kind, request DatabaseRequest) (ch
 	if dataPath != "" {
 		resolved, err := pathutil.ValidateInstallPath(k.Label+"数据", dataPath)
 		if err != nil {
-			return chrootdb.InstallOptions{}, "", err
+			return chrootdb.InstallOptions{}, err
 		}
 		dataPath = resolved
 	}
@@ -68,27 +68,28 @@ func ResolveDatabaseInstallRequest(k chrootdb.Kind, request DatabaseRequest) (ch
 		port = k.DefaultPort
 	}
 	if !validDatabasePort(port) {
-		return chrootdb.InstallOptions{}, "", errors.New("端口必须是 1-65535 之间的数字")
+		return chrootdb.InstallOptions{}, errors.New("端口必须是 1-65535 之间的数字")
 	}
 	listen := strings.TrimSpace(request.Listen)
 	if err := validateDatabaseListen(listen); err != nil {
-		return chrootdb.InstallOptions{}, "", err
+		return chrootdb.InstallOptions{}, err
 	}
 	password := request.Password
 	if password != "" {
 		if err := dbutil.ValidatePassword(password); err != nil {
-			return chrootdb.InstallOptions{}, "", err
+			return chrootdb.InstallOptions{}, err
 		}
 	}
 	if err := configutil.UpdateDatabaseInstall(k.Section, installPath, dataPath, port); err != nil {
-		return chrootdb.InstallOptions{}, "", fmt.Errorf("保存安装配置失败: %w", err)
+		return chrootdb.InstallOptions{}, fmt.Errorf("保存安装配置失败: %w", err)
 	}
 	return chrootdb.InstallOptions{
 		InstallPath: installPath,
 		DataPath:    dataPath,
 		Port:        port,
 		Listen:      listen,
-	}, password, nil
+		Password:    password,
+	}, nil
 }
 
 func validDatabasePort(port string) bool {
@@ -123,8 +124,8 @@ func waitForDatabasePing(target dbutil.Target, timeout time.Duration) error {
 	return lastErr
 }
 
-// FinishDatabaseInstall applies an optional custom password and stores connection settings.
-func FinishDatabaseInstall(k chrootdb.Kind, result chrootdb.Result, password string) (chrootdb.Result, error) {
+// FinishDatabaseInstall waits for the instance and stores connection settings.
+func FinishDatabaseInstall(k chrootdb.Kind, result chrootdb.Result) (chrootdb.Result, error) {
 	connection := dbutil.Target{
 		Engine:   engineOf(k),
 		Host:     result.Host,
@@ -134,19 +135,6 @@ func FinishDatabaseInstall(k chrootdb.Kind, result chrootdb.Result, password str
 	}
 	if err := waitForDatabasePing(connection, 120*time.Second); err != nil {
 		return result, fmt.Errorf("数据库未就绪: %w", err)
-	}
-	if password != "" {
-		if err := dbutil.ChangePassword(connection, password); err != nil {
-			return result, err
-		}
-		result.Password = password
-		if err := k.WriteCredentials(chrootdb.Credentials{
-			User:     result.User,
-			Password: result.Password,
-			Port:     result.Port,
-		}); err != nil {
-			return result, err
-		}
 	}
 
 	cfg := configutil.GetDatabaseConfig(k.Section)
@@ -178,7 +166,7 @@ func InstallDatabase(k chrootdb.Kind, request DatabaseRequest, progress Progress
 		return Result{}, errors.New(k.Label + " 正在安装，请勿重复提交")
 	}
 
-	options, password, err := ResolveDatabaseInstallRequest(k, request)
+	options, err := ResolveDatabaseInstallRequest(k, request)
 	if err != nil {
 		return Result{}, err
 	}
@@ -198,7 +186,7 @@ func InstallDatabase(k chrootdb.Kind, request DatabaseRequest, progress Progress
 	}
 
 	emit("保存连接配置并验证...")
-	result, err = FinishDatabaseInstall(k, result, password)
+	result, err = FinishDatabaseInstall(k, result)
 	if err != nil {
 		return Result{Output: output.String(), Host: result.Host, Port: result.Port}, err
 	}

@@ -229,22 +229,16 @@ func installChrootRedis(request RedisRequest, progress Progress) (Result, error)
 	}
 	emit("已接收安装请求，开始准备 Redis...")
 	chrootredis.StopLegacyService(emit)
-	installed, err := chrootredis.Kind.Install(chrootdb.InstallOptions{InstallPath: path, DataPath: data, Port: port, Listen: listen}, emit)
+	installed, err := chrootredis.Kind.Install(chrootdb.InstallOptions{
+		InstallPath: path,
+		DataPath:    data,
+		Port:        port,
+		Listen:      listen,
+		Password:    request.Password,
+	}, emit)
 	result := Result{Output: output.String(), Host: installed.Host, Port: installed.Port}
 	if err != nil {
 		return result, err
-	}
-	if request.Password != "" {
-		if err := redisutil.SetRequirePass(installed.Host, installed.Port, "", installed.Password, request.Password); err != nil {
-			return result, err
-		}
-		installed.Password = request.Password
-		if err := chrootredis.RewriteRequirePass(request.Password); err != nil {
-			return result, err
-		}
-		if err := chrootredis.Kind.WriteCredentials(chrootdb.Credentials{Password: request.Password, Port: installed.Port}); err != nil {
-			return result, err
-		}
 	}
 	cfg = configutil.GetRedisConfig()
 	cfg.Host, cfg.Port, cfg.User, cfg.Password = installed.Host, installed.Port, "", installed.Password

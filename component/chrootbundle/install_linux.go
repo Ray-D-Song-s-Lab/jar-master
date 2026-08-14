@@ -12,12 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // RunInstall unpacks the bundle and runs its install.sh, forwarding every line
 // the script prints to onProgress. The command line comes from args because
 // each upstream script takes a different set of flags and rejects unknown ones.
-func (b Bundle) RunInstall(args func(script string) []string, onProgress func(string)) error {
+func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string, onProgress func(string)) error {
 	emit := func(format string, values ...any) {
 		message := fmt.Sprintf(format, values...)
 		logutil.Info("[%s install] %s", b.Name, message)
@@ -56,7 +57,7 @@ func (b Bundle) RunInstall(args func(script string) []string, onProgress func(st
 
 	emit("执行 %s 安装脚本，这一步会复制 rootfs 并注册 systemd 服务，请耐心等待...", b.Label)
 	script := filepath.Join(packageDir, "install.sh")
-	if err := runStreaming(emit, "bash", args(script)...); err != nil {
+	if err := runStreaming(emit, extraEnv, "bash", args(script)...); err != nil {
 		return fmt.Errorf("%s 安装脚本执行失败: %w", b.Label, err)
 	}
 
@@ -76,7 +77,7 @@ func (b Bundle) extract(bundle, extractDir string, emit func(string, ...any)) er
 	// The rootfs carries symlinks, hard links and ownership that matter at
 	// runtime, and upstream packs it with --numeric-owner; system tar restores
 	// all of that faithfully, unlike a hand-rolled archive/tar walk.
-	if err := runStreaming(emit, "tar", "-xzf", bundle, "-C", extractDir, "--numeric-owner", "-p"); err != nil {
+	if err := runStreaming(emit, nil, "tar", "-xzf", bundle, "-C", extractDir, "--numeric-owner", "-p"); err != nil {
 		return fmt.Errorf("解压 %s 安装包失败: %w", b.Label, err)
 	}
 	return nil
@@ -106,8 +107,11 @@ func findPackageDir(extractDir string) (string, error) {
 
 // runStreaming runs a command and reports its combined output line by line, so
 // the install page shows progress instead of freezing for several minutes.
-func runStreaming(emit func(string, ...any), name string, args ...string) error {
+func runStreaming(emit func(string, ...any), extraEnv []string, name string, args ...string) error {
 	cmd := exec.Command(name, args...)
+	if len(extraEnv) > 0 {
+		cmd.Env = mergeEnv(os.Environ(), extraEnv)
+	}
 	reader, writer := io.Pipe()
 	cmd.Stdout = writer
 	cmd.Stderr = writer
@@ -130,4 +134,27 @@ func runStreaming(emit func(string, ...any), name string, args ...string) error 
 	}
 	_ = reader.CloseWithError(io.EOF)
 	return <-done
+}
+
+func mergeEnv(base, overrides []string) []string {
+	result := append([]string(nil), base...)
+	index := make(map[string]int, len(result))
+	for i, item := range result {
+		if name, _, ok := strings.Cut(item, "="); ok {
+			index[name] = i
+		}
+	}
+	for _, item := range overrides {
+		name, _, ok := strings.Cut(item, "=")
+		if !ok {
+			continue
+		}
+		if i, exists := index[name]; exists {
+			result[i] = item
+			continue
+		}
+		index[name] = len(result)
+		result = append(result, item)
+	}
+	return result
 }

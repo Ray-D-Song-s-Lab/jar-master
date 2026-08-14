@@ -50,6 +50,10 @@ type Kind struct {
 	// credentials file only carries the password.
 	CredUserKey     string
 	CredPasswordKey string
+	// PasswordEnvKey names the environment variable install.sh reads when a
+	// custom initial password is supplied. JarMaster never passes --password on
+	// the command line to avoid leaking it through ps.
+	PasswordEnvKey string
 }
 
 var (
@@ -72,6 +76,7 @@ var (
 		RootfsProbe:     "usr/sbin/mysqld",
 		CredUserKey:     "MYSQL_USER",
 		CredPasswordKey: "MYSQL_PASSWORD",
+		PasswordEnvKey:  "CHROOT_MYSQL_PASSWORD",
 	}
 
 	// Postgres describes the chroot-pg bundle.
@@ -93,6 +98,7 @@ var (
 		RootfsProbe:     "usr/lib/postgresql/17/bin/postgres",
 		CredUserKey:     "POSTGRES_USER",
 		CredPasswordKey: "POSTGRES_PASSWORD",
+		PasswordEnvKey:  "CHROOT_PG_PASSWORD",
 	}
 )
 
@@ -202,4 +208,14 @@ func (k Kind) installArgs(script string, options InstallOptions) []string {
 		args = append(args, k.ConfDirFlag, k.DefaultConfDir)
 	}
 	return args
+}
+
+// InstallEnv returns environment variables for install.sh when a custom initial
+// password should be applied during bootstrap.
+func (k Kind) InstallEnv(options InstallOptions) []string {
+	password := strings.TrimSpace(options.Password)
+	if password == "" || k.PasswordEnvKey == "" {
+		return nil
+	}
+	return []string{k.PasswordEnvKey + "=" + password}
 }

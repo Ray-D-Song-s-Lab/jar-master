@@ -88,7 +88,8 @@ run_step "install redis" \
     --install-path '$REDIS_PREFIX' \
     --data-path '/var/lib/chroot-redis-test-$TEST_ID' \
     --port '$REDIS_PORT' \
-    --listen '127.0.0.1'"
+    --listen '127.0.0.1' \
+    --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-redis
 
 RABBITMQ_RC=0
@@ -116,7 +117,8 @@ run_step "install mysql" \
     --install-path '$MYSQL_PREFIX' \
     --data-path '/var/lib/chroot-mysql-test-$TEST_ID' \
     --port '$MYSQL_PORT' \
-    --listen '127.0.0.1'"
+    --listen '127.0.0.1' \
+    --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-mysql
 # shellcheck disable=SC1091
 source /etc/chroot-mysql/credentials
@@ -129,7 +131,8 @@ run_step "install postgres" \
     --install-path '$PG_PREFIX' \
     --data-path '/var/lib/chroot-pg-test-$TEST_ID' \
     --port '$PG_PORT' \
-    --listen '127.0.0.1'"
+    --listen '127.0.0.1' \
+    --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-pg
 # shellcheck disable=SC1091
 source /etc/chroot-pg/credentials

@@ -116,6 +116,19 @@ func TestInstallArgsAppendConfDirOnlyWhenSet(t *testing.T) {
 	}
 }
 
+func TestInstallEnvUsesPasswordEnvKey(t *testing.T) {
+	env := MySQL.InstallEnv(InstallOptions{Password: "HeadlessPass1"})
+	if len(env) != 1 || env[0] != "CHROOT_MYSQL_PASSWORD=HeadlessPass1" {
+		t.Fatalf("env = %v, want CHROOT_MYSQL_PASSWORD=HeadlessPass1", env)
+	}
+	if got := argValue(MySQL.installArgs("/tmp/pkg/install.sh", InstallOptions{Password: "HeadlessPass1"}), "--password"); got != "" {
+		t.Fatalf("--password = %q, want password omitted from argv", got)
+	}
+	if MySQL.InstallEnv(InstallOptions{}) != nil {
+		t.Fatal("InstallEnv without password should return nil")
+	}
+}
+
 // The Redis bundle has a single built-in account, so its credentials file
 // carries no user entry.
 func TestCredentialsWithoutUserKey(t *testing.T) {

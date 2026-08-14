@@ -120,7 +120,7 @@ func (c Component) Install(options Options, onProgress func(string)) (Options, e
 			options.InstallPath, options.ConfDir, options.WwwDir, options.Port))
 	}
 	install := func(script string) []string { return c.installArgs(script, options) }
-	if err := c.RunInstall(install, onProgress); err != nil {
+	if err := c.RunInstall(install, nil, onProgress); err != nil {
 		return options, err
 	}
 	return options, nil

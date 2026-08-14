@@ -621,8 +621,8 @@ func UpdateNginxInstall(cfg NginxConfig) error {
 
 // UpdateDatabaseInstall persists the install location and port chosen for a
 // database install. It must run before the installer, which reads the paths
-// back from the configuration. The credentials are only known afterwards,
-// because the install script generates them.
+// back from the configuration. Connection credentials are read from the
+// credentials file after install completes.
 func UpdateDatabaseInstall(section, installPath, dataPath, port string) error {
 	cfg := GetDatabaseConfig(section)
 	cfg.InstallPath = installPath

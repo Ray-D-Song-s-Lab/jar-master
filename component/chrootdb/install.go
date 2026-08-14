@@ -19,7 +19,7 @@ func (k Kind) Install(options InstallOptions, onProgress func(string)) (Result, 
 	}
 
 	install := func(script string) []string { return k.installArgs(script, options) }
-	if err := k.RunInstall(install, onProgress); err != nil {
+	if err := k.RunInstall(install, k.InstallEnv(options), onProgress); err != nil {
 		return Result{}, err
 	}
 

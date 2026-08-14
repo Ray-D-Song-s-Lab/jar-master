@@ -28,7 +28,7 @@ func initDatabaseTestConfig(t *testing.T) {
 func TestResolveDatabaseInstallRequestRejectsInvalidInput(t *testing.T) {
 	initDatabaseTestConfig(t)
 
-	_, _, err := ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{InstallPath: "/opt/我的数据库/mysql"})
+	_, err := ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{InstallPath: "/opt/我的数据库/mysql"})
 	if err == nil || !strings.Contains(err.Error(), "不能包含中文") {
 		t.Fatalf("err = %v, want Chinese path rejection", err)
 	}
@@ -36,23 +36,38 @@ func TestResolveDatabaseInstallRequestRejectsInvalidInput(t *testing.T) {
 		t.Fatalf("installPath = %q, want untouched", path)
 	}
 
-	_, _, err = ResolveDatabaseInstallRequest(chrootdb.Postgres, DatabaseRequest{DataPath: "/var/lib/pg data"})
+	_, err = ResolveDatabaseInstallRequest(chrootdb.Postgres, DatabaseRequest{DataPath: "/var/lib/pg data"})
 	if err == nil || !strings.Contains(err.Error(), "不能包含空格") {
 		t.Fatalf("err = %v, want space rejection", err)
 	}
 
-	_, _, err = ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{Port: "70000"})
+	_, err = ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{Port: "70000"})
 	if err == nil || !strings.Contains(err.Error(), "1-65535") {
 		t.Fatalf("err = %v, want port range rejection", err)
 	}
 
-	_, _, err = ResolveDatabaseInstallRequest(chrootdb.Postgres, DatabaseRequest{Listen: "127.0.0.1;rm"})
+	_, err = ResolveDatabaseInstallRequest(chrootdb.Postgres, DatabaseRequest{Listen: "127.0.0.1;rm"})
 	if err == nil || !strings.Contains(err.Error(), "监听地址") {
 		t.Fatalf("err = %v, want listen rejection", err)
 	}
 
-	_, _, err = ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{Password: "short"})
+	_, err = ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{Password: "short"})
 	if err == nil || !strings.Contains(err.Error(), "8 到 64") {
 		t.Fatalf("err = %v, want password rejection", err)
+	}
+}
+
+func TestResolveDatabaseInstallRequestStoresPasswordInOptions(t *testing.T) {
+	initDatabaseTestConfig(t)
+
+	options, err := ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{
+		InstallPath: "/opt/chroot-mysql-test",
+		Password:    "HeadlessPass1",
+	})
+	if err != nil {
+		t.Fatalf("ResolveDatabaseInstallRequest: %v", err)
+	}
+	if options.Password != "HeadlessPass1" {
+		t.Fatalf("options.Password = %q, want HeadlessPass1", options.Password)
 	}
 }
