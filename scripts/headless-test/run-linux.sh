@@ -249,8 +249,17 @@ if ! NGINX_STATIC="$(curl -sf "http://127.0.0.1:$NGINX_PORT/")"; then
   exit 1
 fi
 [[ "$NGINX_STATIC" == nginx-static-ok ]] || { echo "unexpected Nginx static response: $NGINX_STATIC" >&2; dump_service chroot-nginx; exit 1; }
+if ! wait_http "http://127.0.0.1:$NGINX_PORT/jarmaster-health"; then
+  echo 'Nginx reverse proxy did not become ready' >&2
+  curl -sS -i "http://127.0.0.1:$NGINX_PORT/jarmaster-health" || true
+  tail -n 100 "$NGINX_LOG/error.log" 2>/dev/null || true
+  dump_service chroot-nginx
+  exit 1
+fi
 if ! NGINX_PROXY="$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")"; then
   echo 'Nginx reverse-proxy request failed' >&2
+  curl -sS -i "http://127.0.0.1:$NGINX_PORT/jarmaster-health" || true
+  tail -n 100 "$NGINX_LOG/error.log" 2>/dev/null || true
   dump_service chroot-nginx
   exit 1
 fi
