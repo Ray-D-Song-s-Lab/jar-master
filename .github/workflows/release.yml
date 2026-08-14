@@ -27,6 +27,10 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install web dependencies
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Build web application
+        run: pnpm --dir web build
       - name: Fetch immutable build resources
         run: task fetch-build-resources
       - name: Build Windows amd64 binary
