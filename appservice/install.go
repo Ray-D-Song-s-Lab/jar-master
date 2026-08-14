@@ -226,6 +226,13 @@ func InstallRedis(request RedisRequest, progress Progress) (Result, error) {
 	if strings.TrimSpace(request.User) != "" && request.Password == "" {
 		return Result{}, errors.New("指定 Redis 用户名时必须同时设置密码")
 	}
+	if port := strings.TrimSpace(request.Port); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return Result{}, errors.New("端口必须是 1-65535 之间的数字")
+		}
+		cfg.Port = port
+	}
 	cfg.InstallPath = path
 	cfg.User = first(request.User, cfg.User)
 	if request.Password != "" {

@@ -43,6 +43,11 @@ HELLO_JAR="$ROOT/scripts/headless-test/fixtures/hello.jar"
 REDIS_PREFIX="/opt/chroot-redis-test-$TEST_ID"
 MYSQL_PREFIX="/opt/chroot-mysql-test-$TEST_ID"
 PG_PREFIX="/opt/chroot-pg-test-$TEST_ID"
+NGINX_PREFIX="/opt/chroot-nginx-test-$TEST_ID"
+NGINX_CONF="/etc/chroot-nginx-test-$TEST_ID/conf.d"
+NGINX_CERTS="/etc/chroot-nginx-test-$TEST_ID/certs"
+NGINX_WWW="/var/lib/chroot-nginx-test-$TEST_ID/www"
+NGINX_LOG="/var/log/chroot-nginx-test-$TEST_ID"
 
 cleanup() {
   set +e
@@ -50,11 +55,11 @@ cleanup() {
     (cd "$INSTALL_DIR" && ./jarmaster stop 2>/dev/null || true)
     (cd "$INSTALL_DIR" && ./jarmaster uninstall 2>/dev/null || true)
   fi
-  for svc in chroot-redis chroot-mysql chroot-pg chroot-rabbitmq jarmaster-rabbitmq "$JAR_SERVICE"; do
+  for svc in chroot-redis chroot-mysql chroot-pg chroot-rabbitmq chroot-nginx jarmaster-rabbitmq "$JAR_SERVICE"; do
     systemctl stop "$svc" 2>/dev/null || true
     systemctl disable "$svc" 2>/dev/null || true
   done
-  for prefix in "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX" "${RABBITMQ_PREFIX:-}"; do
+  for prefix in "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX" "$NGINX_PREFIX" "${RABBITMQ_PREFIX:-}"; do
     [[ -n "$prefix" ]] || continue
     unmount_chroot_prefix "$prefix"
   done
@@ -62,6 +67,7 @@ cleanup() {
     "$REDIS_PREFIX" "/var/lib/chroot-redis-test-$TEST_ID" \
     "$MYSQL_PREFIX" "/var/lib/chroot-mysql-test-$TEST_ID" \
     "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID" \
+    "$NGINX_PREFIX" "$NGINX_CONF" "$NGINX_CERTS" "$NGINX_WWW" "$NGINX_LOG" \
     "$RABBITMQ_PREFIX" "/var/lib/chroot-rabbitmq-test-$TEST_ID" "/etc/chroot-rabbitmq-test-$TEST_ID" "/var/log/chroot-rabbitmq-test-$TEST_ID"
 }
 trap cleanup EXIT
@@ -92,6 +98,26 @@ run_step "install redis" \
     --listen '127.0.0.1' \
     --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-redis
+source /etc/chroot-redis/credentials
+REDIS_CLI=(chroot "$REDIS_PREFIX/rootfs" /usr/bin/redis-cli -h 127.0.0.1 -p "$REDIS_PORT")
+echo '==> verify redis rejects unauthenticated writes'
+REDIS_UNAUTH="$("${REDIS_CLI[@]}" SET headless-redis unauthorized 2>&1 || true)"
+grep -q 'NOAUTH' <<<"$REDIS_UNAUTH"
+echo '==> verify redis authenticated read/write'
+"${REDIS_CLI[@]}" -a "$REDIS_PASSWORD" --no-auth-warning SET headless-redis persisted | grep -Fx OK
+"${REDIS_CLI[@]}" -a "$REDIS_PASSWORD" --no-auth-warning GET headless-redis | grep -Fx persisted
+[[ -d "/var/lib/chroot-redis-test-$TEST_ID/appendonlydir" ]] || { echo 'Redis AOF is not enabled' >&2; exit 1; }
+echo '==> verify redis restart persistence'
+systemctl restart chroot-redis
+REDIS_RESTORED=false
+for _ in $(seq 1 30); do
+  if "${REDIS_CLI[@]}" -a "$REDIS_PASSWORD" --no-auth-warning GET headless-redis 2>/dev/null | grep -Fx persisted >/dev/null; then
+    REDIS_RESTORED=true
+    break
+  fi
+  sleep 1
+done
+[[ "$REDIS_RESTORED" == true ]] || { dump_service chroot-redis; exit 1; }
 
 RABBITMQ_PORT="$(random_port)"
 RABBITMQ_MGMT_PORT="$(random_port)"
@@ -164,6 +190,22 @@ systemctl is-active --quiet chroot-pg
 source /etc/chroot-pg/credentials
 PG_BIN='/usr/lib/postgresql/17/bin'
 PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U postgres
+echo '==> verify postgres authenticated SQL read/write'
+PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE TABLE headless_smoke (value text NOT NULL); INSERT INTO headless_smoke VALUES ('persisted');"
+PG_VALUE="$(PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres -d postgres -tAc 'SELECT value FROM headless_smoke')"
+[[ "$PG_VALUE" == persisted ]] || { echo "unexpected PostgreSQL value: $PG_VALUE" >&2; exit 1; }
+echo '==> verify postgres restart persistence'
+systemctl restart chroot-pg
+PG_RESTORED=false
+for _ in $(seq 1 30); do
+  PG_VALUE="$(PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres -d postgres -tAc 'SELECT value FROM headless_smoke' 2>/dev/null || true)"
+  if [[ "$PG_VALUE" == persisted ]]; then
+    PG_RESTORED=true
+    break
+  fi
+  sleep 1
+done
+[[ "$PG_RESTORED" == true ]] || { dump_service chroot-pg; exit 1; }
 
 DEPLOY_PORT="$(random_port)"
 mkdir -p "$JAR_DIR"
@@ -173,6 +215,36 @@ run_step "start jar $PROJECT_ID" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster start jar '$PROJECT_ID'"
 wait_http "http://127.0.0.1:$DEPLOY_PORT/"
 curl -sf "http://127.0.0.1:$DEPLOY_PORT/" | grep -Fx ok
+
+NGINX_PORT="$(random_port)"
+run_step "install nginx" \
+  bash -c "cd '$INSTALL_DIR' && ./jarmaster install nginx \
+    --install-path '$NGINX_PREFIX' \
+    --conf-dir '$NGINX_CONF' \
+    --certs-dir '$NGINX_CERTS' \
+    --www-dir '$NGINX_WWW' \
+    --log-dir '$NGINX_LOG' \
+    --port '$NGINX_PORT'"
+echo '==> verify nginx service, configuration, static site, and reverse proxy'
+systemctl is-active --quiet chroot-nginx
+printf 'nginx-static-ok\n' > "$NGINX_WWW/index.html"
+cat > "$NGINX_CONF/default.conf" <<EOF
+server {
+    listen $NGINX_PORT;
+    server_name _;
+    root /var/www/html;
+    index index.html;
+
+    location = /jarmaster-health {
+        proxy_pass http://127.0.0.1:$DEPLOY_PORT/;
+    }
+}
+EOF
+"$NGINX_PREFIX/bin/chroot-nginx-run" --test --rootfs "$NGINX_PREFIX/rootfs" --conf-dir "$NGINX_CONF" --certs-dir "$NGINX_CERTS" --www-dir "$NGINX_WWW" --log-dir "$NGINX_LOG"
+systemctl reload chroot-nginx
+wait_http "http://127.0.0.1:$NGINX_PORT/"
+[[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/")" == nginx-static-ok ]]
+[[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")" == ok ]]
 
 note_summary "headless-test passed on $PLATFORM ($TEST_ID)"
 echo "headless-test passed on $PLATFORM"
