@@ -111,12 +111,19 @@ ss -ltn | grep -q ":$RABBITMQ_PORT" || { dump_service chroot-rabbitmq; exit 1; }
 source /etc/chroot-rabbitmq/credentials
 curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "http://127.0.0.1:$RABBITMQ_MGMT_PORT/api/overview" >/dev/null
 RABBIT_URL="http://127.0.0.1:$RABBITMQ_MGMT_PORT/api"
-curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/exchanges/%2F/headless-delayed" --data '{"type":"x-delayed-message","durable":false,"auto_delete":true,"arguments":{"x-delayed-type":"direct"}}' >/dev/null
-curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/queues/%2F/headless-delayed" --data '{"durable":false,"auto_delete":true,"arguments":{}}' >/dev/null
+curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/queues/%2F/headless-delayed" --data '{"durable":true,"auto_delete":false,"arguments":{}}' >/dev/null
+curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/exchanges/%2F/headless-delayed" --data '{"type":"x-delayed-message","durable":true,"auto_delete":false,"internal":false,"arguments":{"x-delayed-type":"direct"}}' >/dev/null
 curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/bindings/%2F/e/headless-delayed/q/headless-delayed" --data '{"routing_key":"delay","arguments":{}}' >/dev/null
 curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/exchanges/%2F/headless-delayed/publish" --data '{"properties":{"headers":{"x-delay":1000}},"routing_key":"delay","payload":"delayed-ok","payload_encoding":"string"}' | grep -q '"routed":true'
-sleep 2
-curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/queues/%2F/headless-delayed/get" --data '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}' | grep -q 'delayed-ok'
+DELAYED_DELIVERED=false
+for _ in $(seq 1 8); do
+  sleep 1
+  if curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/queues/%2F/headless-delayed/get" --data '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}' | grep -q 'delayed-ok'; then
+    DELAYED_DELIVERED=true
+    break
+  fi
+done
+[[ "$DELAYED_DELIVERED" == true ]] || { echo 'delayed message was not delivered within 8 seconds' >&2; exit 1; }
 
 MYSQL_PORT="$(random_port)"
 run_step "install mysql" \
