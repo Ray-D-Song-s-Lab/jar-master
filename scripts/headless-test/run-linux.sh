@@ -106,15 +106,23 @@ run_step "install rabbitmq" \
     --management-port '$RABBITMQ_MGMT_PORT' \
     --bind-address '127.0.0.1' \
     --password '$DB_PASSWORD'"
+echo '==> verify rabbitmq service is active'
 systemctl is-active --quiet chroot-rabbitmq
+echo '==> verify rabbitmq AMQP listener'
 ss -ltn | grep ":$RABBITMQ_PORT" >/dev/null || { dump_service chroot-rabbitmq; exit 1; }
 source /etc/chroot-rabbitmq/credentials
+echo '==> verify rabbitmq management API'
 curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "http://127.0.0.1:$RABBITMQ_MGMT_PORT/api/overview" >/dev/null
 RABBIT_URL="http://127.0.0.1:$RABBITMQ_MGMT_PORT/api"
+echo '==> declare delayed-message queue'
 curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/queues/%2F/headless-delayed" --data '{"durable":true,"auto_delete":false,"arguments":{}}' >/dev/null
+echo '==> declare delayed-message exchange'
 curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X PUT "$RABBIT_URL/exchanges/%2F/headless-delayed" --data '{"type":"x-delayed-message","durable":true,"auto_delete":false,"internal":false,"arguments":{"x-delayed-type":"direct"}}' >/dev/null
+echo '==> bind delayed-message queue'
 curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/bindings/%2F/e/headless-delayed/q/headless-delayed" --data '{"routing_key":"delay","arguments":{}}' >/dev/null
+echo '==> publish delayed message'
 curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'content-type: application/json' -X POST "$RABBIT_URL/exchanges/%2F/headless-delayed/publish" --data '{"properties":{"headers":{"x-delay":1000}},"routing_key":"delay","payload":"delayed-ok","payload_encoding":"string"}' | grep -q '"routed":true'
+echo '==> consume delayed message'
 DELAYED_DELIVERED=false
 for _ in $(seq 1 8); do
   sleep 1
