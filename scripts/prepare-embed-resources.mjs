@@ -81,9 +81,7 @@ async function main() {
   await writeFile(join(embedRoot, '.keep'), '')
   await copyCommonResources(resourcesRoot, embedRoot)
 
-  if (supportedTargets.has(target)) {
-    await copyTargetBundle('rabbitmq', target)
-  }
+  if (target === 'windows-amd64') await copyTargetBundle('rabbitmq', target)
   // Windows 用 msys2 构建的 zip，Linux 用 chroot 发行包，linux-arm64 没有可用包。
   if (target === 'windows-amd64') {
     await copyTargetBundle('redis', target)
@@ -98,6 +96,7 @@ async function main() {
     await copyOptionalTargetBundle('mysql', target, 'tar.gz')
     await copyOptionalTargetBundle('postgres', target, 'tar.gz')
     await copyOptionalTargetBundle('nginx', target, 'tar.gz')
+    await copyTargetBundle('rabbitmq', target, 'tar.gz')
   }
   if (target === 'linux-amd64' || target === 'windows-amd64') {
     const jreDir = join(embedRoot, 'jre')

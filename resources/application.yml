@@ -48,6 +48,10 @@ rabbitmq:
   port: 5672
   managementPort: 15672
   installPath:
+  dataPath:
+  confPath:
+  logPath:
+  bindAddress: 127.0.0.1
   user: guest
   password: guest
   vhost: /

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"jarmaster-go/api/common"
 	"jarmaster-go/appservice"
+	"jarmaster-go/component/chrootrabbitmq"
 	"jarmaster-go/component/rabbitmqinstall"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/pathutil"
 	"jarmaster-go/util/rabbitmqutil"
 	"jarmaster-go/util/resultutil"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -42,13 +44,28 @@ func StatusHandler(c *gin.Context) {
 	result.Add("managementPort", cfg.ManagementPortOrDefault())
 	result.Add("user", cfg.User)
 	result.Add("vhost", cfg.VHostOrDefault())
-	result.Add("canInstall", rabbitmqinstall.CanInstall())
-	result.Add("installed", rabbitmqinstall.IsInstalled())
-	result.Add("platform", rabbitmqinstall.PlatformName())
-	result.Add("arch", rabbitmqinstall.ArchName())
-	result.Add("target", rabbitmqinstall.TargetName())
-	result.Add("installPath", rabbitmqinstall.InstallPath())
-	result.Add("defaultInstallPath", rabbitmqinstall.DefaultInstallPath())
+	if runtime.GOOS == "linux" {
+		result.Add("canInstall", chrootrabbitmq.CanInstall())
+		result.Add("installed", chrootrabbitmq.IsInstalled(cfg.InstallPath))
+		result.Add("platform", chrootrabbitmq.PlatformName())
+		result.Add("arch", chrootrabbitmq.ArchName())
+		result.Add("target", chrootrabbitmq.TargetName())
+		result.Add("installPath", first(cfg.InstallPath, chrootrabbitmq.DefaultPrefix))
+		result.Add("defaultInstallPath", chrootrabbitmq.DefaultPrefix)
+		result.Add("dataPath", first(cfg.DataPath, chrootrabbitmq.DefaultDataDir))
+		result.Add("confPath", first(cfg.ConfPath, chrootrabbitmq.DefaultConfDir))
+		result.Add("logPath", first(cfg.LogPath, chrootrabbitmq.DefaultLogDir))
+		result.Add("bindAddress", first(cfg.BindAddress, chrootrabbitmq.DefaultBindAddress))
+		result.Add("serviceActive", chrootrabbitmq.ServiceActive())
+	} else {
+		result.Add("canInstall", rabbitmqinstall.CanInstall())
+		result.Add("installed", rabbitmqinstall.IsInstalled())
+		result.Add("platform", rabbitmqinstall.PlatformName())
+		result.Add("arch", rabbitmqinstall.ArchName())
+		result.Add("target", rabbitmqinstall.TargetName())
+		result.Add("installPath", rabbitmqinstall.InstallPath())
+		result.Add("defaultInstallPath", rabbitmqinstall.DefaultInstallPath())
+	}
 	result.Add("delayedPluginEnabled", rabbitmqutil.IsDelayedPluginEnabled())
 	result.WriteJSON(c)
 }
@@ -78,10 +95,17 @@ func applyInstallOptions(c *gin.Context) error {
 	return nil
 }
 
+func first(value, fallback string) string {
+	if strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value)
+	}
+	return fallback
+}
+
 // InstallHandler POST /api/rabbitmq/install
 func InstallHandler(c *gin.Context) {
 	param := resultutil.GetParamMap(c)
-	result, err := appservice.InstallRabbitMQ(appservice.RabbitMQRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), User: strings.TrimSpace(common.GetString(param, "user")), Password: common.GetString(param, "password")}, nil)
+	result, err := appservice.InstallRabbitMQ(rabbitMQRequest(param), nil)
 	if err != nil {
 		res := resultutil.ErrorResultWithMsg(err.Error())
 		res.Add("output", result.Output)
@@ -124,12 +148,16 @@ func InstallStreamHandler(c *gin.Context) {
 	}
 
 	param := resultutil.GetParamMap(c)
-	result, err := appservice.InstallRabbitMQ(appservice.RabbitMQRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), User: strings.TrimSpace(common.GetString(param, "user")), Password: common.GetString(param, "password")}, func(message string) { writeEvent("progress", installEvent{Message: message}) })
+	result, err := appservice.InstallRabbitMQ(rabbitMQRequest(param), func(message string) { writeEvent("progress", installEvent{Message: message}) })
 	if err != nil {
 		writeEvent("complete", installEvent{Output: result.Output, Host: result.Host, Port: result.Port, Error: err.Error()})
 		return
 	}
 	writeEvent("complete", installEvent{Success: true, Output: result.Output, Host: result.Host, Port: result.Port})
+}
+
+func rabbitMQRequest(param map[string]interface{}) appservice.RabbitMQRequest {
+	return appservice.RabbitMQRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), DataPath: strings.TrimSpace(common.GetString(param, "dataPath")), ConfPath: strings.TrimSpace(common.GetString(param, "confPath")), LogPath: strings.TrimSpace(common.GetString(param, "logPath")), Port: strings.TrimSpace(common.GetString(param, "port")), ManagementPort: strings.TrimSpace(common.GetString(param, "managementPort")), BindAddress: strings.TrimSpace(common.GetString(param, "bindAddress")), User: strings.TrimSpace(common.GetString(param, "user")), Password: common.GetString(param, "password")}
 }
 
 // ConnectionSaveHandler POST /api/rabbitmq/connection/save

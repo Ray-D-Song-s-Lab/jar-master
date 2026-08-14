@@ -1,14 +1,20 @@
 # RabbitMQ 安装包约定
 
-将以下压缩包放入本目录。构建发行二进制时，仅当前 `GOOS-GOARCH` 对应的包会被暂存并嵌入；安装时按运行时 `GOOS-GOARCH` 选择对应文件：
+Linux amd64 使用 [chroot-rabbitmq](https://github.com/Ray-D-Song/chroot-rabbitmq) `v0.1.2` 发行包（RabbitMQ 4.2.0，默认启用 `rabbitmq_delayed_message_exchange`）。执行：
+
+```bash
+task fetch-db-res -- --only=rabbitmq
+```
+
+包通过 Release 的 `SHA256SUMS` 校验并写入 `linux-amd64.tar.gz`。JarMaster 调用包内安装器，默认使用 `/opt/chroot-rabbitmq` 及独立数据、配置、日志目录；应用可使用 `x-delayed-message` 与 `x-delay` 延迟投递。旧 Linux `jarmaster-rabbitmq` 实例不会自动迁移或停止，需先备份 definitions/数据并手动处理端口占用。
+
+Windows 保留原生 RabbitMQ 安装路径；将 `windows-amd64.zip` 放入本目录后，Windows 发行二进制才会嵌入它：
 
 | 文件名 | 平台 |
 |--------|------|
-| `linux-amd64.zip` | Linux x86_64 |
-| `linux-arm64.zip` | Linux aarch64 / arm64 |
 | `windows-amd64.zip` | Windows x86_64 |
 
-## zip 内容要求
+## Windows zip 内容要求
 
 ```
 erlang/                              # OTP 运行时（Linux：RPM 解包；Windows：官方 ZIP）
@@ -16,27 +22,21 @@ rabbitmq_server-4.2.0/               # RabbitMQ generic-unix / Windows 包
 plugins/rabbitmq_delayed_message_exchange-4.2.0.ez
 ```
 
-安装后解压到 `run/components/rabbitmq/`，并自动启用 **延时消息插件** `rabbitmq_delayed_message_exchange`。
+Windows 安装后解压到 `run/components/rabbitmq/`，并自动启用 **延时消息插件** `rabbitmq_delayed_message_exchange`。
 
 ## 构建命令
 
 ```bash
-# 全部（Windows 本机 + Linux 需 Podman）
-task build-rabbitmq-res
-
 # 仅 Windows 包（本机 Node）
 task build-rabbitmq-res:windows
-
-# 仅 Linux 包（Podman 容器内 rpm2cpio）
-task build-rabbitmq-res:linux
 ```
 
 版本与下载源见 `scripts/build-rabbitmq-res/manifest.json`（RabbitMQ **4.2.0** + 插件 **4.2.0**）。
 
-插件 `.ez` 位于 `resources/rabbitmq/plugins/`，可提交到 Git；平台 zip 被 `.gitignore` 忽略，需本地构建。
+Windows zip 被 `.gitignore` 忽略，需本地构建。
 
 ## 按目标嵌入
 
-使用 `task build:windows`、`task build:linux-amd64` 或 `task build:linux-arm64` 构建发行包时，会校验当前目标的 `resources/rabbitmq/<target>.zip` 以及对应 Redis 包是否存在，并在 `go build` 前生成 `resources/embed/`。
+使用 `task build:windows` 时会校验 `resources/rabbitmq/windows-amd64.zip` 并在 `go build` 前生成 `resources/embed/`。Linux amd64 构建则嵌入已校验的 `linux-amd64.tar.gz`；linux-arm64 不提供内置 RabbitMQ 自动安装。
 
-暂存目录只包含当前目标的 RabbitMQ、Redis zip；其他平台 zip 不会进入该发行二进制。开发模式仍直接使用 `resources/` 目录，便于调试全部平台包。
+暂存目录只包含当前目标需要的资源；开发模式仍直接使用 `resources/` 目录。
