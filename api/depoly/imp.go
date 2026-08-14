@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"fmt"
 	"jarmaster-go/api/common"
+	"jarmaster-go/appservice"
 	"jarmaster-go/component/jreinstall"
 	dbdepolyversion "jarmaster-go/db/depolyuploadversion"
 	dbproject "jarmaster-go/db/project"
@@ -148,6 +149,14 @@ func InstallHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
+	if stringutil.IsEmpty(entity.DepolyType) {
+		if _, err := appservice.InstallProject(projectID); err != nil {
+			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+			return
+		}
+		resultutil.OkResult().WriteJSON(c)
+		return
+	}
 	// WAR项目需要复制 waragent
 	if !stringutil.IsEmpty(entity.DepolyType) {
 		fileutil.CopyFile(filepath.Join("run/resources", "waragent", "waragent.jar"),
@@ -180,10 +189,19 @@ func StartHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
 		return
 	}
-	depoly.NewDepolyService().Start(entity)
-	// 更新 LastDepolyDate
-	entity.LastDepolyDate = commonutil.GetDateFormatToSecond()
-	dbproject.Update(*entity)
+	// The headless use case is intentionally Jar-only. Keep the established WAR
+	// route behavior intact while Jar projects go through the shared use case.
+	if !stringutil.IsEmpty(entity.DepolyType) {
+		depoly.NewDepolyService().Start(entity)
+		entity.LastDepolyDate = commonutil.GetDateFormatToSecond()
+		dbproject.Update(*entity)
+		resultutil.OkResult().WriteJSON(c)
+		return
+	}
+	if _, err := appservice.StartProject(projectID, nil); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
 	resultutil.OkResult().WriteJSON(c)
 }
 

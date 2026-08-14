@@ -84,13 +84,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	// 管理命令模式：init / install rabbitmq / install / uninstall / start / stop / restart / status
-	if len(commandArgs) >= 2 && commandArgs[0] == "install" && commandArgs[1] == "rabbitmq" {
-		cli.RunInstallRabbitMQ(func() error {
-			resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
-			configutil.Init()
-			return nil
-		})
+	// 无头组件安装与 Jar 启动：与 HTTP 共用 appservice，不启动 Web 服务。
+	if cli.RunHeadless(commandArgs, func() error {
+		resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
+		configutil.Init()
+		return nil
+	}, func() error {
+		resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
+		configutil.Init()
+		databaseutil.InitDataBase()
+		return nil
+	}) {
 		return
 	}
 

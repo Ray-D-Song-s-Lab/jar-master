@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"jarmaster-go/api/common"
+	"jarmaster-go/appservice"
 	"jarmaster-go/component/rabbitmqinstall"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/pathutil"
@@ -79,31 +80,11 @@ func applyInstallOptions(c *gin.Context) error {
 
 // InstallHandler POST /api/rabbitmq/install
 func InstallHandler(c *gin.Context) {
-	cfg := configutil.GetRabbitMQConfig()
-	if !cfg.Open {
-		resultutil.ErrorResultWithMsg("rabbitmq 管理未开启").WriteJSON(c)
-		return
-	}
-	if !rabbitmqinstall.CanInstall() {
-		resultutil.ErrorResultWithMsg("当前系统不支持自动安装 RabbitMQ（" + rabbitmqinstall.TargetName() + "）").WriteJSON(c)
-		return
-	}
-	if err := applyInstallOptions(c); err != nil {
-		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
-		return
-	}
-	cfg = configutil.GetRabbitMQConfig()
-	output, err := rabbitmqinstall.Install()
+	param := resultutil.GetParamMap(c)
+	result, err := appservice.InstallRabbitMQ(appservice.RabbitMQRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), User: strings.TrimSpace(common.GetString(param, "user")), Password: common.GetString(param, "password")}, nil)
 	if err != nil {
-		result := resultutil.ErrorResultWithMsg(err.Error())
-		result.Add("output", output)
-		result.WriteJSON(c)
-		return
-	}
-	result, finishErr := rabbitmqinstall.FinishInstall(cfg)
-	if finishErr != nil {
-		res := resultutil.ErrorResultWithMsg(finishErr.Error())
-		res.Add("output", output)
+		res := resultutil.ErrorResultWithMsg(err.Error())
+		res.Add("output", result.Output)
 		res.Add("available", result.Available)
 		res.Add("delayedPluginEnabled", result.DelayedPluginEnabled)
 		res.Add("host", result.Host)
@@ -116,7 +97,7 @@ func InstallHandler(c *gin.Context) {
 	ok.Add("delayedPluginEnabled", result.DelayedPluginEnabled)
 	ok.Add("host", result.Host)
 	ok.Add("port", result.Port)
-	ok.Add("output", output)
+	ok.Add("output", result.Output)
 	ok.WriteJSON(c)
 }
 
@@ -142,41 +123,13 @@ func InstallStreamHandler(c *gin.Context) {
 		return
 	}
 
-	cfg := configutil.GetRabbitMQConfig()
-	if !cfg.Open {
-		writeEvent("complete", installEvent{Error: "rabbitmq 管理未开启"})
-		return
-	}
-	if !rabbitmqinstall.CanInstall() {
-		writeEvent("complete", installEvent{Error: "当前系统不支持自动安装 RabbitMQ（" + rabbitmqinstall.TargetName() + "）"})
-		return
-	}
-	if err := applyInstallOptions(c); err != nil {
-		writeEvent("complete", installEvent{Error: err.Error()})
-		return
-	}
-	cfg = configutil.GetRabbitMQConfig()
-
-	writeEvent("progress", installEvent{Message: "已接收安装请求，开始准备 RabbitMQ..."})
-	output, err := rabbitmqinstall.InstallWithUserProgress(func(message string) {
-		writeEvent("progress", installEvent{Message: message})
-	})
+	param := resultutil.GetParamMap(c)
+	result, err := appservice.InstallRabbitMQ(appservice.RabbitMQRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), User: strings.TrimSpace(common.GetString(param, "user")), Password: common.GetString(param, "password")}, func(message string) { writeEvent("progress", installEvent{Message: message}) })
 	if err != nil {
-		writeEvent("complete", installEvent{Output: output, Error: err.Error()})
+		writeEvent("complete", installEvent{Output: result.Output, Host: result.Host, Port: result.Port, Error: err.Error()})
 		return
 	}
-
-	writeEvent("progress", installEvent{Message: "保存本地连接配置并验证..."})
-	result, finishErr := rabbitmqinstall.FinishInstall(cfg)
-	if finishErr != nil {
-		writeEvent("complete", installEvent{
-			Output: output, Host: result.Host, Port: result.Port, Error: finishErr.Error(),
-		})
-		return
-	}
-	writeEvent("complete", installEvent{
-		Success: true, Host: result.Host, Port: result.Port,
-	})
+	writeEvent("complete", installEvent{Success: true, Output: result.Output, Host: result.Host, Port: result.Port})
 }
 
 // ConnectionSaveHandler POST /api/rabbitmq/connection/save

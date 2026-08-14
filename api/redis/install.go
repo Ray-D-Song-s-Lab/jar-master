@@ -3,6 +3,7 @@ package redis
 import (
 	"encoding/json"
 	"errors"
+	"jarmaster-go/appservice"
 	"strconv"
 	"strings"
 
@@ -53,58 +54,18 @@ func InstallStreamHandler(c *gin.Context) {
 		return
 	}
 
-	if err := ensureInstallable(); err != nil {
-		writeEvent("complete", installEvent{Error: err.Error()})
-		return
-	}
-	if !useChroot() {
-		writeEvent("complete", installEvent{Error: "当前系统的 Redis 安装不支持流式进度，请使用普通安装接口"})
-		return
-	}
-	request, err := parseChrootInstall(c)
+	result, err := appservice.InstallRedis(redisRequest(c), func(message string) { writeEvent("progress", installEvent{Message: message}) })
 	if err != nil {
-		writeEvent("complete", installEvent{Error: err.Error()})
+		writeEvent("complete", installEvent{Output: result.Output, Host: result.Host, Port: result.Port, Error: err.Error()})
 		return
 	}
-
-	var log strings.Builder
-	writeEvent("progress", installEvent{Message: "已接收安装请求，开始准备 Redis..."})
-	result, err := runChrootInstall(request, func(message string) {
-		log.WriteString(message)
-		log.WriteString("\n")
-		writeEvent("progress", installEvent{Message: message})
-	})
-	if err != nil {
-		writeEvent("complete", installEvent{Output: log.String(), Error: err.Error()})
-		return
-	}
-
-	writeEvent("progress", installEvent{Message: "保存连接配置并验证..."})
-	if err := finishChrootInstall(&result, request.password); err != nil {
-		writeEvent("complete", installEvent{
-			Output: log.String(), Host: result.Host, Port: result.Port, Error: err.Error(),
-		})
-		return
-	}
-	if !redisutil.CheckConnect() {
-		writeEvent("complete", installEvent{
-			Output: log.String(), Host: result.Host, Port: result.Port,
-			Error: "安装完成但连接失败，请查看安装日志",
-		})
-		return
-	}
-	writeEvent("complete", installEvent{Success: true, Host: result.Host, Port: result.Port})
+	writeEvent("complete", installEvent{Success: true, Output: result.Output, Host: result.Host, Port: result.Port})
 }
 
 // InstallHandler POST /api/redis/install installs Redis without streaming. On
 // Linux it drives the same chroot bundle as the stream handler; on Windows it
 // keeps the zip installer.
 func InstallHandler(c *gin.Context) {
-	if err := ensureInstallable(); err != nil {
-		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
-		return
-	}
-
 	select {
 	case installGate <- struct{}{}:
 		defer func() { <-installGate }()
@@ -113,11 +74,27 @@ func InstallHandler(c *gin.Context) {
 		return
 	}
 
-	if useChroot() {
-		installChroot(c)
+	result, err := appservice.InstallRedis(redisRequest(c), nil)
+	if err != nil {
+		failure := resultutil.ErrorResultWithMsg(err.Error())
+		failure.Add("output", result.Output)
+		failure.Add("available", result.Available)
+		failure.Add("host", result.Host)
+		failure.Add("port", result.Port)
+		failure.WriteJSON(c)
 		return
 	}
-	installBundle(c)
+	ok := resultutil.OkResult()
+	ok.Add("available", result.Available)
+	ok.Add("host", result.Host)
+	ok.Add("port", result.Port)
+	ok.Add("output", result.Output)
+	ok.WriteJSON(c)
+}
+
+func redisRequest(c *gin.Context) appservice.RedisRequest {
+	param := resultutil.GetParamMap(c)
+	return appservice.RedisRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), DataPath: strings.TrimSpace(common.GetString(param, "dataPath")), Port: strings.TrimSpace(common.GetString(param, "port")), Listen: strings.TrimSpace(common.GetString(param, "listen")), User: strings.TrimSpace(common.GetString(param, "user")), Password: common.GetString(param, "password")}
 }
 
 func installChroot(c *gin.Context) {

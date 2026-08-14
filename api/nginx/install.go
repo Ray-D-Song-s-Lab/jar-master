@@ -3,6 +3,7 @@ package nginx
 import (
 	"encoding/json"
 	"errors"
+	"jarmaster-go/appservice"
 	"strings"
 
 	"jarmaster-go/api/common"
@@ -48,43 +49,18 @@ func InstallStreamHandler(c *gin.Context) {
 		return
 	}
 
-	if err := ensureInstallable(); err != nil {
-		writeEvent("complete", installEvent{Error: err.Error()})
-		return
-	}
-	if nginxsvc.Installer() != nginxsvc.InstallerChroot {
-		writeEvent("complete", installEvent{Error: "当前系统的 Nginx 安装不支持流式进度，请使用普通安装接口"})
-		return
-	}
-	options, err := parseChrootInstall(c)
+	result, err := appservice.InstallNginx(nginxRequest(c), func(message string) { writeEvent("progress", installEvent{Message: message}) })
 	if err != nil {
-		writeEvent("complete", installEvent{Error: err.Error()})
+		writeEvent("complete", installEvent{Output: result.Output, Error: err.Error()})
 		return
 	}
-
-	var log strings.Builder
-	writeEvent("progress", installEvent{Message: "已接收安装请求，开始准备 Nginx..."})
-	_, err = chrootnginx.Kind.Install(options, func(message string) {
-		log.WriteString(message)
-		log.WriteString("\n")
-		writeEvent("progress", installEvent{Message: message})
-	})
-	if err != nil {
-		writeEvent("complete", installEvent{Output: log.String(), Error: err.Error()})
-		return
-	}
-	writeEvent("complete", installEvent{Success: true, Output: log.String()})
+	writeEvent("complete", installEvent{Success: true, Output: result.Output})
 }
 
 // InstallHandler POST /api/nginx/install installs Nginx without streaming. It
 // exists for the Windows package, whose install is a matter of seconds; the
 // chroot bundle unpacks a rootfs and belongs on the streaming endpoint.
 func InstallHandler(c *gin.Context) {
-	if err := ensureInstallable(); err != nil {
-		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
-		return
-	}
-
 	select {
 	case installGate <- struct{}{}:
 		defer func() { <-installGate }()
@@ -93,11 +69,21 @@ func InstallHandler(c *gin.Context) {
 		return
 	}
 
-	if nginxsvc.Installer() == nginxsvc.InstallerChroot {
-		installChroot(c)
+	result, err := appservice.InstallNginx(nginxRequest(c), nil)
+	if err != nil {
+		failure := resultutil.ErrorResultWithMsg(err.Error())
+		failure.Add("output", result.Output)
+		failure.WriteJSON(c)
 		return
 	}
-	installBundle(c)
+	ok := resultutil.OkResult()
+	ok.Add("output", result.Output)
+	ok.WriteJSON(c)
+}
+
+func nginxRequest(c *gin.Context) appservice.NginxRequest {
+	param := resultutil.GetParamMap(c)
+	return appservice.NginxRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), ConfDir: strings.TrimSpace(common.GetString(param, "confDir")), CertsDir: strings.TrimSpace(common.GetString(param, "certsDir")), WwwDir: strings.TrimSpace(common.GetString(param, "wwwDir")), LogDir: strings.TrimSpace(common.GetString(param, "logDir")), Port: strings.TrimSpace(common.GetString(param, "port"))}
 }
 
 func installChroot(c *gin.Context) {
