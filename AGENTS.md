@@ -14,6 +14,8 @@ The frontend is in `web/`: feature screens belong in `web/src/features/<feature>
 - `task build:all` cross-compiles Windows amd64 and Linux amd64/arm64 releases.
 - `go test ./...` compiles and runs all Go package tests.
 - `pnpm --dir web check` runs TypeScript checking and ESLint; `pnpm --dir web build` validates and bundles the UI.
+- `task fetch-build-resources` downloads runtime and chroot bundles required by release/headless-test builds.
+- `sudo bash scripts/headless-test/run-linux.sh` runs the Linux headless integration smoke test (requires root and a prior `task build:linux-amd64`).
 
 Use Go 1.26.2 (see `go.mod`) and pnpm for frontend work. Run `task build-rabbitmq-res` only when changing RabbitMQ installation bundles; its Linux build requires Podman.
 

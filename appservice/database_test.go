@@ -1,0 +1,58 @@
+package appservice
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"jarmaster-go/component/chrootdb"
+	"jarmaster-go/util/configutil"
+)
+
+func initDatabaseTestConfig(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Join("run", "resources"), 0755); err != nil {
+		t.Fatalf("create config dir: %v", err)
+	}
+	config := "jarmaster:\n  contextpath: /\n" +
+		"mysql:\n  open: true\n  host: 127.0.0.1\n  port: 3306\n  user: root\n" +
+		"postgres:\n  open: true\n  host: 127.0.0.1\n  port: 5432\n  user: postgres\n"
+	if err := os.WriteFile(filepath.Join("run", "resources", "application.yml"), []byte(config), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	configutil.Init()
+}
+
+func TestResolveDatabaseInstallRequestRejectsInvalidInput(t *testing.T) {
+	initDatabaseTestConfig(t)
+
+	_, _, err := ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{InstallPath: "/opt/我的数据库/mysql"})
+	if err == nil || !strings.Contains(err.Error(), "不能包含中文") {
+		t.Fatalf("err = %v, want Chinese path rejection", err)
+	}
+	if path := configutil.GetMySQLConfig().InstallPath; path != "" {
+		t.Fatalf("installPath = %q, want untouched", path)
+	}
+
+	_, _, err = ResolveDatabaseInstallRequest(chrootdb.Postgres, DatabaseRequest{DataPath: "/var/lib/pg data"})
+	if err == nil || !strings.Contains(err.Error(), "不能包含空格") {
+		t.Fatalf("err = %v, want space rejection", err)
+	}
+
+	_, _, err = ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{Port: "70000"})
+	if err == nil || !strings.Contains(err.Error(), "1-65535") {
+		t.Fatalf("err = %v, want port range rejection", err)
+	}
+
+	_, _, err = ResolveDatabaseInstallRequest(chrootdb.Postgres, DatabaseRequest{Listen: "127.0.0.1;rm"})
+	if err == nil || !strings.Contains(err.Error(), "监听地址") {
+		t.Fatalf("err = %v, want listen rejection", err)
+	}
+
+	_, _, err = ResolveDatabaseInstallRequest(chrootdb.MySQL, DatabaseRequest{Password: "short"})
+	if err == nil || !strings.Contains(err.Error(), "8 到 64") {
+		t.Fatalf("err = %v, want password rejection", err)
+	}
+}

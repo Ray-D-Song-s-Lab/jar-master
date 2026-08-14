@@ -1,0 +1,88 @@
+name: Headless test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build binaries and test helpers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: go-task/setup-task@v1
+        with:
+          version: 3.x
+      - name: Fetch build resources
+        run: task fetch-build-resources
+      - name: Build Linux amd64 binary
+        run: task build:linux-amd64
+      - name: Build Windows amd64 binary
+        run: task build:windows
+      - name: Build headless seed helpers
+        run: |
+          go build -o build/headless-seed-project ./scripts/headless-test/seed-project
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o build/headless-seed-project.exe ./scripts/headless-test/seed-project
+      - name: Build hello.jar fixture
+        run: bash scripts/headless-test/build-fixture.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headless-test-binaries
+          path: |
+            build/jarmaster-linux-amd64
+            build/jarmaster-windows-amd64.exe
+            build/headless-seed-project
+            build/headless-seed-project.exe
+            scripts/headless-test/
+
+  headless-linux-ubuntu:
+    name: Headless test on Ubuntu 24 (Blacksmith)
+    needs: build
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: headless-test-binaries
+          path: .
+      - name: Run Linux headless test
+        run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --binary build/jarmaster-linux-amd64
+
+  headless-linux-centos7:
+    name: Headless test on CentOS 7.6 (self-hosted)
+    needs: build
+    runs-on: [self-hosted, linux, x64, centos7-kernel310-jarmaster]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: headless-test-binaries
+          path: .
+      - name: Run Linux headless test (RabbitMQ expected to fail on glibc 2.17)
+        run: sudo -E bash scripts/headless-test/run-linux.sh --platform centos7 --allow-rabbitmq-fail --binary build/jarmaster-linux-amd64
+
+  headless-windows:
+    name: Headless test on Windows 2025 (Blacksmith)
+    needs: build
+    runs-on: blacksmith-2vcpu-windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: headless-test-binaries
+          path: .
+      - name: Run Windows headless test
+        shell: pwsh
+        run: ./scripts/headless-test/run-windows.ps1 -Binary build/jarmaster-windows-amd64.exe

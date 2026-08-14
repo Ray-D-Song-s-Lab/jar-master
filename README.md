@@ -1,33 +1,60 @@
-# chroot-pg
+# JarMaster
 
-离线 PostgreSQL 17 发行包，使用 Debian 12 AMD64 chroot 运行环境，供没有外网或宿主发行版不固定的 Linux 服务器使用。
+Go backend + React admin UI for Jar/WAR deployment and component lifecycle (Redis, RabbitMQ, MySQL, PostgreSQL, Nginx).
 
-## 构建与发布
-
-`versions.env` 锁定 PGDG 的 PostgreSQL 包版本。推送分支或 Pull Request 时 GitHub Actions 构建并验证；推送 `v*` tag 后，只有 Hosted Runner 与自建 CentOS 7 / Linux 3.10 Runner 都通过验证，才会创建 GitHub Release。
-
-自建 Runner 必须包含标签：`self-hosted`、`linux`、`x64`、`centos7-kernel310`，并且允许无交互 `sudo`。它会真实安装、启动 systemd 服务、连接 PostgreSQL、重启并验证数据持久化。
-
-## 安装发行包
+## Development
 
 ```bash
-tar -xzf chroot-pg-<version>-linux-amd64.tar.gz
-cd chroot-pg-<version>-linux-amd64
-sudo ./install.sh
-sudo systemctl status chroot-pg
-sudo cat /etc/chroot-pg/credentials
+task dev:web          # frontend hot reload
+task dev              # build UI + run Go server
+go test ./...         # unit tests
+pnpm --dir web check  # TypeScript + ESLint
 ```
 
-默认路径为 `/opt/chroot-pg`（rootfs）、`/var/lib/chroot-pg/data`（数据）和 `/etc/chroot-pg/credentials`（凭据）；数据目录不会随普通卸载或升级删除。
+Release builds embed platform resources via `task fetch-build-resources` (or `task fetch-runtime-resources` for Go tests only).
 
-默认监听 `0.0.0.0:5432`，远程认证使用 SCRAM 密码。安装生成随机 `postgres` 密码；生产使用前必须通过防火墙和 `pg_hba.conf` 限制来源地址。
+## Headless CLI
 
-可覆盖默认值：
+Command-line installs and Jar startup without the web server:
 
 ```bash
-sudo ./install.sh --prefix /opt/chroot-pg --data-dir /var/lib/chroot-pg/data \
-  --port 5432 --listen-addresses '127.0.0.1'
+jarmaster init
+jarmaster install redis [flags]
+jarmaster install rabbitmq [flags]
+jarmaster install mysql [flags]      # linux-amd64 only
+jarmaster install postgres [flags]   # linux-amd64 only
+jarmaster start jar <projectID>
 ```
 
-`sudo ./uninstall.sh` 删除服务和 rootfs、保留数据；仅在确认不再需要数据库时使用 `sudo ./uninstall.sh --purge-data`。
+## CI
 
+| Workflow | Runners | Purpose |
+|----------|---------|---------|
+| [`ci.yml`](.github/workflows/ci.yml) | `ubuntu-latest` | Frontend check + `go test ./...` |
+| [`release.yml`](.github/workflows/release.yml) | `ubuntu-latest` | Tag builds for Windows/Linux amd64 |
+| [`headless-test.yml`](.github/workflows/headless-test.yml) | Blacksmith Ubuntu 24, Blacksmith Windows 2025, self-hosted CentOS 7.6 | Real CLI install + Jar deploy smoke tests |
+
+### Headless-test platforms
+
+- **Ubuntu 24 (Blacksmith)**: redis, rabbitmq, mysql, postgres, jar deploy
+- **Windows 2025 (Blacksmith)**: redis, rabbitmq, jar deploy (MySQL/PostgreSQL are linux-amd64 chroot only)
+- **CentOS 7.6 (self-hosted)**: same as Ubuntu; **RabbitMQ is expected to fail** on glibc 2.17 (bundled el9 Erlang) until a chroot-rabbitmq bundle exists—the workflow continues with the remaining steps
+
+Self-hosted runner labels: `self-hosted`, `linux`, `x64`, `centos7-kernel310-jarmaster`. Deploy with:
+
+```bash
+bash scripts/ci/setup-centos7-runner.sh --register-via-gh Ray-D-Song-s-Lab/jar-master
+```
+
+The runner tree is cloned from an existing CentOS 7 runner (Node 20 substituted for Node 24, `compat/lib` for GLIBCXX, systemd drop-in for `LD_LIBRARY_PATH`).
+
+### Local headless smoke (Linux, root)
+
+```bash
+task fetch-build-resources
+task build:linux-amd64
+go build -o build/headless-seed-project ./scripts/headless-test/seed-project
+sudo bash scripts/headless-test/run-linux.sh --binary build/jarmaster-linux-amd64
+```
+
+On CentOS 7 add `--allow-rabbitmq-fail`.

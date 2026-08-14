@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"jarmaster-go/appservice"
+	"jarmaster-go/component/chrootdb"
+	"jarmaster-go/util/configutil"
 	"os"
 )
 
@@ -77,6 +79,28 @@ func RunHeadless(args []string, initComponent InitFunc, initProject InitFunc) bo
 			fail(err)
 		}
 		fmt.Printf("Redis 安装成功: %s:%s (available=%v)\n", result.Host, result.Port, result.Available)
+		printOutput(result.Output)
+		return true
+	case "mysql", "postgres":
+		kind := chrootdb.MySQL
+		if args[1] == "postgres" {
+			kind = chrootdb.Postgres
+		}
+		fs := flag.NewFlagSet("install "+args[1], flag.ExitOnError)
+		path, data, port, listen, password := fs.String("install-path", "", "安装路径"), fs.String("data-path", "", "数据目录"), fs.String("port", "", "端口"), fs.String("listen", "", "绑定地址"), fs.String("password", "", "密码（会暴露在命令历史和进程列表中）")
+		_ = fs.Parse(args[2:])
+		if err := initComponent(); err != nil {
+			fail(fmt.Errorf("初始化失败: %w", err))
+		}
+		result, err := appservice.InstallDatabase(kind, appservice.DatabaseRequest{
+			InstallPath: *path, DataPath: *data, Port: *port, Listen: *listen, Password: *password,
+		}, progress)
+		if err != nil {
+			printOutput(result.Output)
+			fail(err)
+		}
+		cfg := configutil.GetDatabaseConfig(kind.Section)
+		fmt.Printf("%s 安装成功: %s:%s (available=%v user=%s)\n", kind.Label, result.Host, result.Port, result.Available, cfg.UserOrDefault(kind.DefaultUser))
 		printOutput(result.Output)
 		return true
 	default:
