@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/util/configutil"
@@ -109,16 +110,32 @@ func validateDatabaseListen(listen string) error {
 	return nil
 }
 
+func waitForDatabasePing(target dbutil.Target, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		lastErr = dbutil.Ping(target)
+		if lastErr == nil {
+			return nil
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return lastErr
+}
+
 // FinishDatabaseInstall applies an optional custom password and stores connection settings.
 func FinishDatabaseInstall(k chrootdb.Kind, result chrootdb.Result, password string) (chrootdb.Result, error) {
+	connection := dbutil.Target{
+		Engine:   engineOf(k),
+		Host:     result.Host,
+		Port:     result.Port,
+		User:     result.User,
+		Password: result.Password,
+	}
+	if err := waitForDatabasePing(connection, 120*time.Second); err != nil {
+		return result, fmt.Errorf("数据库未就绪: %w", err)
+	}
 	if password != "" {
-		connection := dbutil.Target{
-			Engine:   engineOf(k),
-			Host:     result.Host,
-			Port:     result.Port,
-			User:     result.User,
-			Password: result.Password,
-		}
 		if err := dbutil.ChangePassword(connection, password); err != nil {
 			return result, err
 		}

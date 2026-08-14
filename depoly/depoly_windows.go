@@ -27,6 +27,7 @@ type winServiceXML struct {
 	Executable  string     `xml:"executable"`
 	Arguments   string     `xml:"arguments"`
 	StartMode   string     `xml:"startmode"`
+	WorkingDir  string     `xml:"workingdirectory"`
 	LogPath     string     `xml:"logpath"`
 	Log         *winLogXML `xml:"log"`
 	JarFilePath string     `xml:"jarFilePath"`
@@ -173,7 +174,7 @@ func (s *WindowsDepolyService) saveConfig(entity *project.Project) {
 	if !stringutil.IsEmpty(entity.DepolyBeforeParam) {
 		argsBuilder.WriteString(" " + entity.DepolyBeforeParam + " ")
 	}
-	argsBuilder.WriteString(" -jar " + filepath.Join(absJarPath, entity.ServiceName+".jar"))
+	argsBuilder.WriteString(" -jar " + entity.ServiceName + ".jar")
 	if !stringutil.IsEmpty(entity.DepolyAfterParam) {
 		argsBuilder.WriteString(" " + entity.DepolyAfterParam + " ")
 	}
@@ -181,6 +182,7 @@ func (s *WindowsDepolyService) saveConfig(entity *project.Project) {
 		argsBuilder.WriteString("  --server.port=" + entity.DepolyPort)
 	}
 	svcXML.Arguments = strings.TrimSpace(argsBuilder.String())
+	svcXML.WorkingDir = absJarPath
 
 	// 设置依赖服务
 	if !stringutil.IsEmpty(entity.DependService) {

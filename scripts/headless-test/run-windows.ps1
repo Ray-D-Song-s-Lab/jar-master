@@ -26,7 +26,28 @@ function Wait-Http([string]$Url, [int]$Attempts = 120) {
       Start-Sleep -Seconds 1
     }
   }
+  Show-DeployLogs
   throw "HTTP not ready: $Url"
+}
+
+function Show-DeployLogs {
+  $logDir = Join-Path $JarDir 'deploylog'
+  if (Test-Path $logDir) {
+    Get-ChildItem $logDir -ErrorAction SilentlyContinue | ForEach-Object {
+      Write-Host "--- $($_.FullName) ---"
+      Get-Content $_.FullName -Tail 60 -ErrorAction SilentlyContinue
+    }
+  }
+  $wrapperLog = Join-Path $JarDir "$JarService.wrapper.log"
+  if (Test-Path $wrapperLog) {
+    Write-Host "--- $wrapperLog ---"
+    Get-Content $wrapperLog -Tail 60 -ErrorAction SilentlyContinue
+  }
+  $outLog = Join-Path $JarDir "deploylog\$JarService.out.log"
+  if (Test-Path $outLog) {
+    Write-Host "--- $outLog ---"
+    Get-Content $outLog -Tail 60 -ErrorAction SilentlyContinue
+  }
 }
 
 function Cleanup {
