@@ -507,6 +507,18 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 		if v, ok := mq["installPath"].(string); ok {
 			customConfig.RabbitMQ.InstallPath = v
 		}
+		if v, ok := mq["dataPath"].(string); ok {
+			customConfig.RabbitMQ.DataPath = v
+		}
+		if v, ok := mq["confPath"].(string); ok {
+			customConfig.RabbitMQ.ConfPath = v
+		}
+		if v, ok := mq["logPath"].(string); ok {
+			customConfig.RabbitMQ.LogPath = v
+		}
+		if v, ok := mq["bindAddress"].(string); ok {
+			customConfig.RabbitMQ.BindAddress = v
+		}
 		if v, ok := mq["password"].(string); ok {
 			customConfig.RabbitMQ.Password = v
 		}
