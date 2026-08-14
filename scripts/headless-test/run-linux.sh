@@ -241,10 +241,12 @@ server {
 }
 EOF
 "$NGINX_PREFIX/bin/chroot-nginx-run" --test --rootfs "$NGINX_PREFIX/rootfs" --conf-dir "$NGINX_CONF" --certs-dir "$NGINX_CERTS" --www-dir "$NGINX_WWW" --log-dir "$NGINX_LOG"
-systemctl reload chroot-nginx
+systemctl reload chroot-nginx || { dump_service chroot-nginx; exit 1; }
 wait_http "http://127.0.0.1:$NGINX_PORT/"
-[[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/")" == nginx-static-ok ]]
-[[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")" == ok ]]
+NGINX_STATIC="$(curl -sf "http://127.0.0.1:$NGINX_PORT/")"
+[[ "$NGINX_STATIC" == nginx-static-ok ]] || { echo "unexpected Nginx static response: $NGINX_STATIC" >&2; dump_service chroot-nginx; exit 1; }
+NGINX_PROXY="$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")"
+[[ "$NGINX_PROXY" == ok ]] || { echo "unexpected Nginx reverse-proxy response: $NGINX_PROXY" >&2; dump_service chroot-nginx; exit 1; }
 
 note_summary "headless-test passed on $PLATFORM ($TEST_ID)"
 echo "headless-test passed on $PLATFORM"

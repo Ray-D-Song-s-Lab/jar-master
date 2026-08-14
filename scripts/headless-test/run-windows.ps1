@@ -59,41 +59,46 @@ function Read-RedisLine([System.IO.Stream]$Stream) {
   }
 }
 
-function Invoke-RedisCommand([int]$Port, [string[]]$Arguments) {
+function Send-RedisCommand([System.IO.Stream]$Stream, [string[]]$Arguments) {
+  $payload = New-Object System.Text.StringBuilder
+  [void]$payload.Append("*$($Arguments.Count)`r`n")
+  foreach ($argument in $Arguments) {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($argument)
+    [void]$payload.Append("`$$($bytes.Length)`r`n$argument`r`n")
+  }
+  $encoded = [System.Text.Encoding]::UTF8.GetBytes($payload.ToString())
+  $Stream.Write($encoded, 0, $encoded.Length)
+  $Stream.Flush()
+
+  $kind = $Stream.ReadByte()
+  $line = Read-RedisLine $Stream
+  if ($kind -eq [int][char]'+') { return $line }
+  if ($kind -eq [int][char]'-') { throw "Redis error: $line" }
+  if ($kind -eq [int][char]'$') {
+    $length = [int]$line
+    if ($length -eq -1) { return $null }
+    $buffer = New-Object byte[] $length
+    $offset = 0
+    while ($offset -lt $length) {
+      $read = $Stream.Read($buffer, $offset, $length - $offset)
+      if ($read -le 0) { throw 'Redis closed the connection before completing a bulk response' }
+      $offset += $read
+    }
+    if ($Stream.ReadByte() -ne 13 -or $Stream.ReadByte() -ne 10) { throw 'Redis returned an invalid bulk line ending' }
+    return [System.Text.Encoding]::UTF8.GetString($buffer)
+  }
+  throw "Unsupported Redis response type: $([char]$kind)"
+}
+
+function Invoke-RedisCommand([int]$Port, [string]$Password, [string[]]$Arguments) {
   $client = New-Object System.Net.Sockets.TcpClient
   try {
     $client.Connect('127.0.0.1', $Port)
     $stream = $client.GetStream()
     $stream.ReadTimeout = 5000
     $stream.WriteTimeout = 5000
-    $payload = New-Object System.Text.StringBuilder
-    [void]$payload.Append("*$($Arguments.Count)`r`n")
-    foreach ($argument in $Arguments) {
-      $bytes = [System.Text.Encoding]::UTF8.GetBytes($argument)
-      [void]$payload.Append("`$$($bytes.Length)`r`n$argument`r`n")
-    }
-    $encoded = [System.Text.Encoding]::UTF8.GetBytes($payload.ToString())
-    $stream.Write($encoded, 0, $encoded.Length)
-    $stream.Flush()
-
-    $kind = $stream.ReadByte()
-    $line = Read-RedisLine $stream
-    if ($kind -eq [int][char]'+') { return $line }
-    if ($kind -eq [int][char]'-') { throw "Redis error: $line" }
-    if ($kind -eq [int][char]'$') {
-      $length = [int]$line
-      if ($length -eq -1) { return $null }
-      $buffer = New-Object byte[] $length
-      $offset = 0
-      while ($offset -lt $length) {
-        $read = $stream.Read($buffer, $offset, $length - $offset)
-        if ($read -le 0) { throw 'Redis closed the connection before completing a bulk response' }
-        $offset += $read
-      }
-      if ($stream.ReadByte() -ne 13 -or $stream.ReadByte() -ne 10) { throw 'Redis returned an invalid bulk line ending' }
-      return [System.Text.Encoding]::UTF8.GetString($buffer)
-    }
-    throw "Unsupported Redis response type: $([char]$kind)"
+    if ((Send-RedisCommand $stream @('AUTH', $Password)) -ne 'OK') { throw 'Redis authentication failed' }
+    return Send-RedisCommand $stream $Arguments
   } finally {
     $client.Dispose()
   }
@@ -172,16 +177,16 @@ Push-Location $InstallDir
 & .\jarmaster.exe install redis --install-path $RedisInstall --port $RedisPort --password $DbPassword
 Pop-Location
 Wait-Redis $RedisPort
-if ((Invoke-RedisCommand $RedisPort @('AUTH', $DbPassword)) -ne 'OK') { throw 'Redis authentication failed' }
-if ((Invoke-RedisCommand $RedisPort @('SET', 'headless-redis', 'persisted')) -ne 'OK') { throw 'Redis SET failed' }
-if ((Invoke-RedisCommand $RedisPort @('GET', 'headless-redis')) -ne 'persisted') { throw 'Redis GET failed' }
+if ((Invoke-RedisCommand $RedisPort $DbPassword @('PING')) -ne 'PONG') { throw 'Redis PING failed' }
+if ((Invoke-RedisCommand $RedisPort $DbPassword @('SET', 'headless-redis', 'persisted')) -ne 'OK') { throw 'Redis SET failed' }
+if ((Invoke-RedisCommand $RedisPort $DbPassword @('GET', 'headless-redis')) -ne 'persisted') { throw 'Redis GET failed' }
 if ((Get-Service -Name 'jarmaster-redis').Status -ne 'Running') { throw 'Redis service is not running' }
 Write-Host '==> verify redis restart persistence'
 & (Join-Path $RedisInstall 'jarmaster-redis.exe') restart
 if ($LASTEXITCODE -ne 0) { throw 'Redis service restart failed' }
 Wait-Redis $RedisPort
-if ((Invoke-RedisCommand $RedisPort @('AUTH', $DbPassword)) -ne 'OK') { throw 'Redis authentication failed after restart' }
-if ((Invoke-RedisCommand $RedisPort @('GET', 'headless-redis')) -ne 'persisted') { throw 'Redis data was not retained after restart' }
+if ((Invoke-RedisCommand $RedisPort $DbPassword @('PING')) -ne 'PONG') { throw 'Redis authentication failed after restart' }
+if ((Invoke-RedisCommand $RedisPort $DbPassword @('GET', 'headless-redis')) -ne 'persisted') { throw 'Redis data was not retained after restart' }
 
 Write-Host '==> install rabbitmq'
 Push-Location $InstallDir
