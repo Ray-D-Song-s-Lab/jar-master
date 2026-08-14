@@ -65,6 +65,8 @@ jobs:
         with:
           name: headless-test-binaries
           path: .
+      - name: Restore executable bits on artifacts
+        run: chmod +x build/jarmaster-linux-amd64 build/headless-seed-project 2>/dev/null || true
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --binary build/jarmaster-linux-amd64
 
@@ -79,6 +81,8 @@ jobs:
         with:
           name: headless-test-binaries
           path: .
+      - name: Restore executable bits on artifacts
+        run: chmod +x build/jarmaster-linux-amd64 build/headless-seed-project 2>/dev/null || true
       - name: Run Linux headless test (RabbitMQ expected to fail on glibc 2.17)
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform centos7 --allow-rabbitmq-fail --binary build/jarmaster-linux-amd64
 

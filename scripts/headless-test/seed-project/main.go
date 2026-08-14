@@ -22,7 +22,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	dbPath := filepath.Join(*installDir, "run", "manage.db")
+	dbPath := filepath.Join(*installDir, "run", "database", "manage.db")
 	db, err := sql.Open("sqlite", dbPath+"?_journal_mode=WAL&_foreign_keys=on")
 	if err != nil {
 		fail(err)

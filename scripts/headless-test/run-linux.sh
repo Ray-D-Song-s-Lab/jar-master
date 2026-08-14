@@ -24,6 +24,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ ! "$JARMaster_BIN" = /* ]]; then
+  JARMaster_BIN="$ROOT/$JARMaster_BIN"
+fi
+[[ -f "$JARMaster_BIN" ]] || { echo "missing binary: $JARMaster_BIN" >&2; exit 1; }
+chmod +x "$JARMaster_BIN"
+
 require_root
 require_command curl
 require_command ss
@@ -52,8 +58,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-[[ -x "$JARMaster_BIN" ]] || { echo "missing binary: $JARMaster_BIN" >&2; exit 1; }
-bash "$ROOT/scripts/headless-test/build-fixture.sh"
+if [[ ! -f "$HELLO_JAR" ]]; then
+  bash "$ROOT/scripts/headless-test/build-fixture.sh"
+fi
 
 echo "==> prepare jarmaster ($TEST_ID on $PLATFORM)"
 mkdir -p "$INSTALL_DIR"

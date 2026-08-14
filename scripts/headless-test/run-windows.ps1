@@ -49,7 +49,6 @@ Require-Admin
 Register-EngineEvent PowerShell.Exiting -Action { Cleanup } | Out-Null
 
 if (-not (Test-Path $Binary)) { throw "missing binary: $Binary" }
-& bash (Join-Path $Root 'scripts/headless-test/build-fixture.sh')
 
 Write-Host "==> prepare jarmaster ($TestId)"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
@@ -58,6 +57,9 @@ Push-Location $InstallDir
 & .\jarmaster.exe init
 Pop-Location
 Wait-Http 'http://127.0.0.1:18555/'
+
+$helloJar = Join-Path $Root 'scripts/headless-test/fixtures/hello.jar'
+if (-not (Test-Path $helloJar)) { throw "missing hello.jar fixture: $helloJar" }
 
 Write-Host '==> install redis'
 Push-Location $InstallDir
@@ -74,7 +76,7 @@ if (-not $rabbit) { throw 'RabbitMQ did not listen on 5672' }
 Write-Host '==> deploy jar'
 $DeployPort = Get-Random -Minimum 30000 -Maximum 50000
 New-Item -ItemType Directory -Force -Path $JarDir | Out-Null
-Copy-Item (Join-Path $Root 'scripts/headless-test/fixtures/hello.jar') (Join-Path $JarDir "$JarService.jar") -Force
+Copy-Item $helloJar (Join-Path $JarDir "$JarService.jar") -Force
 $ProjectId = & (Join-Path $Root 'build/headless-seed-project.exe') `
   -install-dir $InstallDir -jar-dir $JarDir -service $JarService -port $DeployPort
 Push-Location $InstallDir
