@@ -231,8 +231,10 @@ Set-Content -Path (Join-Path $NginxInstall 'conf\conf.d\default.conf') -Value $n
 $nginxBinary = Join-Path $NginxInstall 'nginx.exe'
 & $nginxBinary -p $NginxInstall -t
 if ($LASTEXITCODE -ne 0) { throw 'Nginx configuration check failed' }
-& $nginxBinary -p $NginxInstall -s reload
-if ($LASTEXITCODE -ne 0) { throw 'Nginx reload failed' }
+# The service owns nginx's Global reload event, so a process launched by the
+# runner account cannot signal it. Restart through its WinSW wrapper instead.
+& (Join-Path $NginxInstall 'jarmaster-nginx.exe') restart
+if ($LASTEXITCODE -ne 0) { throw 'Nginx service restart failed' }
 Wait-Http "http://127.0.0.1:$NginxPort/"
 $static = Invoke-WebRequest -Uri "http://127.0.0.1:$NginxPort/" -UseBasicParsing
 if ($static.Content.Trim() -ne 'nginx-static-ok') { throw 'Nginx static page check failed' }
