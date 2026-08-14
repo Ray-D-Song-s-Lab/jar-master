@@ -81,6 +81,10 @@ jobs:
         with:
           name: headless-test-binaries
           path: .
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Restore executable bits on artifacts
         run: chmod +x build/jarmaster-linux-amd64 build/headless-seed-project 2>/dev/null || true
       - name: Run Linux headless test (RabbitMQ expected to fail on glibc 2.17)
