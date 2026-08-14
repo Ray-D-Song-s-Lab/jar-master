@@ -6,7 +6,9 @@ random_port() {
 }
 
 test_id() {
-  echo "${TEST_ID:-${GITHUB_RUN_ID:-local}-${RANDOM}}"
+  # GITHUB_RUN_ID is retained for workflow re-runs. Include the attempt so a
+  # failed self-hosted run cannot reuse its prior chroot data directories.
+  echo "${TEST_ID:-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-${RANDOM}}"
 }
 
 require_root() {

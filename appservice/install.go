@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Progress func(string)
@@ -129,18 +130,30 @@ func installChrootRabbitMQ(request RabbitMQRequest, progress Progress) (Result, 
 	if err := configutil.UpdateRabbitMQInstallOptions(cfg); err != nil {
 		return result, fmt.Errorf("保存 RabbitMQ 凭据失败: %w", err)
 	}
+	emit("等待 RabbitMQ 管理接口完成初始化...")
+	if !waitForRabbitMQManagement(rabbitmqutil.CheckManagement, 60*time.Second, time.Second) {
+		return result, errors.New("安装完成但管理接口未在 60s 内就绪，请查看 chroot-rabbitmq 服务日志")
+	}
 	result.Available = rabbitmqutil.CheckConnect()
 	result.DelayedPluginEnabled = result.Available && rabbitmqutil.IsDelayedPluginEnabled()
 	if !result.Available {
 		return result, errors.New("安装完成但连接失败，请查看 chroot-rabbitmq 服务日志")
 	}
-	if !rabbitmqutil.CheckManagement() {
-		return result, errors.New("安装完成但管理接口未就绪，请稍后重试")
-	}
 	if !result.DelayedPluginEnabled {
 		return result, errors.New("安装完成但延时消息插件未启用")
 	}
 	return result, nil
+}
+
+func waitForRabbitMQManagement(check func() bool, timeout, interval time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if check() {
+			return true
+		}
+		time.Sleep(interval)
+	}
+	return check()
 }
 
 func InstallNginx(request NginxRequest, progress Progress) (Result, error) {
