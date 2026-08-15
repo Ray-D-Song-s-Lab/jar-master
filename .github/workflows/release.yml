@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -43,3 +44,31 @@ jobs:
           files: |
             build/jarmaster-windows-amd64.exe
             build/jarmaster-linux-amd64
+
+  cleanup-headless-test-artifact:
+    name: Clean up matching headless test artifact
+    if: ${{ needs.build.result == 'success' }}
+    needs: build
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - name: Delete artifact for released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          artifact_ids="$(gh api --paginate \
+            "repos/${REPOSITORY}/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.name == \"headless-test-binaries\" and .expired == false and .workflow_run.head_sha == \"${SHA}\") | .id")"
+          if [[ -z "$artifact_ids" ]]; then
+            echo "No matching headless test artifact found for ${SHA}."
+            exit 0
+          fi
+
+          while IFS= read -r artifact_id; do
+            [[ -z "$artifact_id" ]] && continue
+            echo "Deleting artifact ${artifact_id}."
+            gh api --method DELETE "repos/${REPOSITORY}/actions/artifacts/${artifact_id}" >/dev/null
+          done <<< "$artifact_ids"

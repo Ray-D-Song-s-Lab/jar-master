@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   build:
@@ -99,3 +100,61 @@ jobs:
       - name: Run Windows headless test
         shell: pwsh
         run: ./scripts/headless-test/run-windows.ps1 -Binary build/jarmaster-windows-amd64.exe
+
+  cleanup-artifact:
+    name: Clean up headless test artifact
+    if: ${{ always() }}
+    needs:
+      - build
+      - headless-linux-ubuntu
+      - headless-linux-centos7
+      - headless-windows
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - name: Delete artifact when it is no longer needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          UBUNTU_RESULT: ${{ needs.headless-linux-ubuntu.result }}
+          CENTOS_RESULT: ${{ needs.headless-linux-centos7.result }}
+          WINDOWS_RESULT: ${{ needs.headless-windows.result }}
+        run: |
+          set -euo pipefail
+
+          delete_artifact=false
+          if [[ "$BUILD_RESULT" != "success" || "$UBUNTU_RESULT" != "success" || "$CENTOS_RESULT" != "success" || "$WINDOWS_RESULT" != "success" ]]; then
+            delete_artifact=true
+          elif [[ "$EVENT_NAME" == "pull_request" || "$REF_NAME" != "main" ]]; then
+            delete_artifact=true
+          else
+            release_runs="$(gh api --paginate \
+              "repos/${REPOSITORY}/actions/workflows/release.yml/runs?head_sha=${SHA}&status=completed&per_page=100" \
+              --jq '.workflow_runs[] | select(.conclusion == "success") | .id')"
+            if [[ -n "$release_runs" ]]; then
+              delete_artifact=true
+            fi
+          fi
+
+          if [[ "$delete_artifact" != "true" ]]; then
+            echo "Keeping the artifact until the matching release succeeds."
+            exit 0
+          fi
+
+          artifact_ids="$(gh api --paginate \
+            "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "headless-test-binaries") | .id')"
+          if [[ -z "$artifact_ids" ]]; then
+            echo "No headless test artifact found for this run."
+            exit 0
+          fi
+
+          while IFS= read -r artifact_id; do
+            [[ -z "$artifact_id" ]] && continue
+            echo "Deleting artifact ${artifact_id}."
+            gh api --method DELETE "repos/${REPOSITORY}/actions/artifacts/${artifact_id}" >/dev/null
+          done <<< "$artifact_ids"
