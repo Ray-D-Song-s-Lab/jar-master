@@ -5,7 +5,7 @@ export interface BackupList { obj: string[]; backupcount: string }
 
 export const deployAction = (action: 'install' | 'start' | 'stop' | 'uninstall' | 'replaceStart' | 'checkLock', projectID: string) => post<void>(`api/depoly/${action}`, { projectID })
 export const getDeploymentInfo = (projectID: string) => post<DeploymentInfo>('api/depoly/getProjectInfo', { projectID })
-export const getRunningLog = (projectID: string) => post<{ obj: string }>('api/depoly/getRunningLog', { projectID }).then(data => data.obj)
+export const getRunningLog = (projectID: string) => post<{ obj: string }>('api/depoly/getRunningLog', { projectID }).then(data => data.obj.replaceAll('</br>', '\n'))
 export const getBackups = (projectID: string) => post<BackupList>('api/depoly/getBackUpList', { projectID })
 export const recoverBackup = (projectID: string, backUpFileName: string) => post<void>('api/depoly/recoverBackUp', { projectID, backUpFileName })
 
