@@ -7,7 +7,7 @@ import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { PasswordModal } from '../shared/password-modal.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { DB_META, changeDbPassword, controlDbService, getDbCredentials, getDbStatus, installDatabase } from './api.ts'
-import type { DbInstallOptions, DbKind, DbMeta, DbStatus } from './api.ts'
+import type { DbCredentials, DbInstallOptions, DbKind, DbMeta, DbStatus } from './api.ts'
 import { ConnectionForm } from './connection-form.tsx'
 import { DbInstallModal } from './db-install-modal.tsx'
 
@@ -151,7 +151,10 @@ function CredentialsCard({ meta, status }: { meta: DbMeta; status: DbStatus }) {
   })
   const passwordMutation = useMutation({
     mutationFn: (password: string) => changeDbPassword(meta.kind, password),
-    onSuccess: async result => {
+    onSuccess: async (result, password) => {
+      queryClient.setQueryData<DbCredentials>(['db-credentials', meta.kind], credentials =>
+        credentials ? { ...credentials, password } : credentials,
+      )
       await queryClient.invalidateQueries({ queryKey: ['db-status', meta.kind] })
       await queryClient.invalidateQueries({ queryKey: ['db-credentials', meta.kind] })
       if (result?.warning) {
