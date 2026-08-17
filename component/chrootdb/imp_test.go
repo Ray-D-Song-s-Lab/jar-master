@@ -4,6 +4,7 @@ import (
 	"jarmaster-go/component/chrootbundle"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -126,6 +127,26 @@ func TestInstallEnvUsesPasswordEnvKey(t *testing.T) {
 	}
 	if MySQL.InstallEnv(InstallOptions{}) != nil {
 		t.Fatal("InstallEnv without password should return nil")
+	}
+}
+
+func TestPostgresInstallEnvPinsLocale(t *testing.T) {
+	if got := Postgres.InstallEnv(InstallOptions{}); !reflect.DeepEqual(got, []string{"LANG=C.UTF-8", "LC_ALL=C.UTF-8"}) {
+		t.Fatalf("env = %v, want PostgreSQL locale environment", got)
+	}
+
+	got := Postgres.InstallEnv(InstallOptions{Password: "HeadlessPass1"})
+	want := []string{"LANG=C.UTF-8", "LC_ALL=C.UTF-8", "CHROOT_PG_PASSWORD=HeadlessPass1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("env = %v, want %v", got, want)
+	}
+	seen := make(map[string]bool)
+	for _, item := range got {
+		name, _, ok := strings.Cut(item, "=")
+		if !ok || seen[name] {
+			t.Fatalf("environment contains duplicate or invalid entry: %v", got)
+		}
+		seen[name] = true
 	}
 }
 

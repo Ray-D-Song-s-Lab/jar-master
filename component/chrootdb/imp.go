@@ -213,9 +213,16 @@ func (k Kind) installArgs(script string, options InstallOptions) []string {
 // InstallEnv returns environment variables for install.sh when a custom initial
 // password should be applied during bootstrap.
 func (k Kind) InstallEnv(options InstallOptions) []string {
+	env := []string{}
+	if k.Name == Postgres.Name {
+		env = append(env, "LANG=C.UTF-8", "LC_ALL=C.UTF-8")
+	}
 	password := strings.TrimSpace(options.Password)
-	if password == "" || k.PasswordEnvKey == "" {
+	if password != "" && k.PasswordEnvKey != "" {
+		env = append(env, k.PasswordEnvKey+"="+password)
+	}
+	if len(env) == 0 {
 		return nil
 	}
-	return []string{k.PasswordEnvKey + "=" + password}
+	return env
 }
