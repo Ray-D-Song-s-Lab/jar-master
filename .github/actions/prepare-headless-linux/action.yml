@@ -1,0 +1,36 @@
+name: Prepare headless Linux test
+description: Build the Linux amd64 binary and hello.jar fixture for headless tests
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache: true
+    - uses: go-task/setup-task@v1
+      with:
+        version: 3.x
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+        cache-dependency-path: web/pnpm-lock.yaml
+    - name: Install web dependencies
+      shell: bash
+      run: pnpm --dir web install --frozen-lockfile
+    - name: Build web application
+      shell: bash
+      run: pnpm --dir web build
+    - name: Fetch build resources
+      shell: bash
+      run: task fetch-build-resources
+    - name: Build Linux amd64 binary
+      shell: bash
+      run: task build:linux-amd64
+    - name: Build hello.jar fixture
+      shell: bash
+      run: bash scripts/headless-test/build-fixture.sh
