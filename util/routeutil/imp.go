@@ -13,6 +13,7 @@ import (
 	"jarmaster-go/api/group"
 	"jarmaster-go/api/machine"
 	"jarmaster-go/api/manage"
+	"jarmaster-go/api/mysqlbackup"
 	"jarmaster-go/api/nginx"
 	"jarmaster-go/api/nginxfile"
 	"jarmaster-go/api/pfmanage"
@@ -220,6 +221,15 @@ func InitRouter(r *gin.Engine) {
 		r.POST(prefix+"/connection/save", database.ConnectionSaveHandler(kind))
 		r.POST(prefix+"/service", database.ServiceHandler(kind))
 	}
+
+	// ========== MySQL 备份 ==========
+	r.POST(contextpath+"/api/mysql/backup/status", mysqlbackup.StatusHandler)
+	r.POST(contextpath+"/api/mysql/backup/config/save", mysqlbackup.ConfigSaveHandler)
+	r.POST(contextpath+"/api/mysql/backup/list", mysqlbackup.ListHandler)
+	r.POST(contextpath+"/api/mysql/backup/run", mysqlbackup.RunHandler)
+	r.POST(contextpath+"/api/mysql/backup/restore", mysqlbackup.RestoreHandler)
+	r.POST(contextpath+"/api/mysql/backup/delete", mysqlbackup.DeleteHandler)
+	r.POST(contextpath+"/api/mysql/backup/download", mysqlbackup.DownloadHandler)
 
 	// ========== Phase 7：服务器监控模块（2端点的）==========
 	r.POST(contextpath+"/api/machine/detail", machine.DetailHandler)

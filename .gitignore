@@ -35,3 +35,11 @@ resources/**/*.zip
 resources/**/*.tar.gz
 resources/**/*.jar
 resources/**/*.exe
+
+# Headless test fixture output (built by scripts/headless-test/build-fixture.sh / CI)
+scripts/headless-test/fixtures/*.jar
+
+# Local Gradle scratch projects under tools/ (not release artifacts)
+tools/springboot-tomcat-9093/
+tools/**/.gradle/
+tools/**/build/

@@ -1,0 +1,81 @@
+import { post } from '../../api/client.ts'
+
+export interface MySQLBackupStatus {
+  enabled: boolean
+  platform: string
+  backupDir: string
+  busy: boolean
+  currentJob: string
+  jobMessage: string
+  lastError: string
+  lastFullAt: string
+  lastIncrementalAt: string
+  dirSizeBytes: number
+  fullIntervalDays: number
+  fullAtHour: number
+  incrementalIntervalMinutes: number
+  retainFullSets: number
+  compress: boolean
+  stopServiceOnRestore: boolean
+  binlogSourceDir: string
+}
+
+export interface MySQLBackupSet {
+  setID: string
+  startedAt: string
+  fullCompletedAt: string
+  status: string
+  platform: string
+  backupDir: string
+  lastLSN: string
+  binlogFile: string
+  binlogPosition: string
+}
+
+export interface MySQLBackupRun {
+  runID: string
+  setID: string
+  type: string
+  status: string
+  startedAt: string
+  finishedAt: string
+  path: string
+  sizeBytes: number
+  errorMsg: string
+  toLSN: string
+  binlogFile: string
+  binlogPosition: string
+}
+
+export interface MySQLBackupList {
+  sets: MySQLBackupSet[]
+  runs: Record<string, MySQLBackupRun[]>
+}
+
+export interface MySQLBackupConfigInput {
+  enabled: boolean
+  backupDir: string
+  fullIntervalDays: number
+  fullAtHour: number
+  incrementalIntervalMinutes: number
+  retainFullSets: number
+  compress: boolean
+  stopServiceOnRestore: boolean
+  binlogSourceDir: string
+}
+
+export const getMySQLBackupStatus = () => post<MySQLBackupStatus>('api/mysql/backup/status')
+
+export const saveMySQLBackupConfig = (config: MySQLBackupConfigInput) =>
+  post('api/mysql/backup/config/save', config)
+
+export const listMySQLBackups = () => post<MySQLBackupList>('api/mysql/backup/list')
+
+export const runMySQLBackup = (type: 'full' | 'incremental') =>
+  post('api/mysql/backup/run', { type })
+
+export const restoreMySQLBackup = (setId: string, confirmPassword: string, pointInTime?: string) =>
+  post('api/mysql/backup/restore', { setId, confirmPassword, pointInTime: pointInTime ?? '' })
+
+export const deleteMySQLBackupSet = (setId: string) =>
+  post('api/mysql/backup/delete', { setId })

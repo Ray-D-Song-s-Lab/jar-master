@@ -27,6 +27,16 @@ mysql:
   dataPath:
   user: root
   password:
+  backup:
+    enabled: false
+    backupDir: run/backups/mysql
+    fullIntervalDays: 7
+    fullAtHour: 2
+    incrementalIntervalMinutes: 5
+    retainFullSets: 4
+    compress: true
+    stopServiceOnRestore: true
+    binlogSourceDir:
 postgres:
   open: true
   host: localhost

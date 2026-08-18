@@ -1,0 +1,127 @@
+package mysqlbackup
+
+import (
+	"path/filepath"
+
+	"jarmaster-go/appservice"
+	"jarmaster-go/util/configutil"
+	converutil "jarmaster-go/util/converutil"
+	"jarmaster-go/util/resultutil"
+
+	"github.com/gin-gonic/gin"
+)
+
+// StatusHandler POST /api/mysql/backup/status
+func StatusHandler(c *gin.Context) {
+	status, err := appservice.GetMySQLBackupStatus()
+	if err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	cfg := configutil.GetMySQLBackupConfig()
+	result := resultutil.OkResult()
+	result.Add("enabled", status.Enabled)
+	result.Add("platform", status.Platform)
+	result.Add("backupDir", status.BackupDir)
+	result.Add("busy", status.Busy)
+	result.Add("currentJob", status.CurrentJob)
+	result.Add("jobMessage", status.JobMessage)
+	result.Add("lastError", status.LastError)
+	result.Add("lastFullAt", status.LastFullAt)
+	result.Add("lastIncrementalAt", status.LastIncrementalAt)
+	result.Add("dirSizeBytes", status.DirSizeBytes)
+	result.Add("fullIntervalDays", cfg.FullIntervalDays)
+	result.Add("fullAtHour", cfg.FullAtHour)
+	result.Add("incrementalIntervalMinutes", cfg.IncrementalIntervalMinutes)
+	result.Add("retainFullSets", cfg.RetainFullSets)
+	result.Add("compress", cfg.Compress)
+	result.Add("stopServiceOnRestore", cfg.StopServiceOnRestore)
+	result.Add("binlogSourceDir", cfg.BinlogSourceDir)
+	result.WriteJSON(c)
+}
+
+// ConfigSaveHandler POST /api/mysql/backup/config/save
+func ConfigSaveHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	req := appservice.MySQLBackupConfigRequest{
+		Enabled:                      converutil.Convert2Boolean(paramMap["enabled"]),
+		BackupDir:                    converutil.Convert2String(paramMap["backupDir"]),
+		FullIntervalDays:             converutil.Convert2Int(paramMap["fullIntervalDays"]),
+		FullAtHour:                   converutil.Convert2Int(paramMap["fullAtHour"]),
+		IncrementalIntervalMinutes:   converutil.Convert2Int(paramMap["incrementalIntervalMinutes"]),
+		RetainFullSets:               converutil.Convert2Int(paramMap["retainFullSets"]),
+		Compress:                     converutil.Convert2Boolean(paramMap["compress"]),
+		StopServiceOnRestore:         converutil.Convert2Boolean(paramMap["stopServiceOnRestore"]),
+		BinlogSourceDir:              converutil.Convert2String(paramMap["binlogSourceDir"]),
+	}
+	if err := appservice.SaveMySQLBackupConfig(req); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+// ListHandler POST /api/mysql/backup/list
+func ListHandler(c *gin.Context) {
+	sets, runsMap, err := appservice.ListMySQLBackupSets()
+	if err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	result := resultutil.OkResult()
+	result.Add("sets", sets)
+	result.Add("runs", runsMap)
+	result.WriteJSON(c)
+}
+
+// RunHandler POST /api/mysql/backup/run
+func RunHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	runType := converutil.Convert2String(paramMap["type"])
+	if runType == "" {
+		runType = converutil.Convert2String(paramMap["runType"])
+	}
+	if err := appservice.RunMySQLBackup(runType, true); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+// RestoreHandler POST /api/mysql/backup/restore
+func RestoreHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	setID := converutil.Convert2String(paramMap["setId"])
+	pointInTime := converutil.Convert2String(paramMap["pointInTime"])
+	confirmPassword := converutil.Convert2String(paramMap["confirmPassword"])
+	if err := appservice.RestoreMySQLBackup(setID, pointInTime, confirmPassword); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+// DeleteHandler POST /api/mysql/backup/delete
+func DeleteHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	setID := converutil.Convert2String(paramMap["setId"])
+	if err := appservice.DeleteMySQLBackupSet(setID); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+// DownloadHandler POST /api/mysql/backup/download
+func DownloadHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	setID := converutil.Convert2String(paramMap["setId"])
+	relPath := converutil.Convert2String(paramMap["path"])
+	abs, err := appservice.ResolveBackupDownloadPath(setID, relPath)
+	if err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	c.Header("Content-Disposition", "attachment; filename="+filepath.Base(abs))
+	c.File(abs)
+}

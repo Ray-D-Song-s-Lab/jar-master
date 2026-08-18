@@ -123,6 +123,48 @@ func Available(target Target) bool {
 	return Ping(target) == nil
 }
 
+// BinlogStatus returns the current binary log file and position.
+func BinlogStatus(target Target) (file string, position string, err error) {
+	db, err := target.open()
+	if err != nil {
+		return "", "", err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	row := db.QueryRowContext(ctx, "SHOW BINARY LOG STATUS")
+	var pos uint64
+	var binlogDoDB, binlogIgnoreDB, executedGTIDSet sql.NullString
+	if err := row.Scan(&file, &pos, &binlogDoDB, &binlogIgnoreDB, &executedGTIDSet); err != nil {
+		row = db.QueryRowContext(ctx, "SHOW MASTER STATUS")
+		var posNull sql.NullInt64
+		if err2 := row.Scan(&file, &posNull, &binlogDoDB, &binlogIgnoreDB); err2 != nil {
+			return "", "", err
+		}
+		if posNull.Valid {
+			pos = uint64(posNull.Int64)
+		}
+	}
+	return file, fmt.Sprintf("%d", pos), nil
+}
+
+// ServerVariable reads a single global status variable.
+func ServerVariable(target Target, name string) (string, error) {
+	db, err := target.open()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	row := db.QueryRowContext(ctx, "SHOW VARIABLES LIKE ?", name)
+	var key, value string
+	if err := row.Scan(&key, &value); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
 // ChangePassword rotates the password of the connecting superuser. Neither
 // engine accepts a bind parameter in the password clause, so the value is
 // validated by ValidatePassword and then quoted literally.

@@ -1,0 +1,33 @@
+//go:build !linux && !windows
+
+package mysqlbackuputil
+
+import (
+	"fmt"
+
+	"jarmaster-go/util/dbutil"
+)
+
+func PlatformName() string {
+	return "unsupported"
+}
+
+type BackupResult struct {
+	Path           string
+	SizeBytes      int64
+	ToLSN          string
+	BinlogFile     string
+	BinlogPosition string
+}
+
+func RunFullBackup(target dbutil.Target, setRoot string, _compress bool, logFn func(string)) (BackupResult, error) {
+	return BackupResult{}, fmt.Errorf("当前平台不支持 MySQL 备份")
+}
+
+func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, logFn func(string)) (BackupResult, error) {
+	return BackupResult{}, fmt.Errorf("当前平台不支持 MySQL 备份")
+}
+
+func RestoreBackup(target dbutil.Target, setRoot, pointInTime string, stopService bool, logFn func(string)) error {
+	return fmt.Errorf("当前平台不支持 MySQL 恢复")
+}

@@ -1,6 +1,7 @@
 package configutil
 
 import (
+	"fmt"
 	"gopkg.in/yaml.v3"
 	"jarmaster-go/util/logutil"
 	"net"
@@ -171,6 +172,68 @@ func firstNonEmpty(value, fallback string) string {
 	return fallback
 }
 
+// MySQLBackupConfig controls scheduled MySQL backup and restore behavior.
+type MySQLBackupConfig struct {
+	Enabled                      bool   `yaml:"enabled"`
+	BackupDir                    string `yaml:"backupDir"`
+	FullIntervalDays             int    `yaml:"fullIntervalDays"`
+	FullAtHour                   int    `yaml:"fullAtHour"`
+	IncrementalIntervalMinutes   int    `yaml:"incrementalIntervalMinutes"`
+	RetainFullSets               int    `yaml:"retainFullSets"`
+	Compress                     bool   `yaml:"compress"`
+	StopServiceOnRestore         bool   `yaml:"stopServiceOnRestore"`
+	BinlogSourceDir              string `yaml:"binlogSourceDir"`
+}
+
+const (
+	mySQLBackupMinIncrementalMinutes = 5
+	mySQLBackupMaxIncrementalMinutes = 60
+	defaultMySQLBackupDir            = "run/backups/mysql"
+)
+
+// WithDefaults returns backup settings with unset fields filled in.
+func (c MySQLBackupConfig) WithDefaults() MySQLBackupConfig {
+	out := c
+	if strings.TrimSpace(out.BackupDir) == "" {
+		out.BackupDir = defaultMySQLBackupDir
+	}
+	if out.FullIntervalDays <= 0 {
+		out.FullIntervalDays = 7
+	}
+	if out.FullAtHour < 0 || out.FullAtHour > 23 {
+		out.FullAtHour = 2
+	}
+	if out.IncrementalIntervalMinutes <= 0 {
+		out.IncrementalIntervalMinutes = mySQLBackupMinIncrementalMinutes
+	}
+	if out.RetainFullSets <= 0 {
+		out.RetainFullSets = 4
+	}
+	return out
+}
+
+// Validate checks backup configuration before persisting or enabling schedules.
+func (c MySQLBackupConfig) Validate() error {
+	normalized := c.WithDefaults()
+	if normalized.IncrementalIntervalMinutes < mySQLBackupMinIncrementalMinutes ||
+		normalized.IncrementalIntervalMinutes > mySQLBackupMaxIncrementalMinutes {
+		return fmt.Errorf("增量备份间隔必须在 %d–%d 分钟之间", mySQLBackupMinIncrementalMinutes, mySQLBackupMaxIncrementalMinutes)
+	}
+	if normalized.FullIntervalDays < 1 {
+		return fmt.Errorf("全量备份周期至少为 1 天")
+	}
+	if normalized.FullAtHour < 0 || normalized.FullAtHour > 23 {
+		return fmt.Errorf("全量备份时刻必须在 0–23 之间")
+	}
+	if normalized.RetainFullSets < 1 {
+		return fmt.Errorf("至少保留 1 套全量备份")
+	}
+	if strings.TrimSpace(normalized.BackupDir) == "" {
+		return fmt.Errorf("备份目录不能为空")
+	}
+	return nil
+}
+
 // DatabaseConfig describes a chroot-packaged database component. MySQL and
 // PostgreSQL are installed by the same machinery and only differ in defaults,
 // so they share one shape.
@@ -184,6 +247,7 @@ type DatabaseConfig struct {
 	DataPath    string `yaml:"dataPath"`
 	User        string `yaml:"user"`
 	Password    string `yaml:"password"`
+	Backup      MySQLBackupConfig `yaml:"backup"`
 }
 
 // HostOrDefault returns the configured host, falling back to loopback.
@@ -377,6 +441,23 @@ func GetRabbitMQConfig() RabbitMQConfig {
 		return defaultConfig.RabbitMQ
 	}
 	return RabbitMQConfig{}
+}
+
+// GetMySQLBackupConfig returns normalized MySQL backup settings.
+func GetMySQLBackupConfig() MySQLBackupConfig {
+	return GetMySQLConfig().Backup.WithDefaults()
+}
+
+// UpdateMySQLBackupConfig persists MySQL backup settings.
+func UpdateMySQLBackupConfig(backup MySQLBackupConfig) error {
+	if err := backup.WithDefaults().Validate(); err != nil {
+		return err
+	}
+	return UpdateCustomConfig(map[string]interface{}{
+		MySQLSection: map[string]interface{}{
+			"backup": mysqlBackupSectionMap(backup.WithDefaults()),
+		},
+	})
 }
 
 // GetMySQLConfig returns the MySQL configuration.
@@ -585,10 +666,57 @@ func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 	if v, ok := data["password"].(string); ok {
 		target.Password = v
 	}
+	if backup, ok := data["backup"].(map[string]interface{}); ok {
+		applyMySQLBackupSection(&target.Backup, backup)
+	}
+}
+
+func applyMySQLBackupSection(target *MySQLBackupConfig, data map[string]interface{}) {
+	if v, ok := data["enabled"].(bool); ok {
+		target.Enabled = v
+	}
+	if v, ok := data["backupDir"].(string); ok {
+		target.BackupDir = v
+	}
+	if v, ok := data["fullIntervalDays"].(int); ok {
+		target.FullIntervalDays = v
+	}
+	if v, ok := data["fullAtHour"].(int); ok {
+		target.FullAtHour = v
+	}
+	if v, ok := data["incrementalIntervalMinutes"].(int); ok {
+		target.IncrementalIntervalMinutes = v
+	}
+	if v, ok := data["retainFullSets"].(int); ok {
+		target.RetainFullSets = v
+	}
+	if v, ok := data["compress"].(bool); ok {
+		target.Compress = v
+	}
+	if v, ok := data["stopServiceOnRestore"].(bool); ok {
+		target.StopServiceOnRestore = v
+	}
+	if v, ok := data["binlogSourceDir"].(string); ok {
+		target.BinlogSourceDir = v
+	}
+}
+
+func mysqlBackupSectionMap(cfg MySQLBackupConfig) map[string]interface{} {
+	return map[string]interface{}{
+		"enabled":                      cfg.Enabled,
+		"backupDir":                    cfg.BackupDir,
+		"fullIntervalDays":             cfg.FullIntervalDays,
+		"fullAtHour":                   cfg.FullAtHour,
+		"incrementalIntervalMinutes":   cfg.IncrementalIntervalMinutes,
+		"retainFullSets":               cfg.RetainFullSets,
+		"compress":                     cfg.Compress,
+		"stopServiceOnRestore":         cfg.StopServiceOnRestore,
+		"binlogSourceDir":              cfg.BinlogSourceDir,
+	}
 }
 
 func databaseSectionMap(cfg DatabaseConfig) map[string]interface{} {
-	return map[string]interface{}{
+	m := map[string]interface{}{
 		"open":        cfg.Open,
 		"host":        cfg.Host,
 		"port":        cfg.Port,
@@ -597,6 +725,10 @@ func databaseSectionMap(cfg DatabaseConfig) map[string]interface{} {
 		"user":        cfg.User,
 		"password":    cfg.Password,
 	}
+	if cfg.Backup != (MySQLBackupConfig{}) || cfg.Backup.Enabled {
+		m["backup"] = mysqlBackupSectionMap(cfg.Backup.WithDefaults())
+	}
+	return m
 }
 
 func applyNginxSection(target *NginxConfig, data map[string]interface{}) {

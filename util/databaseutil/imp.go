@@ -191,6 +191,31 @@ func InitDataBase() error {
 			ExpiresAt INTEGER NOT NULL,
 			LastAccessAt INTEGER NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS MySQLBackupSet (
+			SetID TEXT PRIMARY KEY,
+			StartedAt TEXT,
+			FullCompletedAt TEXT,
+			Status TEXT,
+			Platform TEXT,
+			BackupDir TEXT,
+			LastLSN TEXT,
+			BinlogFile TEXT,
+			BinlogPosition TEXT
+		)`,
+		`CREATE TABLE IF NOT EXISTS MySQLBackupRun (
+			RunID TEXT PRIMARY KEY,
+			SetID TEXT,
+			Type TEXT,
+			Status TEXT,
+			StartedAt TEXT,
+			FinishedAt TEXT,
+			Path TEXT,
+			SizeBytes INTEGER,
+			ErrorMsg TEXT,
+			ToLSN TEXT,
+			BinlogFile TEXT,
+			BinlogPosition TEXT
+		)`,
 	}
 
 	for _, s := range tables {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/kardianos/service"
+	"jarmaster-go/appservice"
 	"jarmaster-go/cli"
 	"jarmaster-go/component/jreinstall"
 	"jarmaster-go/filter"
@@ -163,6 +164,7 @@ func initApp() {
 	resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 	configutil.Init()
 	loglistenerutil.InitLogListenter()
+	appservice.InitMySQLBackupScheduler()
 	databaseutil.InitDataBase()
 	sessionutil.Init()
 	proxymanager.GetManager().Init()

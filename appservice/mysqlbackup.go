@@ -1,0 +1,402 @@
+package appservice
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"jarmaster-go/component/chrootdb"
+	"jarmaster-go/db/mysqlbackup"
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/dbutil"
+	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/mysqlbackuputil"
+)
+
+type MySQLBackupConfigRequest struct {
+	Enabled                      bool
+	BackupDir                    string
+	FullIntervalDays             int
+	FullAtHour                   int
+	IncrementalIntervalMinutes   int
+	RetainFullSets               int
+	Compress                     bool
+	StopServiceOnRestore         bool
+	BinlogSourceDir              string
+}
+
+type MySQLBackupStatus struct {
+	Enabled           bool
+	Platform          string
+	BackupDir         string
+	Busy              bool
+	CurrentJob        string
+	JobMessage        string
+	LastError         string
+	LastFullAt        string
+	LastIncrementalAt string
+	DirSizeBytes      int64
+}
+
+func mysqlTarget() dbutil.Target {
+	return DatabaseTarget(chrootdb.MySQL)
+}
+
+func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
+	cfg := configutil.MySQLBackupConfig{
+		Enabled:                      req.Enabled,
+		BackupDir:                    req.BackupDir,
+		FullIntervalDays:             req.FullIntervalDays,
+		FullAtHour:                   req.FullAtHour,
+		IncrementalIntervalMinutes:   req.IncrementalIntervalMinutes,
+		RetainFullSets:               req.RetainFullSets,
+		Compress:                     req.Compress,
+		StopServiceOnRestore:         req.StopServiceOnRestore,
+		BinlogSourceDir:              req.BinlogSourceDir,
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if err := configutil.UpdateMySQLBackupConfig(cfg); err != nil {
+		return err
+	}
+	if cfg.Enabled {
+		if err := fileutil.InitFolderPath(cfg.WithDefaults().BackupDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
+	backupCfg := configutil.GetMySQLBackupConfig()
+	busy, kind, msg, lastErr := mysqlbackuputil.State().Snapshot()
+	size, _ := mysqlbackuputil.DirSize(backupCfg.BackupDir)
+	lastFullAt, lastIncAt := lastSuccessfulFinishedAtStrings()
+	status := MySQLBackupStatus{
+		Enabled:           backupCfg.Enabled,
+		Platform:          mysqlbackuputil.PlatformName(),
+		BackupDir:         backupCfg.BackupDir,
+		Busy:              busy,
+		CurrentJob:        kind,
+		JobMessage:        msg,
+		LastError:         lastErr,
+		LastFullAt:        lastFullAt,
+		LastIncrementalAt: lastIncAt,
+		DirSizeBytes:      size,
+	}
+	return status, nil
+}
+
+func lastSuccessfulFinishedAtStrings() (fullAt, incrementalAt string) {
+	if run, err := mysqlbackup.LastSuccessfulRunByType(mysqlbackup.RunTypeFull); err == nil && run != nil {
+		fullAt = strings.TrimSpace(run.FinishedAt)
+	}
+	if run, err := mysqlbackup.LastSuccessfulRunByType(mysqlbackup.RunTypeIncremental); err == nil && run != nil {
+		incrementalAt = strings.TrimSpace(run.FinishedAt)
+	}
+	return fullAt, incrementalAt
+}
+
+func lastSuccessfulBackupTime(runType string) time.Time {
+	run, err := mysqlbackup.LastSuccessfulRunByType(runType)
+	if err != nil || run == nil {
+		return time.Time{}
+	}
+	finishedAt := strings.TrimSpace(run.FinishedAt)
+	if finishedAt == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, finishedAt)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+func RunMySQLBackup(runType string, manual bool) error {
+	backupCfg := configutil.GetMySQLBackupConfig()
+	if !backupCfg.Enabled && !manual {
+		return nil
+	}
+	if !backupCfg.Enabled && manual {
+		return errors.New("MySQL 备份未启用")
+	}
+	target := mysqlTarget()
+	if !dbutil.Available(target) {
+		return errors.New("MySQL 不可用，无法执行备份")
+	}
+	state := mysqlbackuputil.State()
+	if !state.TryBegin(runType) {
+		return errors.New("已有备份或恢复任务正在运行")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			state.Finish(fmt.Errorf("%v", r))
+		}
+	}()
+
+	logFn := func(line string) { state.SetMessage(line) }
+	var runErr error
+	switch runType {
+	case mysqlbackup.RunTypeFull:
+		runErr = runFullBackup(target, backupCfg, logFn)
+	case mysqlbackup.RunTypeIncremental:
+		runErr = runIncrementalBackup(target, backupCfg, logFn)
+	default:
+		runErr = fmt.Errorf("未知备份类型: %s", runType)
+	}
+	state.Finish(runErr)
+	return runErr
+}
+
+func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig, logFn func(string)) error {
+	// Close previous active chains before starting a new full backup.
+	if activeSets, _ := mysqlbackup.SelectSets("Status='" + mysqlbackup.SetStatusActive + "'"); len(activeSets) > 0 {
+		for _, s := range activeSets {
+			s.Status = mysqlbackup.SetStatusCompleted
+			mysqlbackup.UpdateSet(s)
+		}
+	}
+	setID := mysqlbackuputil.NewSetID()
+	setRoot := mysqlbackuputil.SetRoot(backupCfg.BackupDir, setID)
+	if err := fileutil.InitFolderPath(setRoot); err != nil {
+		return err
+	}
+	set := &mysqlbackup.Set{
+		StartedAt: time.Now().Format(time.RFC3339),
+		Status:    mysqlbackup.SetStatusActive,
+		Platform:  mysqlbackuputil.PlatformName(),
+		BackupDir: setRoot,
+	}
+	mysqlbackup.InsertSet(set)
+
+	run := &mysqlbackup.Run{
+		SetID:     set.SetID,
+		Type:      mysqlbackup.RunTypeFull,
+		Status:    mysqlbackup.RunStatusRunning,
+		StartedAt: time.Now().Format(time.RFC3339),
+	}
+	mysqlbackup.InsertRun(run)
+
+	result, err := mysqlbackuputil.RunFullBackup(target, setRoot, backupCfg.Compress, logFn)
+	if err != nil {
+		run.Status = mysqlbackup.RunStatusFailed
+		run.ErrorMsg = err.Error()
+		run.FinishedAt = time.Now().Format(time.RFC3339)
+		mysqlbackup.UpdateRun(*run)
+		set.Status = mysqlbackup.SetStatusFailed
+		mysqlbackup.UpdateSet(*set)
+		return err
+	}
+	run.Status = mysqlbackup.RunStatusSuccess
+	run.FinishedAt = time.Now().Format(time.RFC3339)
+	run.Path = result.Path
+	run.SizeBytes = result.SizeBytes
+	run.ToLSN = result.ToLSN
+	run.BinlogFile = result.BinlogFile
+	run.BinlogPosition = result.BinlogPosition
+	mysqlbackup.UpdateRun(*run)
+
+	set.FullCompletedAt = run.FinishedAt
+	set.LastLSN = result.ToLSN
+	set.BinlogFile = result.BinlogFile
+	set.BinlogPosition = result.BinlogPosition
+	mysqlbackup.UpdateSet(*set)
+	return enforceRetention(backupCfg)
+}
+
+func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig, logFn func(string)) error {
+	set, err := mysqlbackup.SelectActiveSet()
+	if err != nil || set == nil {
+		return errors.New("没有可用的全量备份链，请先执行全量备份")
+	}
+	setRoot := set.BackupDir
+	if setRoot == "" {
+		setRoot = mysqlbackuputil.SetRoot(backupCfg.BackupDir, set.SetID)
+	}
+	baseRun, err := mysqlbackup.LastSuccessfulRunAny(set.SetID)
+	if err != nil || baseRun == nil {
+		return errors.New("未找到成功的基线备份")
+	}
+	baseDir := baseRun.Path
+	runID := commonutil.GetNewGuid()
+	run := &mysqlbackup.Run{
+		SetID:     set.SetID,
+		Type:      mysqlbackup.RunTypeIncremental,
+		Status:    mysqlbackup.RunStatusRunning,
+		StartedAt: time.Now().Format(time.RFC3339),
+	}
+	mysqlbackup.InsertRun(run)
+
+	result, err := mysqlbackuputil.RunIncrementalBackup(target, setRoot, baseDir, runID, logFn)
+	if err != nil {
+		run.Status = mysqlbackup.RunStatusFailed
+		run.ErrorMsg = err.Error()
+		run.FinishedAt = time.Now().Format(time.RFC3339)
+		mysqlbackup.UpdateRun(*run)
+		return err
+	}
+	run.Status = mysqlbackup.RunStatusSuccess
+	run.FinishedAt = time.Now().Format(time.RFC3339)
+	run.Path = result.Path
+	run.SizeBytes = result.SizeBytes
+	run.ToLSN = result.ToLSN
+	run.BinlogFile = result.BinlogFile
+	run.BinlogPosition = result.BinlogPosition
+	mysqlbackup.UpdateRun(*run)
+
+	set.LastLSN = result.ToLSN
+	set.BinlogFile = result.BinlogFile
+	set.BinlogPosition = result.BinlogPosition
+	mysqlbackup.UpdateSet(*set)
+	return nil
+}
+
+func RestoreMySQLBackup(setID, pointInTime, confirmPassword string) error {
+	if !verifyAdminPassword(confirmPassword) {
+		return errors.New("管理员密码不正确")
+	}
+	set, err := mysqlbackup.SelectSet(setID)
+	if err != nil || set == nil {
+		return errors.New("备份集不存在")
+	}
+	state := mysqlbackuputil.State()
+	if !state.TryBegin("restore") {
+		return errors.New("已有备份或恢复任务正在运行")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			state.Finish(fmt.Errorf("%v", r))
+		}
+	}()
+
+	set.Status = mysqlbackup.SetStatusRestoring
+	mysqlbackup.UpdateSet(*set)
+	logFn := func(line string) { state.SetMessage(line) }
+	target := mysqlTarget()
+	setRoot := set.BackupDir
+	if setRoot == "" {
+		setRoot = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
+	}
+	backupCfg := configutil.GetMySQLBackupConfig()
+	runErr := mysqlbackuputil.RestoreBackup(target, setRoot, pointInTime, backupCfg.StopServiceOnRestore, logFn)
+	if runErr != nil {
+		set.Status = mysqlbackup.SetStatusFailed
+		mysqlbackup.UpdateSet(*set)
+		state.Finish(runErr)
+		return runErr
+	}
+	set.Status = mysqlbackup.SetStatusCompleted
+	mysqlbackup.UpdateSet(*set)
+	state.Finish(nil)
+	return nil
+}
+
+func DeleteMySQLBackupSet(setID string) error {
+	set, err := mysqlbackup.SelectSet(setID)
+	if err != nil || set == nil {
+		return errors.New("备份集不存在")
+	}
+	if set.Status == mysqlbackup.SetStatusRestoring {
+		return errors.New("备份集正在恢复中，无法删除")
+	}
+	if set.BackupDir != "" {
+		_ = os.RemoveAll(set.BackupDir)
+	}
+	mysqlbackup.DeleteSet(setID)
+	return nil
+}
+
+func ListMySQLBackupSets() ([]mysqlbackup.Set, map[string][]mysqlbackup.Run, error) {
+	sets, err := mysqlbackup.SelectSetsOrdered("1=1", "StartedAt desc")
+	if err != nil {
+		return nil, nil, err
+	}
+	runsMap := make(map[string][]mysqlbackup.Run, len(sets))
+	for _, set := range sets {
+		runs, err := mysqlbackup.SelectRuns(set.SetID)
+		if err != nil {
+			return nil, nil, err
+		}
+		runsMap[set.SetID] = runs
+	}
+	return sets, runsMap, nil
+}
+
+func enforceRetention(backupCfg configutil.MySQLBackupConfig) error {
+	sets, err := mysqlbackup.SelectSetsOrdered("1=1", "StartedAt desc")
+	if err != nil {
+		return err
+	}
+	if len(sets) <= backupCfg.RetainFullSets {
+		return nil
+	}
+	for _, set := range sets[backupCfg.RetainFullSets:] {
+		if set.Status == mysqlbackup.SetStatusActive {
+			continue
+		}
+		if err := DeleteMySQLBackupSet(set.SetID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func verifyAdminPassword(password string) bool {
+	cfg := configutil.GetFullConfig()
+	if cfg == nil {
+		return false
+	}
+	return password == cfg.JarMaster.Password
+}
+
+func ShouldRunFullBackup(now time.Time, backupCfg configutil.MySQLBackupConfig, lastFull time.Time) bool {
+	if !backupCfg.Enabled {
+		return false
+	}
+	if now.Hour() != backupCfg.FullAtHour {
+		return false
+	}
+	if lastFull.IsZero() {
+		return true
+	}
+	days := now.Sub(lastFull).Hours() / 24
+	return days >= float64(backupCfg.FullIntervalDays)
+}
+
+func ShouldRunIncrementalBackup(now time.Time, backupCfg configutil.MySQLBackupConfig, lastInc time.Time) bool {
+	if !backupCfg.Enabled {
+		return false
+	}
+	if lastInc.IsZero() {
+		return true
+	}
+	interval := time.Duration(backupCfg.IncrementalIntervalMinutes) * time.Minute
+	return now.Sub(lastInc) >= interval
+}
+
+// ResolveBackupDownloadPath returns an absolute file under a backup set for download.
+func ResolveBackupDownloadPath(setID, relPath string) (string, error) {
+	set, err := mysqlbackup.SelectSet(setID)
+	if err != nil || set == nil {
+		return "", errors.New("备份集不存在")
+	}
+	root := set.BackupDir
+	if root == "" {
+		root = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
+	}
+	relPath = strings.TrimPrefix(relPath, "/")
+	abs := filepath.Join(root, relPath)
+	if !strings.HasPrefix(abs, filepath.Clean(root)+string(os.PathSeparator)) {
+		return "", errors.New("非法路径")
+	}
+	if _, err := os.Stat(abs); err != nil {
+		return "", errors.New("文件不存在")
+	}
+	return abs, nil
+}
