@@ -10,54 +10,25 @@ permissions:
   contents: read
 
 jobs:
-  build-headless-linux:
-    name: Build Linux headless binaries
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/prepare-headless-linux
-      - name: Save Linux headless build outputs
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/jarmaster-linux-amd64
-            scripts/headless-test/fixtures/hello.jar
-          key: headless-linux-${{ github.sha }}
-
   headless-linux-ubuntu:
     name: Headless test on Ubuntu 24 (Blacksmith)
-    needs: build-headless-linux
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Restore Linux headless build outputs
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            build/jarmaster-linux-amd64
-            scripts/headless-test/fixtures/hello.jar
-          key: headless-linux-${{ github.sha }}
-          fail-on-cache-miss: true
+      - uses: ./.github/actions/prepare-headless-linux
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --binary build/jarmaster-linux-amd64
 
   headless-linux-centos7:
     name: Headless test on CentOS 7.6 (self-hosted)
-    needs: build-headless-linux
     runs-on: [self-hosted, linux, x64, centos7-kernel310-jarmaster]
     timeout-minutes: 90
+    env:
+      JARMaster_RUNNER_ROOT: /opt/actions-runner-jarmaster
     steps:
       - uses: actions/checkout@v4
-      - name: Restore Linux headless build outputs
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            build/jarmaster-linux-amd64
-            scripts/headless-test/fixtures/hello.jar
-          key: headless-linux-${{ github.sha }}
-          fail-on-cache-miss: true
+      - uses: ./.github/actions/prepare-headless-linux-centos7
       - name: Ensure sqlite3
         run: command -v sqlite3 >/dev/null || sudo yum install -y sqlite
       - name: Run Linux headless test

@@ -46,7 +46,7 @@ Self-hosted runner labels: `self-hosted`, `linux`, `x64`, `centos7-kernel310-jar
 bash scripts/ci/setup-centos7-runner.sh --register-via-gh Ray-D-Song-s-Lab/jar-master
 ```
 
-The runner tree is cloned from an existing CentOS 7 runner (Node 20 substituted for Node 24, `compat/lib` for GLIBCXX, systemd drop-in for `LD_LIBRARY_PATH`).
+The runner tree is cloned from an existing CentOS 7 runner (Node 20 substituted for Node 24, `compat/lib` for GLIBCXX, systemd drop-in for `LD_LIBRARY_PATH`). Headless CI on CentOS 7 builds with `compat/node` (Node 20) via [`.github/actions/prepare-headless-linux-centos7`](.github/actions/prepare-headless-linux-centos7/action.yml); do not use `actions/setup-node` with Node 22 on that runner.
 
 ### Local headless smoke (Linux, root)
 

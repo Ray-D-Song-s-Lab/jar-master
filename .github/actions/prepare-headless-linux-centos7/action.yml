@@ -1,0 +1,43 @@
+name: Prepare headless Linux test on CentOS 7
+description: Build Linux amd64 and hello.jar using the runner compat Node 20 toolchain
+
+runs:
+  using: composite
+  steps:
+    - name: Configure CentOS 7 runner toolchain
+      shell: bash
+      run: |
+        runner_root="${JARMaster_RUNNER_ROOT:-/opt/actions-runner-jarmaster}"
+        compat_lib="${runner_root}/compat/lib"
+        compat_node="${runner_root}/compat/node/bin"
+        if [[ ! -x "${compat_node}/node" ]]; then
+          echo "missing compat node: ${compat_node}/node" >&2
+          exit 1
+        fi
+        echo "${compat_node}" >> "$GITHUB_PATH"
+        echo "LD_LIBRARY_PATH=${compat_lib}" >> "$GITHUB_ENV"
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache: true
+    - uses: go-task/setup-task@v1
+      with:
+        version: 3.x
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10
+    - name: Install web dependencies
+      shell: bash
+      run: pnpm --dir web install --frozen-lockfile
+    - name: Build web application
+      shell: bash
+      run: pnpm --dir web build
+    - name: Fetch build resources
+      shell: bash
+      run: task fetch-build-resources
+    - name: Build Linux amd64 binary
+      shell: bash
+      run: task build:linux-amd64
+    - name: Build hello.jar fixture
+      shell: bash
+      run: bash scripts/headless-test/build-fixture.sh
