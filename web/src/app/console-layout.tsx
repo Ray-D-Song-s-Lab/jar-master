@@ -19,7 +19,7 @@ interface ConsoleTab {
 
 function TabPanel({ tabKey, active }: { tabKey: string; active: boolean }) {
   return (
-    <div style={{ height: '100%', overflow: 'auto', display: active ? 'block' : 'none' }}>
+    <div className="console-tab-panel" hidden={!active}>
       {getConsolePanel(tabKey, () => renderConsolePage(tabKey))}
     </div>
   )
@@ -100,8 +100,8 @@ export function ConsoleLayout() {
   return (
     <div className="d-flex flex-column flex-fill min-vh-0">
       <ConsoleTitle />
-      <nav className="navbar navbar-dark bg-dark px-3 flex-shrink-0">
-        <span className="navbar-brand mb-0 h4 text-nowrap flex-shrink-0">ARGUS</span>
+      <nav className="navbar navbar-dark bg-primary px-3 flex-shrink-0 console-navbar">
+        <span className="navbar-brand mb-0 h4 text-nowrap flex-shrink-0">JarMaster</span>
         <Nav variant="tabs" className="flex-fill border-0 ms-3 me-3 overflow-auto flex-nowrap">
           {visibleTabs.map(tab => (
             <Nav.Item key={tab.key}>
@@ -142,8 +142,8 @@ export function ConsoleLayout() {
         </div>
       </nav>
       <div className="d-flex flex-fill min-vh-0">
-        <aside className="bg-body border-end flex-shrink-0" style={{ width: 200 }}>
-          <div className="px-3 py-3 text-secondary text-truncate">{device.deviceName}</div>
+        <aside className="console-sidebar bg-light border-end flex-shrink-0">
+          <div className="console-device-name px-3 py-3 fw-semibold text-primary text-truncate">{device.deviceName}</div>
           <Nav variant="pills" className="flex-column px-2 pb-3">
             {menuItems.map(item => (
               <Nav.Link
@@ -158,13 +158,13 @@ export function ConsoleLayout() {
             ))}
           </Nav>
         </aside>
-        <div className="d-flex flex-column flex-fill min-vh-0 px-4 pb-4">
+        <div className="console-workspace d-flex flex-column flex-fill min-vh-0 px-4 pb-4">
           <Breadcrumb className="my-3 flex-shrink-0">
-            <Breadcrumb.Item active={!activePageName}>ARGUS</Breadcrumb.Item>
+            <Breadcrumb.Item active={!activePageName}>JarMaster</Breadcrumb.Item>
             <Breadcrumb.Item active={!activePageName}>{device.deviceName}</Breadcrumb.Item>
             {activePageName && <Breadcrumb.Item active>{activePageName}</Breadcrumb.Item>}
           </Breadcrumb>
-          <main className="bg-body rounded console-content p-3">
+          <main className="bg-white border console-content p-3">
             {visibleTabs.map(tab => (
               <TabPanel key={tab.key} tabKey={tab.key} active={tab.key === currentActiveKey} />
             ))}

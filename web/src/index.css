@@ -1,11 +1,7 @@
-@import "bootstrap/dist/css/bootstrap.min.css";
+@import url("https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@300;400;600;700&display=swap");
+@import "bootswatch/dist/cosmo/bootstrap.min.css";
 @import "bootstrap-icons/font/bootstrap-icons.css";
-
-:root {
-  --bs-primary: #1677ff;
-  --bs-primary-rgb: 22, 119, 255;
-  --bs-border-radius: 6px;
-}
+@import "./app/console-shell.css";
 
 html,
 body,

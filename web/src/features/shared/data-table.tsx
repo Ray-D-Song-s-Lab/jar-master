@@ -70,7 +70,7 @@ export function DataTable<T extends object>({
     <div className="position-relative">
       {loading && (
         <div
-          className="position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center bg-white bg-opacity-75"
+          className="position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center bg-body bg-opacity-75"
           style={{ zIndex: 1 }}
         >
           <Spinner animation="border" />

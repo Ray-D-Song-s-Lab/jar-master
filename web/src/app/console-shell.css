@@ -1,0 +1,43 @@
+.console-navbar .nav-tabs {
+  border-bottom: none;
+}
+
+.console-navbar .nav-tabs .nav-link {
+  color: rgba(255, 255, 255, 0.8);
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: 0;
+}
+
+.console-navbar .nav-tabs .nav-link:hover {
+  color: #fff;
+  border-bottom-color: rgba(255, 255, 255, 0.5);
+  isolation: auto;
+}
+
+.console-navbar .nav-tabs .nav-link.active {
+  color: var(--bs-body-color);
+  background-color: var(--bs-light);
+  border-bottom-color: var(--bs-light);
+}
+
+.console-sidebar {
+  width: 220px;
+}
+
+.console-workspace {
+  background-color: var(--bs-light);
+}
+
+.console-device-name {
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.console-tab-panel {
+  height: 100%;
+  overflow: auto;
+}
+
+.console-tab-panel[hidden] {
+  display: none;
+}
