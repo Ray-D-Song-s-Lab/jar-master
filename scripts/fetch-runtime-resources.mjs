@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const lock = JSON.parse(await readFile(join(root, 'resources.lock.json'), 'utf8'))
-const base = `https://github.com/${lock.repository}/releases/download/${lock.tag}`
 const digest = data => createHash('sha256').update(data).digest('hex')
-for (const [name, destination, expected] of lock.assets) {
+for (const [name, destination, expected, tag = lock.tag] of lock.assets) {
+  const base = `https://github.com/${lock.repository}/releases/download/${tag}`
   const output = join(root, destination)
   try { if (digest(await readFile(output)) === expected) { console.log(`${name}: 已校验，跳过`); continue } } catch {}
   const response = await fetch(`${base}/${name}`, { redirect: 'follow' })
