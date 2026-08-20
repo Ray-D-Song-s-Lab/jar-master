@@ -161,6 +161,10 @@ func BinlogStatus(target Target) (file string, position string, err error) {
 
 // ServerVariable reads a single global status variable.
 func ServerVariable(target Target, name string) (string, error) {
+	query, err := globalVariableQuery(name)
+	if err != nil {
+		return "", err
+	}
 	db, err := target.open()
 	if err != nil {
 		return "", err
@@ -168,12 +172,26 @@ func ServerVariable(target Target, name string) (string, error) {
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
-	row := db.QueryRowContext(ctx, "SHOW VARIABLES LIKE ?", name)
-	var key, value string
-	if err := row.Scan(&key, &value); err != nil {
+	row := db.QueryRowContext(ctx, query)
+	var value string
+	if err := row.Scan(&value); err != nil {
 		return "", err
 	}
 	return value, nil
+}
+
+// globalVariableQuery builds the only statement form accepted by MySQL for
+// global system variables. SHOW VARIABLES cannot use a prepared placeholder.
+func globalVariableQuery(name string) (string, error) {
+	if name == "" {
+		return "", errors.New("缺少 MySQL 系统变量名")
+	}
+	for _, r := range name {
+		if r != '_' && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return "", fmt.Errorf("MySQL 系统变量名包含非法字符: %s", name)
+		}
+	}
+	return "SELECT @@GLOBAL." + name, nil
 }
 
 // MySQLBinlogHealth reads only server state; it never changes source settings.

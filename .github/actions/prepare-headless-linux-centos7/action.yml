@@ -16,6 +16,11 @@ runs:
         fi
         echo "${compat_node}" >> "$GITHUB_PATH"
         echo "LD_LIBRARY_PATH=${compat_lib}" >> "$GITHUB_ENV"
+    - name: Ensure JDK 8
+      shell: bash
+      run: |
+        command -v java >/dev/null && command -v jar >/dev/null || sudo yum install -y java-1.8.0-openjdk-devel
+        java -version
     - uses: actions/setup-go@v6
       with:
         go-version-file: go.mod

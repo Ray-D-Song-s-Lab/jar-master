@@ -52,6 +52,19 @@ func TestValidateIdentifierRejectsInjection(t *testing.T) {
 	}
 }
 
+func TestGlobalVariableQuery(t *testing.T) {
+	query, err := globalVariableQuery("binlog_expire_logs_seconds")
+	if err != nil {
+		t.Fatalf("globalVariableQuery: %v", err)
+	}
+	if query != "SELECT @@GLOBAL.binlog_expire_logs_seconds" {
+		t.Errorf("query = %q", query)
+	}
+	if _, err := globalVariableQuery("log_bin; DROP TABLE mysql.user"); err == nil {
+		t.Error("globalVariableQuery accepted an injected variable name")
+	}
+}
+
 func TestDSNEscapesGeneratedPasswords(t *testing.T) {
 	// Both install scripts generate passwords from openssl, so "+", "/" and "="
 	// show up regularly and must not corrupt the connection string.

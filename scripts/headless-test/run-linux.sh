@@ -249,15 +249,20 @@ mysql_exec 'CREATE DATABASE ci_backup; CREATE TABLE ci_backup.records (id INT PR
 api_expect_ok 'mysql/backup/run' '{"type":"full"}' >/dev/null
 BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
 SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$BACKUP_LIST")"
+SET_ROOT="$(jq -er --arg set_id "$SET_ID" '.data.sets | map(select(.setID == $set_id)) | .[0].backupDir' <<<"$BACKUP_LIST")"
 FULL_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "full" and .status == "success")) | .[0].toLSN' <<<"$BACKUP_LIST")"
-[[ -n "$FULL_LSN" && -f "$MYSQL_BACKUP_DIR/sets/$SET_ID/full.metadata/xtrabackup_checkpoints" ]] || { echo 'full backup metadata is missing' >&2; exit 1; }
+[[ -n "$FULL_LSN" && -f "$SET_ROOT/full.metadata/xtrabackup_checkpoints" ]] || {
+  echo "full backup metadata is missing (set root: $SET_ROOT, LSN: ${FULL_LSN:-empty})" >&2
+  find "$SET_ROOT" -maxdepth 3 -type f -print >&2 || true
+  exit 1
+}
 
 mysql_exec 'INSERT INTO ci_backup.records VALUES (2, "incremental");'
 api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
 INC_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success")) | .[0].toLSN' <<<"$BACKUP_LIST")"
 [[ -n "$INC_LSN" && "$INC_LSN" != "$FULL_LSN" ]] || { echo 'incremental LSN did not advance' >&2; exit 1; }
-find "$MYSQL_BACKUP_DIR/sets/$SET_ID/incremental" -maxdepth 2 -path '*.metadata/xtrabackup_checkpoints' -type f -print -quit | grep -q . || { echo 'incremental backup metadata is missing' >&2; exit 1; }
+find "$SET_ROOT/incremental" -maxdepth 2 -path '*.metadata/xtrabackup_checkpoints' -type f -print -quit | grep -q . || { echo 'incremental backup metadata is missing' >&2; exit 1; }
 
 mysql_exec 'INSERT INTO ci_backup.records VALUES (99, "not-backed-up");'
 api_expect_error 'mysql/backup/restore' "$(jq -nc --arg set_id "$SET_ID" '{setId:$set_id,confirmPassword:"wrong-password",pointInTime:""}')" >/dev/null
@@ -265,7 +270,7 @@ api_expect_ok 'mysql/backup/restore' "$(jq -nc --arg set_id "$SET_ID" --arg pass
 RESTORED_ROWS="$(mysql_exec 'SELECT GROUP_CONCAT(CONCAT(id, ":", value_text) ORDER BY id SEPARATOR ",") FROM ci_backup.records;')"
 [[ "$RESTORED_ROWS" == '1:baseline,2:incremental' ]] || { echo "unexpected restored rows: $RESTORED_ROWS" >&2; exit 1; }
 api_expect_ok 'mysql/backup/delete' "$(jq -nc --arg set_id "$SET_ID" '{setId:$set_id}')" >/dev/null
-[[ ! -e "$MYSQL_BACKUP_DIR/sets/$SET_ID" ]] || { echo 'backup directory was not deleted' >&2; exit 1; }
+[[ ! -e "$SET_ROOT" ]] || { echo 'backup directory was not deleted' >&2; exit 1; }
 api_expect_ok 'mysql/backup/list' | jq -e --arg set_id "$SET_ID" 'all(.data.sets[]; .setID != $set_id)' >/dev/null
 
 PG_PORT="$(random_port)"
