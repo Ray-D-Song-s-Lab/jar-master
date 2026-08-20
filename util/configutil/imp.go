@@ -174,15 +174,16 @@ func firstNonEmpty(value, fallback string) string {
 
 // MySQLBackupConfig controls scheduled MySQL backup and restore behavior.
 type MySQLBackupConfig struct {
-	Enabled                      bool   `yaml:"enabled"`
-	BackupDir                    string `yaml:"backupDir"`
-	FullIntervalDays             int    `yaml:"fullIntervalDays"`
-	FullAtHour                   int    `yaml:"fullAtHour"`
-	IncrementalIntervalMinutes   int    `yaml:"incrementalIntervalMinutes"`
-	RetainFullSets               int    `yaml:"retainFullSets"`
-	Compress                     bool   `yaml:"compress"`
-	StopServiceOnRestore         bool   `yaml:"stopServiceOnRestore"`
-	BinlogSourceDir              string `yaml:"binlogSourceDir"`
+	Enabled                    bool   `yaml:"enabled"`
+	BackupDir                  string `yaml:"backupDir"`
+	FullIntervalDays           int    `yaml:"fullIntervalDays"`
+	FullAtHour                 int    `yaml:"fullAtHour"`
+	IncrementalIntervalMinutes int    `yaml:"incrementalIntervalMinutes"`
+	RetainFullSets             int    `yaml:"retainFullSets"`
+	Compress                   bool   `yaml:"compress"`
+	LinuxThrottleMBps          int    `yaml:"linuxThrottleMBps"`
+	StopServiceOnRestore       bool   `yaml:"stopServiceOnRestore"`
+	BinlogSourceDir            string `yaml:"binlogSourceDir"`
 }
 
 const (
@@ -228,6 +229,9 @@ func (c MySQLBackupConfig) Validate() error {
 	if normalized.RetainFullSets < 1 {
 		return fmt.Errorf("至少保留 1 套全量备份")
 	}
+	if normalized.LinuxThrottleMBps != 0 && (normalized.LinuxThrottleMBps < 10 || normalized.LinuxThrottleMBps > 10000 || normalized.LinuxThrottleMBps%10 != 0) {
+		return fmt.Errorf("Linux 备份 I/O 限速必须为 0 或 10–10000 之间的 10 的倍数（MB/s）")
+	}
 	if strings.TrimSpace(normalized.BackupDir) == "" {
 		return fmt.Errorf("备份目录不能为空")
 	}
@@ -243,10 +247,10 @@ type DatabaseConfig struct {
 	Port string `yaml:"port"`
 	// InstallPath is the chroot rootfs prefix, DataPath the persistent cluster
 	// directory. Both live outside the JarMaster working directory.
-	InstallPath string `yaml:"installPath"`
-	DataPath    string `yaml:"dataPath"`
-	User        string `yaml:"user"`
-	Password    string `yaml:"password"`
+	InstallPath string            `yaml:"installPath"`
+	DataPath    string            `yaml:"dataPath"`
+	User        string            `yaml:"user"`
+	Password    string            `yaml:"password"`
 	Backup      MySQLBackupConfig `yaml:"backup"`
 }
 
@@ -693,6 +697,9 @@ func applyMySQLBackupSection(target *MySQLBackupConfig, data map[string]interfac
 	if v, ok := data["compress"].(bool); ok {
 		target.Compress = v
 	}
+	if v, ok := data["linuxThrottleMBps"].(int); ok {
+		target.LinuxThrottleMBps = v
+	}
 	if v, ok := data["stopServiceOnRestore"].(bool); ok {
 		target.StopServiceOnRestore = v
 	}
@@ -703,15 +710,16 @@ func applyMySQLBackupSection(target *MySQLBackupConfig, data map[string]interfac
 
 func mysqlBackupSectionMap(cfg MySQLBackupConfig) map[string]interface{} {
 	return map[string]interface{}{
-		"enabled":                      cfg.Enabled,
-		"backupDir":                    cfg.BackupDir,
-		"fullIntervalDays":             cfg.FullIntervalDays,
-		"fullAtHour":                   cfg.FullAtHour,
-		"incrementalIntervalMinutes":   cfg.IncrementalIntervalMinutes,
-		"retainFullSets":               cfg.RetainFullSets,
-		"compress":                     cfg.Compress,
-		"stopServiceOnRestore":         cfg.StopServiceOnRestore,
-		"binlogSourceDir":              cfg.BinlogSourceDir,
+		"enabled":                    cfg.Enabled,
+		"backupDir":                  cfg.BackupDir,
+		"fullIntervalDays":           cfg.FullIntervalDays,
+		"fullAtHour":                 cfg.FullAtHour,
+		"incrementalIntervalMinutes": cfg.IncrementalIntervalMinutes,
+		"retainFullSets":             cfg.RetainFullSets,
+		"compress":                   cfg.Compress,
+		"linuxThrottleMBps":          cfg.LinuxThrottleMBps,
+		"stopServiceOnRestore":       cfg.StopServiceOnRestore,
+		"binlogSourceDir":            cfg.BinlogSourceDir,
 	}
 }
 

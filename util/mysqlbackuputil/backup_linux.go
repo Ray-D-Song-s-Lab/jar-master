@@ -16,6 +16,8 @@ import (
 
 const xtrabackupToolName = "percona-xtrabackup"
 
+const pxbParallelism = 4
+
 func PlatformName() string {
 	return "linux"
 }
@@ -95,7 +97,7 @@ type BackupResult struct {
 // RunBinlogHealthCheck is only enforced by the Windows remote archive mode.
 func RunBinlogHealthCheck(_ dbutil.Target, _ int64) error { return nil }
 
-func RunFullBackup(target dbutil.Target, setRoot string, compress bool, logFn func(string)) (BackupResult, error) {
+func RunFullBackup(target dbutil.Target, setRoot string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
 	if err := EnsureXtrabackupTool(logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -107,15 +109,19 @@ func RunFullBackup(target dbutil.Target, setRoot string, compress bool, logFn fu
 	if err := fileutil.InitFolderPath(fullDir); err != nil {
 		return BackupResult{}, err
 	}
-	args := []string{"--backup", "--target-dir=" + fullDir}
+	metadataDir := PXBMetadataDir(fullDir)
+	if err := fileutil.InitFolderPath(metadataDir); err != nil {
+		return BackupResult{}, err
+	}
+	args := pxbBackupArgs([]string{"--backup", "--target-dir=" + fullDir, "--extra-lsndir=" + metadataDir}, compress, throttleMBps)
 	args = append(args, connectionArgs(target)...)
 	if err := runCommand(logFn, bin, args...); err != nil {
 		return BackupResult{}, err
 	}
-	return finalizePXBBackup(fullDir, setRoot, target, logFn)
+	return finalizePXBBackup(fullDir, metadataDir, setRoot, target, logFn)
 }
 
-func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, logFn func(string)) (BackupResult, error) {
+func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
 	if err := EnsureXtrabackupTool(logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -127,26 +133,86 @@ func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, 
 	if err := fileutil.InitFolderPath(incDir); err != nil {
 		return BackupResult{}, err
 	}
-	args := []string{
+	metadataDir := PXBMetadataDir(incDir)
+	if err := fileutil.InitFolderPath(metadataDir); err != nil {
+		return BackupResult{}, err
+	}
+	baseMetadataDir := PXBMetadataDir(baseDir)
+	if _, err := os.Stat(filepath.Join(baseMetadataDir, "xtrabackup_checkpoints")); err != nil {
+		// Backups created before compressed PXB support keep metadata in the
+		// backup directory itself.
+		baseMetadataDir = baseDir
+	}
+	args := pxbBackupArgs([]string{
 		"--backup",
 		"--incremental",
 		"--target-dir=" + incDir,
-		"--incremental-basedir=" + baseDir,
-	}
+		"--incremental-basedir=" + baseMetadataDir,
+		"--extra-lsndir=" + metadataDir,
+	}, compress, throttleMBps)
 	args = append(args, connectionArgs(target)...)
 	if err := runCommand(logFn, bin, args...); err != nil {
 		return BackupResult{}, err
 	}
-	return finalizePXBBackup(incDir, setRoot, target, logFn)
+	return finalizePXBBackup(incDir, metadataDir, setRoot, target, logFn)
 }
 
-func finalizePXBBackup(backupDir, setRoot string, target dbutil.Target, logFn func(string)) (BackupResult, error) {
-	checkpoint, err := ParseCheckpoint(filepath.Join(backupDir, "xtrabackup_checkpoints"))
+// PXBThrottleChunks converts the user-facing approximate MB/s limit to the
+// xtrabackup --throttle unit (one 10 MB chunk per second).
+func PXBThrottleChunks(mbps int) int {
+	if mbps <= 0 {
+		return 0
+	}
+	return mbps / 10
+}
+
+func pxbBackupArgs(args []string, compress bool, throttleMBps int) []string {
+	args = append(args, fmt.Sprintf("--parallel=%d", pxbParallelism))
+	if compress {
+		args = append(args, "--compress")
+	}
+	if chunks := PXBThrottleChunks(throttleMBps); chunks > 0 {
+		args = append(args, fmt.Sprintf("--throttle=%d", chunks))
+	}
+	return args
+}
+
+func pxbPrepareArgs(args ...string) []string {
+	return append(args, fmt.Sprintf("--parallel=%d", pxbParallelism))
+}
+
+func decompressPXBChain(setRoot string, compressed bool, decompress func(string) error) error {
+	if !compressed {
+		return nil
+	}
+	if err := decompress(FullDir(setRoot)); err != nil {
+		return err
+	}
+	incrementalRoot := filepath.Join(setRoot, "incremental")
+	entries, err := os.ReadDir(incrementalRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			if err := decompress(filepath.Join(incrementalRoot, entry.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func finalizePXBBackup(backupDir, metadataDir, setRoot string, target dbutil.Target, logFn func(string)) (BackupResult, error) {
+	checkpoint, err := ParseCheckpoint(filepath.Join(metadataDir, "xtrabackup_checkpoints"))
 	toLSN := ""
 	if err == nil {
 		toLSN = checkpoint.ToLSN
 	}
-	binlog, err := ParseBinlogInfo(filepath.Join(backupDir, "xtrabackup_binlog_info"))
+	binlog, err := ParseBinlogInfo(filepath.Join(metadataDir, "xtrabackup_binlog_info"))
 	binlogFile, binlogPos := "", ""
 	if err == nil {
 		binlogFile, binlogPos = binlog.File, binlog.Position
@@ -209,7 +275,7 @@ func binlogSourceDir(target dbutil.Target) (string, error) {
 	return dataDir, nil
 }
 
-func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, stopService bool, logFn func(string)) error {
+func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, stopService bool, compressed bool, logFn func(string)) error {
 	if err := EnsureXtrabackupTool(logFn); err != nil {
 		return err
 	}
@@ -218,13 +284,21 @@ func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, sto
 		return err
 	}
 	fullDir := FullDir(setRoot)
+	incrementalRoot := filepath.Join(setRoot, "incremental")
+	if err := decompressPXBChain(setRoot, compressed, func(dir string) error {
+		if logFn != nil {
+			logFn("解压备份: " + filepath.Base(dir))
+		}
+		return runCommand(logFn, bin, pxbPrepareArgs("--decompress", "--target-dir="+dir)...)
+	}); err != nil {
+		return err
+	}
 	if logFn != nil {
 		logFn("准备全量备份…")
 	}
-	if err := runCommand(logFn, bin, "--prepare", "--apply-log-only", "--target-dir="+fullDir); err != nil {
+	if err := runCommand(logFn, bin, pxbPrepareArgs("--prepare", "--apply-log-only", "--target-dir="+fullDir)...); err != nil {
 		return err
 	}
-	incrementalRoot := filepath.Join(setRoot, "incremental")
 	if entries, err := os.ReadDir(incrementalRoot); err == nil {
 		for _, entry := range entries {
 			if !entry.IsDir() {
@@ -234,7 +308,7 @@ func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, sto
 			if logFn != nil {
 				logFn("准备增量: " + entry.Name())
 			}
-			if err := runCommand(logFn, bin, "--prepare", "--apply-log-only", "--target-dir="+fullDir, "--incremental-dir="+incDir); err != nil {
+			if err := runCommand(logFn, bin, pxbPrepareArgs("--prepare", "--apply-log-only", "--target-dir="+fullDir, "--incremental-dir="+incDir)...); err != nil {
 				return err
 			}
 		}
@@ -242,7 +316,7 @@ func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, sto
 	if logFn != nil {
 		logFn("最终 prepare…")
 	}
-	if err := runCommand(logFn, bin, "--prepare", "--target-dir="+fullDir); err != nil {
+	if err := runCommand(logFn, bin, pxbPrepareArgs("--prepare", "--target-dir="+fullDir)...); err != nil {
 		return err
 	}
 	cfg := configutil.GetMySQLBackupConfig()
@@ -264,7 +338,7 @@ func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, sto
 	if err := clearDirContents(dataPath); err != nil {
 		return err
 	}
-	if err := runCommand(logFn, bin, "--copy-back", "--target-dir="+fullDir, "--datadir="+dataPath); err != nil {
+	if err := runCommand(logFn, bin, pxbPrepareArgs("--copy-back", "--target-dir="+fullDir, "--datadir="+dataPath)...); err != nil {
 		return err
 	}
 	if strings.TrimSpace(pointInTime) != "" {

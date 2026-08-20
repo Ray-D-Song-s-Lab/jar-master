@@ -9,8 +9,8 @@ import (
 
 func TestShouldRunIncrementalBackup(t *testing.T) {
 	cfg := configutil.MySQLBackupConfig{
-		Enabled:                      true,
-		IncrementalIntervalMinutes:   5,
+		Enabled:                    true,
+		IncrementalIntervalMinutes: 5,
 	}.WithDefaults()
 	now := time.Date(2026, 8, 18, 10, 0, 0, 0, time.Local)
 	last := now.Add(-6 * time.Minute)
@@ -50,5 +50,21 @@ func TestMySQLBackupConfigValidate(t *testing.T) {
 	cfg.IncrementalIntervalMinutes = 61
 	if err := cfg.WithDefaults().Validate(); err == nil {
 		t.Fatal("expected error for interval above 60")
+	}
+	cfg = configutil.MySQLBackupConfig{LinuxThrottleMBps: 15}.WithDefaults()
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error for a throttle that is not a multiple of 10")
+	}
+	cfg.LinuxThrottleMBps = 10
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid Linux throttle rejected: %v", err)
+	}
+	cfg.LinuxThrottleMBps = 0
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("unlimited Linux throttle rejected: %v", err)
+	}
+	cfg.LinuxThrottleMBps = -10
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error for a negative Linux throttle")
 	}
 }

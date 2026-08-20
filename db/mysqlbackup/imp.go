@@ -30,6 +30,7 @@ type Set struct {
 	LastLSN         string
 	BinlogFile      string
 	BinlogPosition  string
+	Compressed      bool
 }
 
 type Run struct {

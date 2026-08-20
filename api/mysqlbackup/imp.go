@@ -35,6 +35,7 @@ func StatusHandler(c *gin.Context) {
 	result.Add("incrementalIntervalMinutes", cfg.IncrementalIntervalMinutes)
 	result.Add("retainFullSets", cfg.RetainFullSets)
 	result.Add("compress", cfg.Compress)
+	result.Add("linuxThrottleMBps", status.LinuxThrottleMBps)
 	result.Add("stopServiceOnRestore", cfg.StopServiceOnRestore)
 	result.Add("binlogHealthy", status.BinlogHealthy)
 	result.Add("binlogAutoPurge", status.BinlogAutoPurge)
@@ -54,6 +55,7 @@ func ConfigSaveHandler(c *gin.Context) {
 		IncrementalIntervalMinutes: converutil.Convert2Int(paramMap["incrementalIntervalMinutes"]),
 		RetainFullSets:             converutil.Convert2Int(paramMap["retainFullSets"]),
 		Compress:                   converutil.Convert2Boolean(paramMap["compress"]),
+		LinuxThrottleMBps:          converutil.Convert2Int(paramMap["linuxThrottleMBps"]),
 		StopServiceOnRestore:       converutil.Convert2Boolean(paramMap["stopServiceOnRestore"]),
 		BinlogSourceDir:            converutil.Convert2String(paramMap["binlogSourceDir"]),
 	}

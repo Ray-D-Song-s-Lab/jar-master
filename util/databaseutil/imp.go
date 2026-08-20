@@ -200,7 +200,8 @@ func InitDataBase() error {
 			BackupDir TEXT,
 			LastLSN TEXT,
 			BinlogFile TEXT,
-			BinlogPosition TEXT
+			BinlogPosition TEXT,
+			Compressed BOOLEAN
 		)`,
 		`CREATE TABLE IF NOT EXISTS MySQLBackupRun (
 			RunID TEXT PRIMARY KEY,
@@ -257,6 +258,9 @@ func InitDataBase() error {
 			{"BinlogEndPosition", "TEXT"},
 			{"ManifestPath", "TEXT"},
 			{"Checksum", "TEXT"},
+		},
+		"MySQLBackupSet": {
+			{"Compressed", "BOOLEAN"},
 		},
 	}
 

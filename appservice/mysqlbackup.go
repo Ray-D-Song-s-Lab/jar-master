@@ -25,6 +25,7 @@ type MySQLBackupConfigRequest struct {
 	IncrementalIntervalMinutes int
 	RetainFullSets             int
 	Compress                   bool
+	LinuxThrottleMBps          int
 	StopServiceOnRestore       bool
 	BinlogSourceDir            string
 }
@@ -44,6 +45,7 @@ type MySQLBackupStatus struct {
 	BinlogAutoPurge        bool
 	BinlogRetentionSeconds int64
 	BinlogHealthMessage    string
+	LinuxThrottleMBps      int
 }
 
 const minWindowsBinlogRetentionSeconds int64 = 7 * 24 * 60 * 60
@@ -61,6 +63,7 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 		IncrementalIntervalMinutes: req.IncrementalIntervalMinutes,
 		RetainFullSets:             req.RetainFullSets,
 		Compress:                   req.Compress,
+		LinuxThrottleMBps:          req.LinuxThrottleMBps,
 		StopServiceOnRestore:       req.StopServiceOnRestore,
 		BinlogSourceDir:            req.BinlogSourceDir,
 	}
@@ -99,6 +102,7 @@ func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 		LastFullAt:        lastFullAt,
 		LastIncrementalAt: lastIncAt,
 		DirSizeBytes:      size,
+		LinuxThrottleMBps: backupCfg.LinuxThrottleMBps,
 	}
 	if status.Platform == "windows" {
 		health, err := dbutil.MySQLBinlogHealth(mysqlTarget())
@@ -195,10 +199,11 @@ func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig,
 		return err
 	}
 	set := &mysqlbackup.Set{
-		StartedAt: time.Now().Format(time.RFC3339),
-		Status:    mysqlbackup.SetStatusActive,
-		Platform:  mysqlbackuputil.PlatformName(),
-		BackupDir: setRoot,
+		StartedAt:  time.Now().Format(time.RFC3339),
+		Status:     mysqlbackup.SetStatusActive,
+		Platform:   mysqlbackuputil.PlatformName(),
+		BackupDir:  setRoot,
+		Compressed: mysqlbackuputil.PlatformName() == "linux" && backupCfg.Compress,
 	}
 	mysqlbackup.InsertSet(set)
 
@@ -210,7 +215,7 @@ func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig,
 	}
 	mysqlbackup.InsertRun(run)
 
-	result, err := mysqlbackuputil.RunFullBackup(target, setRoot, backupCfg.Compress, logFn)
+	result, err := mysqlbackuputil.RunFullBackup(target, setRoot, backupCfg.Compress, backupCfg.LinuxThrottleMBps, logFn)
 	if err != nil {
 		run.Status = mysqlbackup.RunStatusFailed
 		run.ErrorMsg = err.Error()
@@ -266,7 +271,7 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 	}
 	mysqlbackup.InsertRun(run)
 
-	result, err := mysqlbackuputil.RunIncrementalBackup(target, setRoot, baseDir, runID, logFn)
+	result, err := mysqlbackuputil.RunIncrementalBackup(target, setRoot, baseDir, runID, set.Compressed, backupCfg.LinuxThrottleMBps, logFn)
 	if err != nil {
 		run.Status = mysqlbackup.RunStatusFailed
 		run.ErrorMsg = err.Error()
@@ -323,7 +328,7 @@ func RestoreMySQLBackup(setID, pointInTime, confirmPassword string) error {
 		setRoot = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
 	}
 	backupCfg := configutil.GetMySQLBackupConfig()
-	runErr := mysqlbackuputil.RestoreBackup(target, setRoot, pointInTime, backupCfg.StopServiceOnRestore, logFn)
+	runErr := mysqlbackuputil.RestoreBackup(target, setRoot, pointInTime, backupCfg.StopServiceOnRestore, set.Compressed, logFn)
 	if runErr != nil {
 		set.Status = mysqlbackup.SetStatusFailed
 		mysqlbackup.UpdateSet(*set)

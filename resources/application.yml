@@ -35,6 +35,7 @@ mysql:
     incrementalIntervalMinutes: 5
     retainFullSets: 4
     compress: true
+    linuxThrottleMBps: 0
     stopServiceOnRestore: true
     binlogSourceDir:
 postgres:

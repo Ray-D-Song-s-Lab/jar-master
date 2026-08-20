@@ -95,7 +95,7 @@ func clientDefaultsFile(target dbutil.Target) (string, func(), error) {
 
 func defaultsArg(path string) string { return "--defaults-extra-file=" + path }
 
-func RunFullBackup(target dbutil.Target, setRoot string, compress bool, logFn func(string)) (BackupResult, error) {
+func RunFullBackup(target dbutil.Target, setRoot string, compress bool, _throttleMBps int, logFn func(string)) (BackupResult, error) {
 	if err := EnsureMySQLClientTools(logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -135,7 +135,7 @@ func RunFullBackup(target dbutil.Target, setRoot string, compress bool, logFn fu
 	return BackupResult{Path: dumpPath, SizeBytes: size, BinlogFile: baseline.File, BinlogPosition: baseline.Position, BinlogStartFile: baseline.File, BinlogStartPosition: baseline.Position, ManifestPath: ManifestPath(setRoot), Checksum: checksum}, nil
 }
 
-func RunIncrementalBackup(target dbutil.Target, setRoot, _baseDir, _runID string, logFn func(string)) (BackupResult, error) {
+func RunIncrementalBackup(target dbutil.Target, setRoot, _baseDir, _runID string, _compress bool, _throttleMBps int, logFn func(string)) (BackupResult, error) {
 	if err := EnsureMySQLClientTools(logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -254,7 +254,7 @@ func RunBinlogHealthCheck(target dbutil.Target, minRetentionSeconds int64) error
 	return nil
 }
 
-func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, _stopService bool, logFn func(string)) error {
+func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, _stopService bool, _compressed bool, logFn func(string)) error {
 	if err := EnsureMySQLClientTools(logFn); err != nil {
 		return err
 	}

@@ -47,6 +47,7 @@ function configFromStatus(status: Awaited<ReturnType<typeof getMySQLBackupStatus
     incrementalIntervalMinutes: status.incrementalIntervalMinutes,
     retainFullSets: status.retainFullSets,
     compress: status.compress,
+    linuxThrottleMBps: status.linuxThrottleMBps,
     stopServiceOnRestore: status.stopServiceOnRestore,
   }
 }
@@ -54,10 +55,12 @@ function configFromStatus(status: Awaited<ReturnType<typeof getMySQLBackupStatus
 function BackupConfigForm({
   formKey,
   initial,
+  platform,
   onSaved,
 }: {
   formKey: string
   initial: MySQLBackupConfigInput
+  platform: string
   onSaved: () => void
 }) {
   const toast = useToast()
@@ -150,11 +153,28 @@ function BackupConfigForm({
           <Form.Check
             className="mt-4"
             type="checkbox"
-            label="压缩全量 dump（Windows）"
+            label="压缩备份"
             checked={form.compress}
             onChange={e => setForm(f => ({ ...f, compress: e.target.checked }))}
           />
+          <Form.Text>Linux 恢复压缩备份时需要额外磁盘空间用于解压。</Form.Text>
         </Col>
+        {platform === 'linux' && (
+          <Col md={4}>
+            <Form.Group>
+              <Form.Label>备份 I/O 限速（MB/s）</Form.Label>
+              <Form.Control
+                type="number"
+                min={0}
+                max={10000}
+                step={10}
+                value={form.linuxThrottleMBps}
+                onChange={e => setForm(f => ({ ...f, linuxThrottleMBps: Number(e.target.value) }))}
+              />
+              <Form.Text>0 为不限速；非零值必须是 10 的倍数。</Form.Text>
+            </Form.Group>
+          </Col>
+        )}
         <Col md={4}>
           <Form.Check
             className="mt-4"
@@ -339,6 +359,7 @@ export function MySQLBackupPanel() {
         <BackupConfigForm
           formKey={`${status.backupDir}-${status.enabled}-${status.incrementalIntervalMinutes}`}
           initial={configFromStatus(status)}
+          platform={status.platform}
           onSaved={() => void queryClient.invalidateQueries({ queryKey: ['mysql-backup-status'] })}
         />
 

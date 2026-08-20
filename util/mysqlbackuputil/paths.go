@@ -14,6 +14,12 @@ func FullDir(setRoot string) string {
 	return filepath.Join(setRoot, "full")
 }
 
+// PXBMetadataDir stores the uncompressed LSN metadata required to create the
+// next incremental backup when the data directory itself is compressed.
+func PXBMetadataDir(backupDir string) string {
+	return backupDir + ".metadata"
+}
+
 func IncrementalDir(setRoot string, runID string) string {
 	return filepath.Join(setRoot, "incremental", runID)
 }

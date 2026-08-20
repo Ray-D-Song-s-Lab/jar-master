@@ -16,6 +16,7 @@ export interface MySQLBackupStatus {
   incrementalIntervalMinutes: number
   retainFullSets: number
   compress: boolean
+  linuxThrottleMBps: number
   stopServiceOnRestore: boolean
   binlogHealthy: boolean
   binlogAutoPurge: boolean
@@ -63,6 +64,7 @@ export interface MySQLBackupConfigInput {
   incrementalIntervalMinutes: number
   retainFullSets: number
   compress: boolean
+  linuxThrottleMBps: number
   stopServiceOnRestore: boolean
 }
 
