@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/util/configutil"
@@ -212,6 +213,14 @@ func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, sto
 		if _, err := chrootdb.MySQL.ControlService("start"); err != nil {
 			return err
 		}
+		var lastErr error
+		for attempt := 0; attempt < 30; attempt++ {
+			if lastErr = dbutil.Ping(target); lastErr == nil {
+				return nil
+			}
+			time.Sleep(time.Second)
+		}
+		return fmt.Errorf("MySQL restored but did not become ready: %w", lastErr)
 	}
 	return dbutil.Ping(target)
 }

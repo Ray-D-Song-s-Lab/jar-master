@@ -4,6 +4,7 @@ package mysqlbackuputil
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"jarmaster-go/util/dbutil"
@@ -314,7 +316,13 @@ func runCommandToFile(logFn func(string), name string, args []string, destinatio
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	go streamLines(stderr, logFn)
+	var stderrText bytes.Buffer
+	var stderrWG sync.WaitGroup
+	stderrWG.Add(1)
+	go func() {
+		defer stderrWG.Done()
+		streamLines(io.TeeReader(stderr, &stderrText), logFn)
+	}()
 	var writer io.Writer = file
 	var zip *gzip.Writer
 	if compress {
@@ -328,8 +336,13 @@ func runCommandToFile(logFn func(string), name string, args []string, destinatio
 		}
 	}
 	if err := cmd.Wait(); err != nil {
+		stderrWG.Wait()
+		if diagnostic := strings.TrimSpace(stderrText.String()); diagnostic != "" {
+			return fmt.Errorf("%w: %s", err, diagnostic)
+		}
 		return err
 	}
+	stderrWG.Wait()
 	return copyErr
 }
 

@@ -29,8 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/prepare-headless-linux-centos7
-      - name: Ensure sqlite3
-        run: command -v sqlite3 >/dev/null || sudo yum install -y sqlite
+      - name: Ensure headless test tools
+        run: |
+          command -v sqlite3 >/dev/null || sudo yum install -y sqlite
+          command -v jq >/dev/null || sudo yum install -y jq
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform centos7 --binary build/jarmaster-linux-amd64
 
