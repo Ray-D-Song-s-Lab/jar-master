@@ -31,6 +31,10 @@ jobs:
       - uses: ./.github/actions/prepare-headless-linux-centos7
       - name: Ensure sqlite3
         run: command -v sqlite3 >/dev/null || sudo yum install -y sqlite
+      - name: Ensure JDK 8
+        run: |
+          command -v java >/dev/null && command -v jar >/dev/null || sudo yum install -y java-1.8.0-openjdk-devel
+          java -version
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform centos7 --binary build/jarmaster-linux-amd64
 

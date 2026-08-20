@@ -122,8 +122,9 @@ api_login() {
 }
 
 api_expect_ok() {
-  local response
-  response="$(api_post "$1" "${2:-{}}")"
+  local response payload
+  payload="${2:-'{}'}"
+  response="$(api_post "$1" "$payload")"
   jq -e '.code == 0' <<<"$response" >/dev/null || {
     echo "API $1 failed: $response" >&2
     return 1
@@ -132,8 +133,9 @@ api_expect_ok() {
 }
 
 api_expect_error() {
-  local response
-  response="$(api_post "$1" "${2:-{}}")"
+  local response payload
+  payload="${2:-'{}'}"
+  response="$(api_post "$1" "$payload")"
   jq -e '.code != 0' <<<"$response" >/dev/null || {
     echo "API $1 unexpectedly succeeded: $response" >&2
     return 1

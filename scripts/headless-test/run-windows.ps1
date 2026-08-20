@@ -208,7 +208,7 @@ basedir=$serverPath
 datadir=$dataPath
 port=$MySQLPort
 bind-address=127.0.0.1
-skip-name-resolve
+named_pipe=ON
 server-id=1
 log-bin=$dataPath/binlog
 binlog_expire_logs_seconds=604800
@@ -221,7 +221,9 @@ binlog_expire_logs_seconds=604800
   }
   $script:MySQLProcess = Start-Process -FilePath $MySQLD -ArgumentList "--defaults-file=$ini" -PassThru -WindowStyle Hidden
   Wait-MySQL
-  & $MySQLCli '--protocol=TCP' '-h127.0.0.1' "-P$MySQLPort" '-uroot' '-e' "CREATE USER '$MySQLUser'@'127.0.0.1' IDENTIFIED BY '$DbPassword'; GRANT ALL PRIVILEGES ON *.* TO '$MySQLUser'@'127.0.0.1' WITH GRANT OPTION; FLUSH PRIVILEGES;"
+  # The initialized account is root@localhost.  Bootstrap through the local
+  # named pipe, then switch the test to the explicit TCP 127.0.0.1 account.
+  & $MySQLCli '--protocol=PIPE' '-uroot' '-e' "CREATE USER '$MySQLUser'@'127.0.0.1' IDENTIFIED BY '$DbPassword'; GRANT ALL PRIVILEGES ON *.* TO '$MySQLUser'@'127.0.0.1' WITH GRANT OPTION; FLUSH PRIVILEGES;"
   if ($LASTEXITCODE -ne 0) { throw 'temporary MySQL user setup failed' }
 }
 
