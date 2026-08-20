@@ -24,7 +24,9 @@ runs:
     - uses: actions/setup-go@v6
       with:
         go-version-file: go.mod
-        cache: true
+        # Saving the Go cache to GitHub is very slow from this self-hosted
+        # CentOS 7 runner, and the runner keeps its own persistent workspace.
+        cache: false
     - uses: go-task/setup-task@v1
       with:
         version: 3.x
