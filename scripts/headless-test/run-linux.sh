@@ -52,16 +52,20 @@ NGINX_LOG="/var/log/chroot-nginx-test-$TEST_ID"
 MYSQL_BACKUP_DIR="/var/lib/jarmaster-mysql-backups-$TEST_ID"
 ADMIN_PASSWORD='abcd@1234'
 API_BASE='http://127.0.0.1:18555/api'
+AUTH_COOKIE="/tmp/jarmaster-headless-$TEST_ID.cookies"
 
 cleanup() {
   local exit_code=${1:-0}
   set +e
-  local artifact_dir="$ROOT/headless-artifacts/linux-$TEST_ID"
-  mkdir -p "$artifact_dir"
-  for svc in chroot-mysql jarmaster; do
-    systemctl status "$svc" --no-pager > "$artifact_dir/$svc.status.log" 2>&1 || true
-    journalctl -u "$svc" -n 300 --no-pager > "$artifact_dir/$svc.journal.log" 2>&1 || true
-  done
+  if (( exit_code != 0 )); then
+    echo '==> headless failure diagnostics'
+    for svc in chroot-mysql jarmaster; do
+      echo "--- systemctl status $svc ---"
+      systemctl status "$svc" --no-pager || true
+      echo "--- journalctl -u $svc (last 300 lines) ---"
+      journalctl -u "$svc" -n 300 --no-pager || true
+    done
+  fi
   if [[ -x "$INSTALL_DIR/jarmaster" ]]; then
     (cd "$INSTALL_DIR" && ./jarmaster stop 2>/dev/null || true)
     (cd "$INSTALL_DIR" && ./jarmaster uninstall 2>/dev/null || true)
@@ -81,6 +85,7 @@ cleanup() {
     "$NGINX_PREFIX" "$NGINX_CONF" "$NGINX_CERTS" "$NGINX_WWW" "$NGINX_LOG" \
     "$RABBITMQ_PREFIX" "/var/lib/chroot-rabbitmq-test-$TEST_ID" "/etc/chroot-rabbitmq-test-$TEST_ID" "/var/log/chroot-rabbitmq-test-$TEST_ID" \
     "$MYSQL_BACKUP_DIR"
+  rm -f "$AUTH_COOKIE"
   return "$exit_code"
 }
 trap 'exit_code=$?; cleanup "$exit_code"; exit "$exit_code"' EXIT
@@ -105,8 +110,15 @@ run_step() {
 api_post() {
   local endpoint=$1
   local payload=${2:-'{}'}
-  curl --fail --silent --show-error -X POST "$API_BASE/$endpoint" \
+  curl --fail --silent --show-error --cookie "$AUTH_COOKIE" -X POST "$API_BASE/$endpoint" \
     -H 'content-type: application/json' --data "$payload"
+}
+
+api_login() {
+  local response
+  response="$(curl --fail --silent --show-error --cookie-jar "$AUTH_COOKIE" -X POST "$API_BASE/auth/login" \
+    -H 'content-type: application/json' --data '{"username":"admin","password":"abcd@1234"}')"
+  jq -e '.code == 0' <<<"$response" >/dev/null || { echo "login failed: $response" >&2; return 1; }
 }
 
 api_expect_ok() {
@@ -128,6 +140,8 @@ api_expect_error() {
   }
   printf '%s' "$response"
 }
+
+api_login
 
 REDIS_PORT="$(random_port)"
 run_step "install redis" \

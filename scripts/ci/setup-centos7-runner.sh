@@ -23,6 +23,15 @@ fi
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 [[ -d "$SOURCE" ]] || { echo "source runner missing: $SOURCE" >&2; exit 1; }
 
+echo '== ensuring JDK 8 is installed =='
+if ! rpm -q java-1.8.0-openjdk-devel >/dev/null 2>&1; then
+  yum install -y java-1.8.0-openjdk-devel
+fi
+command -v java >/dev/null || { echo 'java is unavailable after JDK installation' >&2; exit 1; }
+command -v jar >/dev/null || { echo 'jar is unavailable after JDK installation' >&2; exit 1; }
+java -version
+jar --help >/dev/null
+
 if [[ -z "${REGISTRATION_TOKEN:-}" ]]; then
   if $register_via_gh; then
     REGISTRATION_TOKEN="$(gh api --method POST "/repos/$REPO/actions/runners/registration-token" --jq .token)"

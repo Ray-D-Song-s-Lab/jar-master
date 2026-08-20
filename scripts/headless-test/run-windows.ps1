@@ -26,6 +26,7 @@ $MySQLMd5 = '2e833921898a9a030ea6bfe81bd811bc'
 $MySQLSha256 = 'a492371d687d2bab088b0062581144a0044b8964baefdf4faa579292b423d25c'
 $MySQLUser = 'jarmaster_ci'
 $MySQLProcess = $null
+$ApiSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 
 function Require-Admin {
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -145,16 +146,29 @@ function Show-DeployLogs {
   }
 }
 
+function Show-MySQLLogs {
+  if (-not (Test-Path $MySQLData)) { return }
+  Get-ChildItem -Path $MySQLData -Filter '*.err' -ErrorAction SilentlyContinue | ForEach-Object {
+    Write-Host "--- $($_.FullName) ---"
+    Get-Content $_.FullName -Tail 300 -ErrorAction SilentlyContinue
+  }
+}
+
 function Invoke-Api([string]$Path, [hashtable]$Body = @{}) {
-  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
+  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
   if ($response.code -ne 0) { throw "API $Path failed: $($response.msg)" }
   return $response
 }
 
 function Assert-ApiError([string]$Path, [hashtable]$Body = @{}) {
-  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
+  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
   if ($response.code -eq 0) { throw "API $Path unexpectedly succeeded" }
   return $response
+}
+
+function Login-Api {
+  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/auth/login" -WebSession $ApiSession -ContentType 'application/json' -Body '{"username":"admin","password":"abcd@1234"}'
+  if ($response.code -ne 0) { throw "API login failed: $($response.msg)" }
 }
 
 function Wait-MySQL {
@@ -186,19 +200,25 @@ function Start-TemporaryMySQL {
   $script:MySQLD = Join-Path $serverDir.FullName 'bin\mysqld.exe'
   $script:MySQLCli = Join-Path $serverDir.FullName 'bin\mysql.exe'
   $ini = Join-Path $MySQLRoot 'my.ini'
+  $serverPath = $serverDir.FullName -replace '\\', '/'
+  $dataPath = $MySQLData -replace '\\', '/'
   @"
 [mysqld]
-basedir=$($serverDir.FullName)
-datadir=$MySQLData
+basedir=$serverPath
+datadir=$dataPath
 port=$MySQLPort
 bind-address=127.0.0.1
 skip-name-resolve
 server-id=1
-log-bin=$MySQLData\binlog
+log-bin=$dataPath/binlog
 binlog_expire_logs_seconds=604800
 "@ | Set-Content -Path $ini -NoNewline
-  & $MySQLD "--defaults-file=$ini" --initialize-insecure
-  if ($LASTEXITCODE -ne 0) { throw 'temporary MySQL initialization failed' }
+  $initializeOutput = & $MySQLD "--defaults-file=$ini" --initialize-insecure --console 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    $initializeOutput | ForEach-Object { Write-Host $_ }
+    Show-MySQLLogs
+    throw 'temporary MySQL initialization failed'
+  }
   $script:MySQLProcess = Start-Process -FilePath $MySQLD -ArgumentList "--defaults-file=$ini" -PassThru -WindowStyle Hidden
   Wait-MySQL
   & $MySQLCli '--protocol=TCP' '-h127.0.0.1' "-P$MySQLPort" '-uroot' '-e' "CREATE USER '$MySQLUser'@'127.0.0.1' IDENTIFIED BY '$DbPassword'; GRANT ALL PRIVILEGES ON *.* TO '$MySQLUser'@'127.0.0.1' WITH GRANT OPTION; FLUSH PRIVILEGES;"
@@ -206,13 +226,10 @@ binlog_expire_logs_seconds=604800
 }
 
 function Cleanup {
-  $artifactDir = Join-Path $Root "headless-artifacts\windows-$TestId"
-  New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
-  Show-DeployLogs *> (Join-Path $artifactDir 'jarmaster.log')
-  if (Test-Path $MySQLData) {
-    Get-ChildItem -Path $MySQLData -Filter '*.err' -ErrorAction SilentlyContinue | ForEach-Object {
-      Copy-Item $_.FullName (Join-Path $artifactDir $_.Name) -Force
-    }
+  if ($Error.Count -gt 0) {
+    Write-Host '==> headless failure diagnostics'
+    Show-DeployLogs
+    Show-MySQLLogs
   }
   if ($MySQLProcess -and -not $MySQLProcess.HasExited) {
     Stop-Process -Id $MySQLProcess.Id -Force -ErrorAction SilentlyContinue
@@ -252,6 +269,7 @@ Push-Location $InstallDir
 & .\jarmaster.exe init
 Pop-Location
 Wait-Http 'http://127.0.0.1:18555/'
+Login-Api
 
 Start-TemporaryMySQL
 Write-Host '==> verify MySQL backup API rejects disabled and unbased incremental runs'
