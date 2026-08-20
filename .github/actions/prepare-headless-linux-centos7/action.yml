@@ -16,6 +16,22 @@ runs:
         fi
         echo "${compat_node}" >> "$GITHUB_PATH"
         echo "LD_LIBRARY_PATH=${compat_lib}" >> "$GITHUB_ENV"
+
+        # Persistent, machine-local Go caches. They live outside the job
+        # workspace so they survive across runs without paying for a
+        # GitHub Actions cache upload on every job.
+        go_mod_cache="${runner_root}/cache/go-mod"
+        go_build_cache="${runner_root}/cache/go-build"
+        for dir in "${go_mod_cache}" "${go_build_cache}"; do
+          if [[ ! -d "${dir}" ]]; then
+            mkdir -p "${dir}" 2>/dev/null || {
+              sudo mkdir -p "${dir}"
+              sudo chown -R "$(id -u):$(id -g)" "${dir}"
+            }
+          fi
+        done
+        echo "GOMODCACHE=${go_mod_cache}" >> "$GITHUB_ENV"
+        echo "GOCACHE=${go_build_cache}" >> "$GITHUB_ENV"
     - name: Ensure JDK 8
       shell: bash
       run: |
@@ -24,7 +40,10 @@ runs:
     - uses: actions/setup-go@v6
       with:
         go-version-file: go.mod
-        cache: true
+        # Uploading the Go cache to GitHub is very slow from this self-hosted
+        # CentOS 7 runner; GOMODCACHE/GOCACHE above point at persistent
+        # machine-local directories instead.
+        cache: false
     - uses: go-task/setup-task@v1
       with:
         version: 3.x

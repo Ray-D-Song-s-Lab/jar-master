@@ -48,6 +48,19 @@ function Wait-Http([string]$Url, [int]$Attempts = 120) {
   throw "HTTP not ready: $Url"
 }
 
+function Get-HttpBody([string]$Url, [int]$Attempts = 10) {
+  $lastError = $null
+  for ($i = 0; $i -lt $Attempts; $i++) {
+    try {
+      return (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 10).Content.Trim()
+    } catch {
+      $lastError = $_
+      Start-Sleep -Seconds 1
+    }
+  }
+  throw "HTTP request failed: $Url ($($lastError.Exception.Message))"
+}
+
 function Test-TcpPort([string]$Address, [int]$Port) {
   $client = New-Object System.Net.Sockets.TcpClient
   try {
@@ -287,6 +300,10 @@ $backupList = Invoke-Api 'mysql/backup/list'
 $set = @($backupList.data.sets | Where-Object { $_.status -eq 'active' })[0]
 if (-not $set) { throw 'active full backup set was not recorded' }
 $setId = $set.setID
+# The on-disk directory is named after a timestamp tag, not the set ID, so the
+# recorded backupDir is the only reliable path to the set's artifacts.
+$setRoot = $set.backupDir
+if ([string]::IsNullOrWhiteSpace($setRoot)) { throw 'full backup set did not record a backup directory' }
 $runs = @($backupList.data.runs.PSObject.Properties[$setId].Value)
 $fullRun = @($runs | Where-Object { $_.type -eq 'full' -and $_.status -eq 'success' })[0]
 if (-not $fullRun -or [string]::IsNullOrWhiteSpace($fullRun.binlogFile) -or $fullRun.sizeBytes -le 0) { throw 'full backup record is incomplete' }
@@ -297,8 +314,8 @@ $backupList = Invoke-Api 'mysql/backup/list'
 $runs = @($backupList.data.runs.PSObject.Properties[$setId].Value)
 $incrementalRun = @($runs | Where-Object { $_.type -eq 'incremental' -and $_.status -eq 'success' })[0]
 if (-not $incrementalRun -or [string]::IsNullOrWhiteSpace($incrementalRun.checksum)) { throw 'incremental binlog archive was not recorded' }
-$manifest = Join-Path $MySQLBackupDir "sets\$setId\manifest.json"
-if (-not (Test-Path $manifest) -or -not (Get-ChildItem (Join-Path $MySQLBackupDir "sets\$setId\binlog") -File -ErrorAction SilentlyContinue)) { throw 'Windows backup manifest or binlog archive is missing' }
+$manifest = Join-Path $setRoot 'manifest.json'
+if (-not (Test-Path $manifest) -or -not (Get-ChildItem (Join-Path $setRoot 'binlog') -File -ErrorAction SilentlyContinue)) { throw "Windows backup manifest or binlog archive is missing (set root: $setRoot)" }
 $status = Invoke-Api 'mysql/backup/status'
 if (-not $status.data.binlogHealthy) { throw "Windows binlog health check failed: $($status.data.binlogHealthMessage)" }
 
@@ -307,7 +324,7 @@ Assert-ApiError 'mysql/backup/restore' @{ setId = $setId; confirmPassword = 'wro
 Invoke-Api 'mysql/backup/restore' @{ setId = $setId; confirmPassword = $AdminPassword; pointInTime = '' } | Out-Null
 if ((Invoke-MySQL 'SELECT GROUP_CONCAT(CONCAT(id, ":", value_text) ORDER BY id SEPARATOR ",") FROM ci_backup.records;') -ne '1:baseline,2:incremental') { throw 'Windows restore did not reproduce the full and incremental state' }
 Invoke-Api 'mysql/backup/delete' @{ setId = $setId } | Out-Null
-if (Test-Path (Join-Path $MySQLBackupDir "sets\$setId")) { throw 'Windows backup directory was not deleted' }
+if (Test-Path $setRoot) { throw 'Windows backup directory was not deleted' }
 
 $helloJar = Join-Path $Root 'scripts/headless-test/fixtures/hello.jar'
 if (-not (Test-Path $helloJar)) { throw "missing hello.jar fixture: $helloJar" }
@@ -346,8 +363,7 @@ Push-Location $InstallDir
 Pop-Location
 Start-Sleep -Seconds 5
 Wait-Http "http://127.0.0.1:$DeployPort/"
-$response = Invoke-WebRequest -Uri "http://127.0.0.1:$DeployPort/" -UseBasicParsing
-if ($response.Content.Trim() -ne 'ok') { throw 'jar health check failed' }
+if ((Get-HttpBody "http://127.0.0.1:$DeployPort/") -ne 'ok') { throw 'jar health check failed' }
 
 Write-Host '==> install nginx'
 Push-Location $InstallDir
@@ -376,10 +392,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Nginx configuration check failed' }
 & (Join-Path $NginxInstall 'jarmaster-nginx.exe') restart
 if ($LASTEXITCODE -ne 0) { throw 'Nginx service restart failed' }
 Wait-Http "http://127.0.0.1:$NginxPort/"
-$static = Invoke-WebRequest -Uri "http://127.0.0.1:$NginxPort/" -UseBasicParsing
-if ($static.Content.Trim() -ne 'nginx-static-ok') { throw 'Nginx static page check failed' }
-$proxied = Invoke-WebRequest -Uri "http://127.0.0.1:$NginxPort/jarmaster-health" -UseBasicParsing
-if ($proxied.Content.Trim() -ne 'ok') { throw 'Nginx reverse proxy check failed' }
+if ((Get-HttpBody "http://127.0.0.1:$NginxPort/") -ne 'nginx-static-ok') { throw 'Nginx static page check failed' }
+if ((Get-HttpBody "http://127.0.0.1:$NginxPort/jarmaster-health") -ne 'ok') { throw 'Nginx reverse proxy check failed' }
 
 if ($env:GITHUB_STEP_SUMMARY) {
   Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "headless-test passed on windows ($TestId)"

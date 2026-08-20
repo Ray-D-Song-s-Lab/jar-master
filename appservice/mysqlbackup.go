@@ -417,10 +417,14 @@ func ShouldRunIncrementalBackup(now time.Time, backupCfg configutil.MySQLBackupC
 	if !backupCfg.Enabled {
 		return false
 	}
-	if lastInc.IsZero() {
-		return true
-	}
 	interval := time.Duration(backupCfg.IncrementalIntervalMinutes) * time.Minute
+	if lastInc.IsZero() {
+		lastFull := lastSuccessfulBackupTime(mysqlbackup.RunTypeFull)
+		if lastFull.IsZero() {
+			return false
+		}
+		return now.Sub(lastFull) >= interval
+	}
 	return now.Sub(lastInc) >= interval
 }
 
