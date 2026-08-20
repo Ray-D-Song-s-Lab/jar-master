@@ -21,6 +21,9 @@ func TestShouldRunIncrementalBackup(t *testing.T) {
 	if ShouldRunIncrementalBackup(now, cfg, last) {
 		t.Fatal("expected skip within interval")
 	}
+	if ShouldRunIncrementalBackup(now, cfg, time.Time{}) {
+		t.Fatal("expected skip when no successful full backup exists yet")
+	}
 }
 
 func TestShouldRunFullBackup(t *testing.T) {

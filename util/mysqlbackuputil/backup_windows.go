@@ -29,16 +29,23 @@ func mysqldumpBin() (string, error)   { return mysqlTool("mysqldump.exe", "mysql
 func mysqlBin() (string, error)       { return mysqlTool("mysql.exe", "mysql") }
 func mysqlbinlogBin() (string, error) { return mysqlTool("mysqlbinlog.exe", "mysqlbinlog") }
 
-func mysqlTool(fileName, fallback string) (string, error) {
+func bundledMysqlTool(fileName string) (string, error) {
 	candidate := filepath.Join(mysqlToolDir(), fileName)
 	if _, err := os.Stat(candidate); err == nil {
 		return candidate, nil
+	}
+	return "", fmt.Errorf("bundled MySQL client tool missing: %s", fileName)
+}
+
+func mysqlTool(fileName, fallback string) (string, error) {
+	if path, err := bundledMysqlTool(fileName); err == nil {
+		return path, nil
 	}
 	return exec.LookPath(fallback)
 }
 
 func EnsureMySQLClientTools(logFn func(string)) error {
-	if _, err := mysqldumpBin(); err == nil {
+	if _, err := bundledMysqlTool("mysqldump.exe"); err == nil {
 		return nil
 	}
 	candidates := []string{filepath.Join("run", "resources", mysqlClientToolName, "windows-amd64.zip"), filepath.Join("resources", mysqlClientToolName, "windows-amd64.zip")}

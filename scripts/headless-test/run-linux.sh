@@ -257,11 +257,11 @@ FULL_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.typ
   exit 1
 }
 
-mysql_exec 'INSERT INTO ci_backup.records VALUES (2, "incremental");'
+mysql_exec 'INSERT INTO ci_backup.records VALUES (2, "incremental"); FLUSH LOGS;'
 api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
-INC_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success")) | .[0].toLSN' <<<"$BACKUP_LIST")"
-[[ -n "$INC_LSN" && "$INC_LSN" != "$FULL_LSN" ]] || { echo 'incremental LSN did not advance' >&2; exit 1; }
+INC_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success")) | .[-1].toLSN' <<<"$BACKUP_LIST")"
+[[ -n "$INC_LSN" && "$INC_LSN" -gt "$FULL_LSN" ]] || { echo "incremental LSN did not advance (full=$FULL_LSN incremental=${INC_LSN:-empty})" >&2; exit 1; }
 find "$SET_ROOT/incremental" -maxdepth 2 -path '*.metadata/xtrabackup_checkpoints' -type f -print -quit | grep -q . || { echo 'incremental backup metadata is missing' >&2; exit 1; }
 
 mysql_exec 'INSERT INTO ci_backup.records VALUES (99, "not-backed-up");'
