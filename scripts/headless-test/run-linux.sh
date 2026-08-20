@@ -30,6 +30,7 @@ chmod +x "$JARMaster_BIN"
 
 require_root
 require_command curl
+require_command jq
 require_command ss
 require_command sqlite3
 export LANG=C LC_ALL=C
@@ -48,9 +49,19 @@ NGINX_CONF="/etc/chroot-nginx-test-$TEST_ID/conf.d"
 NGINX_CERTS="/etc/chroot-nginx-test-$TEST_ID/certs"
 NGINX_WWW="/var/lib/chroot-nginx-test-$TEST_ID/www"
 NGINX_LOG="/var/log/chroot-nginx-test-$TEST_ID"
+MYSQL_BACKUP_DIR="/var/lib/jarmaster-mysql-backups-$TEST_ID"
+ADMIN_PASSWORD='abcd@1234'
+API_BASE='http://127.0.0.1:18555/api'
 
 cleanup() {
+  local exit_code=${1:-0}
   set +e
+  local artifact_dir="$ROOT/headless-artifacts/linux-$TEST_ID"
+  mkdir -p "$artifact_dir"
+  for svc in chroot-mysql jarmaster; do
+    systemctl status "$svc" --no-pager > "$artifact_dir/$svc.status.log" 2>&1 || true
+    journalctl -u "$svc" -n 300 --no-pager > "$artifact_dir/$svc.journal.log" 2>&1 || true
+  done
   if [[ -x "$INSTALL_DIR/jarmaster" ]]; then
     (cd "$INSTALL_DIR" && ./jarmaster stop 2>/dev/null || true)
     (cd "$INSTALL_DIR" && ./jarmaster uninstall 2>/dev/null || true)
@@ -68,9 +79,11 @@ cleanup() {
     "$MYSQL_PREFIX" "/var/lib/chroot-mysql-test-$TEST_ID" \
     "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID" \
     "$NGINX_PREFIX" "$NGINX_CONF" "$NGINX_CERTS" "$NGINX_WWW" "$NGINX_LOG" \
-    "$RABBITMQ_PREFIX" "/var/lib/chroot-rabbitmq-test-$TEST_ID" "/etc/chroot-rabbitmq-test-$TEST_ID" "/var/log/chroot-rabbitmq-test-$TEST_ID"
+    "$RABBITMQ_PREFIX" "/var/lib/chroot-rabbitmq-test-$TEST_ID" "/etc/chroot-rabbitmq-test-$TEST_ID" "/var/log/chroot-rabbitmq-test-$TEST_ID" \
+    "$MYSQL_BACKUP_DIR"
+  return "$exit_code"
 }
-trap cleanup EXIT
+trap 'exit_code=$?; cleanup "$exit_code"; exit "$exit_code"' EXIT
 
 if [[ ! -f "$HELLO_JAR" ]]; then
   bash "$ROOT/scripts/headless-test/build-fixture.sh"
@@ -87,6 +100,33 @@ run_step() {
   shift
   echo "==> $name"
   "$@"
+}
+
+api_post() {
+  local endpoint=$1
+  local payload=${2:-'{}'}
+  curl --fail --silent --show-error -X POST "$API_BASE/$endpoint" \
+    -H 'content-type: application/json' --data "$payload"
+}
+
+api_expect_ok() {
+  local response
+  response="$(api_post "$1" "${2:-{}}")"
+  jq -e '.code == 0' <<<"$response" >/dev/null || {
+    echo "API $1 failed: $response" >&2
+    return 1
+  }
+  printf '%s' "$response"
+}
+
+api_expect_error() {
+  local response
+  response="$(api_post "$1" "${2:-{}}")"
+  jq -e '.code != 0' <<<"$response" >/dev/null || {
+    echo "API $1 unexpectedly succeeded: $response" >&2
+    return 1
+  }
+  printf '%s' "$response"
 }
 
 REDIS_PORT="$(random_port)"
@@ -176,6 +216,41 @@ systemctl is-active --quiet chroot-mysql
 source /etc/chroot-mysql/credentials
 MYSQL_PWD="$MYSQL_PASSWORD" chroot "$MYSQL_PREFIX/rootfs" /usr/bin/mysql \
   --protocol=TCP -h 127.0.0.1 -P "$MYSQL_PORT" -u "${MYSQL_USER:-root}" -e 'SELECT 1'
+
+mysql_exec() {
+  MYSQL_PWD="$MYSQL_PASSWORD" chroot "$MYSQL_PREFIX/rootfs" /usr/bin/mysql \
+    --protocol=TCP -h 127.0.0.1 -P "$MYSQL_PORT" -u "${MYSQL_USER:-root}" -N -B -e "$1"
+}
+
+echo '==> verify MySQL backup API rejects disabled and unbased incremental runs'
+api_expect_error 'mysql/backup/run' '{"type":"full"}' >/dev/null
+api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "${MYSQL_USER:-root}" '{host:"127.0.0.1",port:$port,user:$user,password:$password}')" >/dev/null
+api_expect_ok 'mysql/backup/config/save' "$(jq -nc --arg backupDir "$MYSQL_BACKUP_DIR" '{enabled:true,backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,compress:true,linuxThrottleMBps:0,stopServiceOnRestore:true}')" >/dev/null
+api_expect_error 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+
+echo '==> verify MySQL full, incremental, and restore through management API'
+mysql_exec 'CREATE DATABASE ci_backup; CREATE TABLE ci_backup.records (id INT PRIMARY KEY, value_text VARCHAR(64)); INSERT INTO ci_backup.records VALUES (1, "baseline");'
+api_expect_ok 'mysql/backup/run' '{"type":"full"}' >/dev/null
+BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
+SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$BACKUP_LIST")"
+FULL_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "full" and .status == "success")) | .[0].toLSN' <<<"$BACKUP_LIST")"
+[[ -n "$FULL_LSN" && -f "$MYSQL_BACKUP_DIR/sets/$SET_ID/full.metadata/xtrabackup_checkpoints" ]] || { echo 'full backup metadata is missing' >&2; exit 1; }
+
+mysql_exec 'INSERT INTO ci_backup.records VALUES (2, "incremental");'
+api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
+INC_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success")) | .[0].toLSN' <<<"$BACKUP_LIST")"
+[[ -n "$INC_LSN" && "$INC_LSN" != "$FULL_LSN" ]] || { echo 'incremental LSN did not advance' >&2; exit 1; }
+find "$MYSQL_BACKUP_DIR/sets/$SET_ID/incremental" -maxdepth 2 -path '*.metadata/xtrabackup_checkpoints' -type f -print -quit | grep -q . || { echo 'incremental backup metadata is missing' >&2; exit 1; }
+
+mysql_exec 'INSERT INTO ci_backup.records VALUES (99, "not-backed-up");'
+api_expect_error 'mysql/backup/restore' "$(jq -nc --arg set_id "$SET_ID" '{setId:$set_id,confirmPassword:"wrong-password",pointInTime:""}')" >/dev/null
+api_expect_ok 'mysql/backup/restore' "$(jq -nc --arg set_id "$SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$set_id,confirmPassword:$password,pointInTime:""}')" >/dev/null
+RESTORED_ROWS="$(mysql_exec 'SELECT GROUP_CONCAT(CONCAT(id, ":", value_text) ORDER BY id SEPARATOR ",") FROM ci_backup.records;')"
+[[ "$RESTORED_ROWS" == '1:baseline,2:incremental' ]] || { echo "unexpected restored rows: $RESTORED_ROWS" >&2; exit 1; }
+api_expect_ok 'mysql/backup/delete' "$(jq -nc --arg set_id "$SET_ID" '{setId:$set_id}')" >/dev/null
+[[ ! -e "$MYSQL_BACKUP_DIR/sets/$SET_ID" ]] || { echo 'backup directory was not deleted' >&2; exit 1; }
+api_expect_ok 'mysql/backup/list' | jq -e --arg set_id "$SET_ID" 'all(.data.sets[]; .setID != $set_id)' >/dev/null
 
 PG_PORT="$(random_port)"
 run_step "install postgres" \

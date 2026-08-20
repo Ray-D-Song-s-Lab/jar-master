@@ -13,6 +13,19 @@ $RedisPort = Get-Random -Minimum 20000 -Maximum 40000
 $RedisInstall = "C:\jarmaster-redis-headless-$TestId"
 $NginxPort = Get-Random -Minimum 20000 -Maximum 40000
 $NginxInstall = "C:\jarmaster-nginx-headless-$TestId"
+$AdminPassword = 'abcd@1234'
+$ApiBase = 'http://127.0.0.1:18555/api'
+$MySQLPort = Get-Random -Minimum 20000 -Maximum 40000
+$MySQLRoot = "C:\jarmaster-mysql-headless-$TestId"
+$MySQLData = Join-Path $MySQLRoot 'data'
+$MySQLBackupDir = "C:\jarmaster-mysql-backups-$TestId"
+$MySQLZip = Join-Path $MySQLRoot 'mysql-8.4.11-winx64.zip'
+$MySQLUrl = 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.11-winx64.zip'
+# Published on https://dev.mysql.com/downloads/mysql/8.4.html for this archive.
+$MySQLMd5 = '2e833921898a9a030ea6bfe81bd811bc'
+$MySQLSha256 = 'a492371d687d2bab088b0062581144a0044b8964baefdf4faa579292b423d25c'
+$MySQLUser = 'jarmaster_ci'
+$MySQLProcess = $null
 
 function Require-Admin {
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -132,7 +145,78 @@ function Show-DeployLogs {
   }
 }
 
+function Invoke-Api([string]$Path, [hashtable]$Body = @{}) {
+  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
+  if ($response.code -ne 0) { throw "API $Path failed: $($response.msg)" }
+  return $response
+}
+
+function Assert-ApiError([string]$Path, [hashtable]$Body = @{}) {
+  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
+  if ($response.code -eq 0) { throw "API $Path unexpectedly succeeded" }
+  return $response
+}
+
+function Wait-MySQL {
+  for ($i = 0; $i -lt 60; $i++) {
+    if (Test-TcpPort '127.0.0.1' $MySQLPort) { return }
+    if ($MySQLProcess -and $MySQLProcess.HasExited) { throw 'temporary MySQL process exited during startup' }
+    Start-Sleep -Seconds 1
+  }
+  throw "temporary MySQL did not listen on $MySQLPort"
+}
+
+function Invoke-MySQL([string]$Sql) {
+  $output = & $script:MySQLCli '--protocol=TCP' '-h127.0.0.1' "-P$MySQLPort" "-u$MySQLUser" "--password=$DbPassword" '-N' '-B' '-e' $Sql
+  if ($LASTEXITCODE -ne 0) { throw "MySQL command failed: $Sql" }
+  return ($output | Out-String).Trim()
+}
+
+function Start-TemporaryMySQL {
+  New-Item -ItemType Directory -Force -Path $MySQLRoot | Out-Null
+  Write-Host '==> download temporary MySQL Server for Windows backup test'
+  Invoke-WebRequest -Uri $MySQLUrl -OutFile $MySQLZip
+  $actualMd5 = (Get-FileHash -Path $MySQLZip -Algorithm MD5).Hash.ToLowerInvariant()
+  if ($actualMd5 -ne $MySQLMd5) { throw "MySQL ZIP MD5 mismatch: $actualMd5" }
+  $sha256 = (Get-FileHash -Path $MySQLZip -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($sha256 -ne $MySQLSha256) { throw "MySQL ZIP SHA-256 mismatch: $sha256" }
+  Expand-Archive -Path $MySQLZip -DestinationPath $MySQLRoot -Force
+  $serverDir = Get-ChildItem -Path $MySQLRoot -Directory | Where-Object { $_.Name -like 'mysql-8.4.*-winx64' } | Select-Object -First 1
+  if (-not $serverDir) { throw 'expanded MySQL Server directory was not found' }
+  $script:MySQLD = Join-Path $serverDir.FullName 'bin\mysqld.exe'
+  $script:MySQLCli = Join-Path $serverDir.FullName 'bin\mysql.exe'
+  $ini = Join-Path $MySQLRoot 'my.ini'
+  @"
+[mysqld]
+basedir=$($serverDir.FullName)
+datadir=$MySQLData
+port=$MySQLPort
+bind-address=127.0.0.1
+skip-name-resolve
+server-id=1
+log-bin=$MySQLData\binlog
+binlog_expire_logs_seconds=604800
+"@ | Set-Content -Path $ini -NoNewline
+  & $MySQLD "--defaults-file=$ini" --initialize-insecure
+  if ($LASTEXITCODE -ne 0) { throw 'temporary MySQL initialization failed' }
+  $script:MySQLProcess = Start-Process -FilePath $MySQLD -ArgumentList "--defaults-file=$ini" -PassThru -WindowStyle Hidden
+  Wait-MySQL
+  & $MySQLCli '--protocol=TCP' '-h127.0.0.1' "-P$MySQLPort" '-uroot' '-e' "CREATE USER '$MySQLUser'@'127.0.0.1' IDENTIFIED BY '$DbPassword'; GRANT ALL PRIVILEGES ON *.* TO '$MySQLUser'@'127.0.0.1' WITH GRANT OPTION; FLUSH PRIVILEGES;"
+  if ($LASTEXITCODE -ne 0) { throw 'temporary MySQL user setup failed' }
+}
+
 function Cleanup {
+  $artifactDir = Join-Path $Root "headless-artifacts\windows-$TestId"
+  New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
+  Show-DeployLogs *> (Join-Path $artifactDir 'jarmaster.log')
+  if (Test-Path $MySQLData) {
+    Get-ChildItem -Path $MySQLData -Filter '*.err' -ErrorAction SilentlyContinue | ForEach-Object {
+      Copy-Item $_.FullName (Join-Path $artifactDir $_.Name) -Force
+    }
+  }
+  if ($MySQLProcess -and -not $MySQLProcess.HasExited) {
+    Stop-Process -Id $MySQLProcess.Id -Force -ErrorAction SilentlyContinue
+  }
   if (Test-Path (Join-Path $InstallDir 'jarmaster.exe')) {
     Push-Location $InstallDir
     try { & .\jarmaster.exe stop 2>$null } catch {}
@@ -153,7 +237,7 @@ function Cleanup {
       try { & $wrapper uninstall 2>$null } catch {}
     }
   }
-  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $InstallDir, $JarDir, $RedisInstall, $NginxInstall
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $InstallDir, $JarDir, $RedisInstall, $NginxInstall, $MySQLRoot, $MySQLBackupDir
 }
 
 Require-Admin
@@ -168,6 +252,42 @@ Push-Location $InstallDir
 & .\jarmaster.exe init
 Pop-Location
 Wait-Http 'http://127.0.0.1:18555/'
+
+Start-TemporaryMySQL
+Write-Host '==> verify MySQL backup API rejects disabled and unbased incremental runs'
+Assert-ApiError 'mysql/backup/run' @{ type = 'full' } | Out-Null
+Invoke-Api 'mysql/connection/save' @{ host = '127.0.0.1'; port = "$MySQLPort"; user = $MySQLUser; password = $DbPassword } | Out-Null
+Invoke-Api 'mysql/backup/config/save' @{ enabled = $true; backupDir = $MySQLBackupDir; fullIntervalDays = 7; fullAtHour = 1; incrementalIntervalMinutes = 5; retainFullSets = 2; compress = $false; linuxThrottleMBps = 0; stopServiceOnRestore = $false } | Out-Null
+Assert-ApiError 'mysql/backup/run' @{ type = 'incremental' } | Out-Null
+
+Write-Host '==> verify MySQL full, binlog incremental, and restore through management API'
+Invoke-MySQL 'CREATE DATABASE ci_backup; CREATE TABLE ci_backup.records (id INT PRIMARY KEY, value_text VARCHAR(64)); INSERT INTO ci_backup.records VALUES (1, "baseline");' | Out-Null
+Invoke-Api 'mysql/backup/run' @{ type = 'full' } | Out-Null
+$backupList = Invoke-Api 'mysql/backup/list'
+$set = @($backupList.data.sets | Where-Object { $_.status -eq 'active' })[0]
+if (-not $set) { throw 'active full backup set was not recorded' }
+$setId = $set.setID
+$runs = @($backupList.data.runs.PSObject.Properties[$setId].Value)
+$fullRun = @($runs | Where-Object { $_.type -eq 'full' -and $_.status -eq 'success' })[0]
+if (-not $fullRun -or [string]::IsNullOrWhiteSpace($fullRun.binlogFile) -or $fullRun.sizeBytes -le 0) { throw 'full backup record is incomplete' }
+
+Invoke-MySQL 'INSERT INTO ci_backup.records VALUES (2, "incremental");' | Out-Null
+Invoke-Api 'mysql/backup/run' @{ type = 'incremental' } | Out-Null
+$backupList = Invoke-Api 'mysql/backup/list'
+$runs = @($backupList.data.runs.PSObject.Properties[$setId].Value)
+$incrementalRun = @($runs | Where-Object { $_.type -eq 'incremental' -and $_.status -eq 'success' })[0]
+if (-not $incrementalRun -or [string]::IsNullOrWhiteSpace($incrementalRun.checksum)) { throw 'incremental binlog archive was not recorded' }
+$manifest = Join-Path $MySQLBackupDir "sets\$setId\manifest.json"
+if (-not (Test-Path $manifest) -or -not (Get-ChildItem (Join-Path $MySQLBackupDir "sets\$setId\binlog") -File -ErrorAction SilentlyContinue)) { throw 'Windows backup manifest or binlog archive is missing' }
+$status = Invoke-Api 'mysql/backup/status'
+if (-not $status.data.binlogHealthy) { throw "Windows binlog health check failed: $($status.data.binlogHealthMessage)" }
+
+Invoke-MySQL 'INSERT INTO ci_backup.records VALUES (99, "not-backed-up");' | Out-Null
+Assert-ApiError 'mysql/backup/restore' @{ setId = $setId; confirmPassword = 'wrong-password'; pointInTime = '' } | Out-Null
+Invoke-Api 'mysql/backup/restore' @{ setId = $setId; confirmPassword = $AdminPassword; pointInTime = '' } | Out-Null
+if ((Invoke-MySQL 'SELECT GROUP_CONCAT(CONCAT(id, ":", value_text) ORDER BY id SEPARATOR ",") FROM ci_backup.records;') -ne '1:baseline,2:incremental') { throw 'Windows restore did not reproduce the full and incremental state' }
+Invoke-Api 'mysql/backup/delete' @{ setId = $setId } | Out-Null
+if (Test-Path (Join-Path $MySQLBackupDir "sets\$setId")) { throw 'Windows backup directory was not deleted' }
 
 $helloJar = Join-Path $Root 'scripts/headless-test/fixtures/hello.jar'
 if (-not (Test-Path $helloJar)) { throw "missing hello.jar fixture: $helloJar" }

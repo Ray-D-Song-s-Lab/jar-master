@@ -19,6 +19,13 @@ jobs:
       - uses: ./.github/actions/prepare-headless-linux
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --binary build/jarmaster-linux-amd64
+      - name: Upload Linux failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-linux-ubuntu-diagnostics
+          path: headless-artifacts/
+          if-no-files-found: ignore
 
   headless-linux-centos7:
     name: Headless test on CentOS 7.6 (self-hosted)
@@ -33,6 +40,13 @@ jobs:
         run: command -v sqlite3 >/dev/null || sudo yum install -y sqlite
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform centos7 --binary build/jarmaster-linux-amd64
+      - name: Upload CentOS 7 failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-linux-centos7-diagnostics
+          path: headless-artifacts/
+          if-no-files-found: ignore
 
   headless-windows:
     name: Headless test on Windows 2025 (Blacksmith)
@@ -44,3 +58,10 @@ jobs:
       - name: Run Windows headless test
         shell: pwsh
         run: ./scripts/headless-test/run-windows.ps1 -Binary build/jarmaster-windows-amd64.exe
+      - name: Upload Windows failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-windows-diagnostics
+          path: headless-artifacts/
+          if-no-files-found: ignore
