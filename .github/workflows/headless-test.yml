@@ -22,6 +22,7 @@ jobs:
 
   headless-linux-centos7:
     name: Headless test on CentOS 7.6 (self-hosted)
+    needs: headless-linux-ubuntu
     runs-on: [self-hosted, linux, x64, centos7-kernel310-jarmaster]
     timeout-minutes: 90
     env:
