@@ -222,19 +222,6 @@ func MySQLBinlogHealth(target Target) (BinlogHealth, error) {
 	}, nil
 }
 
-// FlushLogs forces InnoDB to flush the redo log before a physical backup starts.
-func FlushLogs(target Target) error {
-	db, err := target.open()
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-	defer cancel()
-	_, err = db.ExecContext(ctx, "FLUSH LOGS")
-	return err
-}
-
 // FlushBinaryLogs closes the current binary log so it can be safely archived.
 func FlushBinaryLogs(target Target) error {
 	db, err := target.open()

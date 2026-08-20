@@ -238,6 +238,29 @@ mysql_exec() {
     --protocol=TCP -h 127.0.0.1 -P "$MYSQL_PORT" -u "${MYSQL_USER:-root}" -N -B -e "$1"
 }
 
+# xtrabackup reports `to_lsn`, which is InnoDB's last checkpoint LSN, not the
+# current log LSN.  Writing rows only dirties buffer pool pages, so the
+# checkpoint (and therefore the next backup's `to_lsn`) stays put until those
+# pages are flushed.  Force a flush and wait for the checkpoint to pass the
+# given LSN so the incremental backup is guaranteed a newer base.
+wait_for_innodb_checkpoint_after() {
+  local baseline="$1" checkpoint='' prev_pct prev_lwm status=1
+  prev_pct="$(mysql_exec 'SELECT @@GLOBAL.innodb_max_dirty_pages_pct;')"
+  prev_lwm="$(mysql_exec 'SELECT @@GLOBAL.innodb_max_dirty_pages_pct_lwm;')"
+  mysql_exec 'SET GLOBAL innodb_max_dirty_pages_pct_lwm = 0; SET GLOBAL innodb_max_dirty_pages_pct = 0;'
+  for _ in $(seq 1 60); do
+    checkpoint="$(mysql_exec "SELECT STORAGE_ENGINES->>'\$.InnoDB.LSN_checkpoint' FROM performance_schema.log_status;")"
+    if [[ "$checkpoint" =~ ^[0-9]+$ ]] && (( checkpoint > baseline )); then
+      status=0
+      break
+    fi
+    sleep 1
+  done
+  mysql_exec "SET GLOBAL innodb_max_dirty_pages_pct = $prev_pct; SET GLOBAL innodb_max_dirty_pages_pct_lwm = $prev_lwm;"
+  (( status == 0 )) || echo "InnoDB checkpoint did not advance past $baseline (last=${checkpoint:-empty})" >&2
+  return "$status"
+}
+
 echo '==> verify MySQL backup API rejects disabled and unbased incremental runs'
 api_expect_error 'mysql/backup/run' '{"type":"full"}' >/dev/null
 api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "${MYSQL_USER:-root}" '{host:"127.0.0.1",port:$port,user:$user,password:$password}')" >/dev/null
@@ -258,6 +281,7 @@ FULL_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.typ
 }
 
 mysql_exec 'INSERT INTO ci_backup.records VALUES (2, "incremental"); FLUSH LOGS;'
+wait_for_innodb_checkpoint_after "$FULL_LSN"
 api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
 INC_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success")) | .[-1].toLSN' <<<"$BACKUP_LIST")"

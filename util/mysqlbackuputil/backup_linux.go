@@ -108,9 +108,6 @@ func RunFullBackup(target dbutil.Target, setRoot string, compress bool, throttle
 }
 
 func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
-	if err := dbutil.FlushLogs(target); err != nil && logFn != nil {
-		logFn("刷新 InnoDB 日志警告: " + err.Error())
-	}
 	baseRunID := "full"
 	if filepath.Clean(baseDir) != filepath.Clean(FullDir(setRoot)) {
 		baseRunID = filepath.Base(baseDir)
