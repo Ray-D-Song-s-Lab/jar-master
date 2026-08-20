@@ -48,7 +48,6 @@ function configFromStatus(status: Awaited<ReturnType<typeof getMySQLBackupStatus
     retainFullSets: status.retainFullSets,
     compress: status.compress,
     stopServiceOnRestore: status.stopServiceOnRestore,
-    binlogSourceDir: status.binlogSourceDir ?? '',
   }
 }
 
@@ -164,16 +163,6 @@ function BackupConfigForm({
             checked={form.stopServiceOnRestore}
             onChange={e => setForm(f => ({ ...f, stopServiceOnRestore: e.target.checked }))}
           />
-        </Col>
-        <Col md={12}>
-          <Form.Group>
-            <Form.Label>Binlog 源目录（Windows 必填）</Form.Label>
-            <Form.Control
-              value={form.binlogSourceDir}
-              onChange={e => setForm(f => ({ ...f, binlogSourceDir: e.target.value }))}
-              placeholder="MySQL datadir 或 binlog 目录"
-            />
-          </Form.Group>
         </Col>
       </Row>
       <div className="mt-3">
@@ -338,6 +327,13 @@ export function MySQLBackupPanel() {
           <div>
             目录占用：{formatBytes(status.dirSizeBytes)} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}
           </div>
+		  {status.platform === 'windows' && (
+			<Alert variant={status.binlogHealthy ? 'success' : 'danger'} className="mb-0 py-2">
+			  {status.binlogHealthy
+			    ? `远程 binlog 归档可用 · ${status.binlogAutoPurge ? `服务端保留 ${Math.floor(status.binlogRetentionSeconds / 86400)} 天` : '服务端已关闭自动清理'}`
+			    : status.binlogHealthMessage || '无法确认 MySQL binlog 保留策略'}
+			</Alert>
+		  )}
         </Stack>
 
         <BackupConfigForm

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
@@ -38,6 +40,15 @@ type Target struct {
 	// Database is optional; PostgreSQL falls back to the "postgres" maintenance
 	// database, MySQL connects without selecting one.
 	Database string
+}
+
+// BinlogHealth describes the source-server settings required for file based
+// point-in-time recovery. Retention is expressed in seconds; zero means that
+// automatic purging is disabled when AutoPurge is false.
+type BinlogHealth struct {
+	Enabled          bool
+	AutoPurge        bool
+	RetentionSeconds int64
 }
 
 func (t Target) address() string {
@@ -163,6 +174,73 @@ func ServerVariable(target Target, name string) (string, error) {
 		return "", err
 	}
 	return value, nil
+}
+
+// MySQLBinlogHealth reads only server state; it never changes source settings.
+func MySQLBinlogHealth(target Target) (BinlogHealth, error) {
+	if target.Engine != EngineMySQL {
+		return BinlogHealth{}, errors.New("目标不是 MySQL")
+	}
+	logBin, err := ServerVariable(target, "log_bin")
+	if err != nil {
+		return BinlogHealth{}, err
+	}
+	autoPurge, err := ServerVariable(target, "binlog_expire_logs_auto_purge")
+	if err != nil {
+		return BinlogHealth{}, err
+	}
+	retention, err := ServerVariable(target, "binlog_expire_logs_seconds")
+	if err != nil {
+		return BinlogHealth{}, err
+	}
+	seconds, err := strconv.ParseInt(strings.TrimSpace(retention), 10, 64)
+	if err != nil {
+		return BinlogHealth{}, fmt.Errorf("无法解析 binlog 保留期: %w", err)
+	}
+	return BinlogHealth{
+		Enabled:          strings.EqualFold(strings.TrimSpace(logBin), "ON") || strings.TrimSpace(logBin) == "1",
+		AutoPurge:        strings.EqualFold(strings.TrimSpace(autoPurge), "ON") || strings.TrimSpace(autoPurge) == "1",
+		RetentionSeconds: seconds,
+	}, nil
+}
+
+// FlushBinaryLogs closes the current binary log so it can be safely archived.
+func FlushBinaryLogs(target Target) error {
+	db, err := target.open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	_, err = db.ExecContext(ctx, "FLUSH BINARY LOGS")
+	return err
+}
+
+// BinaryLogs lists the binary logs currently retained on the source server.
+func BinaryLogs(target Target) ([]string, error) {
+	db, err := target.open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	rows, err := db.QueryContext(ctx, "SHOW BINARY LOGS")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var logs []string
+	for rows.Next() {
+		var name string
+		var size sql.NullInt64
+		if err := rows.Scan(&name, &size); err != nil {
+			return nil, err
+		}
+		logs = append(logs, name)
+	}
+	return logs, rows.Err()
 }
 
 // ChangePassword rotates the password of the connecting superuser. Neither

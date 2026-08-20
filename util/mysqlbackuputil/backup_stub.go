@@ -13,12 +13,20 @@ func PlatformName() string {
 }
 
 type BackupResult struct {
-	Path           string
-	SizeBytes      int64
-	ToLSN          string
-	BinlogFile     string
-	BinlogPosition string
+	Path                string
+	SizeBytes           int64
+	ToLSN               string
+	BinlogFile          string
+	BinlogPosition      string
+	BinlogStartFile     string
+	BinlogStartPosition string
+	BinlogEndFile       string
+	BinlogEndPosition   string
+	ManifestPath        string
+	Checksum            string
 }
+
+func RunBinlogHealthCheck(_ dbutil.Target, _ int64) error { return nil }
 
 func RunFullBackup(target dbutil.Target, setRoot string, _compress bool, logFn func(string)) (BackupResult, error) {
 	return BackupResult{}, fmt.Errorf("当前平台不支持 MySQL 备份")

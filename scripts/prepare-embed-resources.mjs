@@ -81,7 +81,10 @@ async function main() {
   await writeFile(join(embedRoot, '.keep'), '')
   await copyCommonResources(resourcesRoot, embedRoot)
 
-  if (target === 'windows-amd64') await copyTargetBundle('rabbitmq', target)
+  if (target === 'windows-amd64') {
+    await copyTargetBundle('rabbitmq', target)
+    await copyTargetBundle('mysql-client', target)
+  }
   // Windows 用 msys2 构建的 zip，Linux 用 chroot 发行包，linux-arm64 没有可用包。
   if (target === 'windows-amd64') {
     await copyTargetBundle('redis', target)

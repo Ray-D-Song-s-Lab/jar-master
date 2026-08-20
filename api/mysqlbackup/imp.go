@@ -36,7 +36,10 @@ func StatusHandler(c *gin.Context) {
 	result.Add("retainFullSets", cfg.RetainFullSets)
 	result.Add("compress", cfg.Compress)
 	result.Add("stopServiceOnRestore", cfg.StopServiceOnRestore)
-	result.Add("binlogSourceDir", cfg.BinlogSourceDir)
+	result.Add("binlogHealthy", status.BinlogHealthy)
+	result.Add("binlogAutoPurge", status.BinlogAutoPurge)
+	result.Add("binlogRetentionSeconds", status.BinlogRetentionSeconds)
+	result.Add("binlogHealthMessage", status.BinlogHealthMessage)
 	result.WriteJSON(c)
 }
 
@@ -44,15 +47,15 @@ func StatusHandler(c *gin.Context) {
 func ConfigSaveHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)
 	req := appservice.MySQLBackupConfigRequest{
-		Enabled:                      converutil.Convert2Boolean(paramMap["enabled"]),
-		BackupDir:                    converutil.Convert2String(paramMap["backupDir"]),
-		FullIntervalDays:             converutil.Convert2Int(paramMap["fullIntervalDays"]),
-		FullAtHour:                   converutil.Convert2Int(paramMap["fullAtHour"]),
-		IncrementalIntervalMinutes:   converutil.Convert2Int(paramMap["incrementalIntervalMinutes"]),
-		RetainFullSets:               converutil.Convert2Int(paramMap["retainFullSets"]),
-		Compress:                     converutil.Convert2Boolean(paramMap["compress"]),
-		StopServiceOnRestore:         converutil.Convert2Boolean(paramMap["stopServiceOnRestore"]),
-		BinlogSourceDir:              converutil.Convert2String(paramMap["binlogSourceDir"]),
+		Enabled:                    converutil.Convert2Boolean(paramMap["enabled"]),
+		BackupDir:                  converutil.Convert2String(paramMap["backupDir"]),
+		FullIntervalDays:           converutil.Convert2Int(paramMap["fullIntervalDays"]),
+		FullAtHour:                 converutil.Convert2Int(paramMap["fullAtHour"]),
+		IncrementalIntervalMinutes: converutil.Convert2Int(paramMap["incrementalIntervalMinutes"]),
+		RetainFullSets:             converutil.Convert2Int(paramMap["retainFullSets"]),
+		Compress:                   converutil.Convert2Boolean(paramMap["compress"]),
+		StopServiceOnRestore:       converutil.Convert2Boolean(paramMap["stopServiceOnRestore"]),
+		BinlogSourceDir:            converutil.Convert2String(paramMap["binlogSourceDir"]),
 	}
 	if err := appservice.SaveMySQLBackupConfig(req); err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)

@@ -9,6 +9,7 @@
     ["rabbitmq-windows-amd64.zip", "resources/rabbitmq/windows-amd64.zip", "cac731fa5954c9621ae770addcd259c23638692ec62be014fce840c85f478eb1"],
     ["redis-windows-amd64.zip", "resources/redis/windows-amd64.zip", "fe5def30ca582004c4d8934fb2be3177014e6ece958720ea40c067f8a041720e"],
     ["nginx-windows-amd64.zip", "resources/nginx/windows-amd64.zip", "159294214d403f34f0bb4ae598801ab1f6a0d8c8da707f8f08748e294a222a01"],
+    ["mysql-client-windows-amd64.zip", "resources/mysql-client/windows-amd64.zip", "406d914b9d040689fda9e4a3130dcb31592da162fff2bd7d88f8508528924acc"],
     ["waragent.jar", "resources/waragent/waragent.jar", "2f424781e1de7fb3fb23ff4df8e09211dc85cb2bd4613a69417bbdced151e4ce"],
     ["ecj-3.26.0.jar", "resources/waragent/lib/ecj-3.26.0.jar", "ac0ba5876eaf7ebb47749a0d1be179c51f194b9dd0b875d1c09e1b530f5a2db5"],
     ["tomcat-annotations-api-9.0.74.jar", "resources/waragent/lib/tomcat-annotations-api-9.0.74.jar", "95cb9b4a31dcf84adeacf667edda99815531c0f4e9788dbf7569e5915a504ec3"],

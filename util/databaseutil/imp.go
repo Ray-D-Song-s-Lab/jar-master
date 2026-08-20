@@ -214,7 +214,13 @@ func InitDataBase() error {
 			ErrorMsg TEXT,
 			ToLSN TEXT,
 			BinlogFile TEXT,
-			BinlogPosition TEXT
+			BinlogPosition TEXT,
+			BinlogStartFile TEXT,
+			BinlogStartPosition TEXT,
+			BinlogEndFile TEXT,
+			BinlogEndPosition TEXT,
+			ManifestPath TEXT,
+			Checksum TEXT
 		)`,
 	}
 
@@ -243,6 +249,14 @@ func InitDataBase() error {
 			{"JavaHome", "TEXT"},
 			{"JavaRuntime", "TEXT"},
 			{"NeedWatch", "TEXT"},
+		},
+		"MySQLBackupRun": {
+			{"BinlogStartFile", "TEXT"},
+			{"BinlogStartPosition", "TEXT"},
+			{"BinlogEndFile", "TEXT"},
+			{"BinlogEndPosition", "TEXT"},
+			{"ManifestPath", "TEXT"},
+			{"Checksum", "TEXT"},
 		},
 	}
 

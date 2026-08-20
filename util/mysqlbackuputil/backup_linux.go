@@ -79,12 +79,21 @@ func connectionArgs(target dbutil.Target) []string {
 }
 
 type BackupResult struct {
-	Path           string
-	SizeBytes      int64
-	ToLSN          string
-	BinlogFile     string
-	BinlogPosition string
+	Path                string
+	SizeBytes           int64
+	ToLSN               string
+	BinlogFile          string
+	BinlogPosition      string
+	BinlogStartFile     string
+	BinlogStartPosition string
+	BinlogEndFile       string
+	BinlogEndPosition   string
+	ManifestPath        string
+	Checksum            string
 }
+
+// RunBinlogHealthCheck is only enforced by the Windows remote archive mode.
+func RunBinlogHealthCheck(_ dbutil.Target, _ int64) error { return nil }
 
 func RunFullBackup(target dbutil.Target, setRoot string, compress bool, logFn func(string)) (BackupResult, error) {
 	if err := EnsureXtrabackupTool(logFn); err != nil {

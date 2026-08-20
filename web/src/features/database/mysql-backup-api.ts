@@ -17,7 +17,10 @@ export interface MySQLBackupStatus {
   retainFullSets: number
   compress: boolean
   stopServiceOnRestore: boolean
-  binlogSourceDir: string
+  binlogHealthy: boolean
+  binlogAutoPurge: boolean
+  binlogRetentionSeconds: number
+  binlogHealthMessage: string
 }
 
 export interface MySQLBackupSet {
@@ -61,7 +64,6 @@ export interface MySQLBackupConfigInput {
   retainFullSets: number
   compress: boolean
   stopServiceOnRestore: boolean
-  binlogSourceDir: string
 }
 
 export const getMySQLBackupStatus = () => post<MySQLBackupStatus>('api/mysql/backup/status')

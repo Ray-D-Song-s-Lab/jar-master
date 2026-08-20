@@ -22,6 +22,14 @@ func BinlogDir(setRoot string) string {
 	return filepath.Join(setRoot, "binlog")
 }
 
+func ManifestPath(setRoot string) string {
+	return filepath.Join(setRoot, "manifest.json")
+}
+
+func BinlogStagingDir(setRoot string) string {
+	return filepath.Join(setRoot, ".binlog-staging")
+}
+
 func NewSetID() string {
 	return commonutil.GetDateTagToSecond2()
 }

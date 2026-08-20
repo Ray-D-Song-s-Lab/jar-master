@@ -18,29 +18,35 @@ import (
 )
 
 type MySQLBackupConfigRequest struct {
-	Enabled                      bool
-	BackupDir                    string
-	FullIntervalDays             int
-	FullAtHour                   int
-	IncrementalIntervalMinutes   int
-	RetainFullSets               int
-	Compress                     bool
-	StopServiceOnRestore         bool
-	BinlogSourceDir              string
+	Enabled                    bool
+	BackupDir                  string
+	FullIntervalDays           int
+	FullAtHour                 int
+	IncrementalIntervalMinutes int
+	RetainFullSets             int
+	Compress                   bool
+	StopServiceOnRestore       bool
+	BinlogSourceDir            string
 }
 
 type MySQLBackupStatus struct {
-	Enabled           bool
-	Platform          string
-	BackupDir         string
-	Busy              bool
-	CurrentJob        string
-	JobMessage        string
-	LastError         string
-	LastFullAt        string
-	LastIncrementalAt string
-	DirSizeBytes      int64
+	Enabled                bool
+	Platform               string
+	BackupDir              string
+	Busy                   bool
+	CurrentJob             string
+	JobMessage             string
+	LastError              string
+	LastFullAt             string
+	LastIncrementalAt      string
+	DirSizeBytes           int64
+	BinlogHealthy          bool
+	BinlogAutoPurge        bool
+	BinlogRetentionSeconds int64
+	BinlogHealthMessage    string
 }
+
+const minWindowsBinlogRetentionSeconds int64 = 7 * 24 * 60 * 60
 
 func mysqlTarget() dbutil.Target {
 	return DatabaseTarget(chrootdb.MySQL)
@@ -48,18 +54,23 @@ func mysqlTarget() dbutil.Target {
 
 func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 	cfg := configutil.MySQLBackupConfig{
-		Enabled:                      req.Enabled,
-		BackupDir:                    req.BackupDir,
-		FullIntervalDays:             req.FullIntervalDays,
-		FullAtHour:                   req.FullAtHour,
-		IncrementalIntervalMinutes:   req.IncrementalIntervalMinutes,
-		RetainFullSets:               req.RetainFullSets,
-		Compress:                     req.Compress,
-		StopServiceOnRestore:         req.StopServiceOnRestore,
-		BinlogSourceDir:              req.BinlogSourceDir,
+		Enabled:                    req.Enabled,
+		BackupDir:                  req.BackupDir,
+		FullIntervalDays:           req.FullIntervalDays,
+		FullAtHour:                 req.FullAtHour,
+		IncrementalIntervalMinutes: req.IncrementalIntervalMinutes,
+		RetainFullSets:             req.RetainFullSets,
+		Compress:                   req.Compress,
+		StopServiceOnRestore:       req.StopServiceOnRestore,
+		BinlogSourceDir:            req.BinlogSourceDir,
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
+	}
+	if cfg.Enabled && mysqlbackuputil.PlatformName() == "windows" {
+		if err := mysqlbackuputil.RunBinlogHealthCheck(mysqlTarget(), minWindowsBinlogRetentionSeconds); err != nil {
+			return fmt.Errorf("无法启用 Windows 远程 binlog 备份: %w", err)
+		}
 	}
 	if err := configutil.UpdateMySQLBackupConfig(cfg); err != nil {
 		return err
@@ -88,6 +99,22 @@ func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 		LastFullAt:        lastFullAt,
 		LastIncrementalAt: lastIncAt,
 		DirSizeBytes:      size,
+	}
+	if status.Platform == "windows" {
+		health, err := dbutil.MySQLBinlogHealth(mysqlTarget())
+		if err != nil {
+			status.BinlogHealthMessage = "无法读取 MySQL binlog 保留策略: " + err.Error()
+		} else {
+			status.BinlogAutoPurge = health.AutoPurge
+			status.BinlogRetentionSeconds = health.RetentionSeconds
+			if !health.Enabled {
+				status.BinlogHealthMessage = "MySQL 未开启 binary log"
+			} else if health.AutoPurge && health.RetentionSeconds < minWindowsBinlogRetentionSeconds {
+				status.BinlogHealthMessage = "MySQL binlog 自动保留期不足 7 天，自动备份不可恢复"
+			} else {
+				status.BinlogHealthy = true
+			}
+		}
 	}
 	return status, nil
 }
@@ -200,6 +227,12 @@ func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig,
 	run.ToLSN = result.ToLSN
 	run.BinlogFile = result.BinlogFile
 	run.BinlogPosition = result.BinlogPosition
+	run.BinlogStartFile = result.BinlogStartFile
+	run.BinlogStartPosition = result.BinlogStartPosition
+	run.BinlogEndFile = result.BinlogEndFile
+	run.BinlogEndPosition = result.BinlogEndPosition
+	run.ManifestPath = result.ManifestPath
+	run.Checksum = result.Checksum
 	mysqlbackup.UpdateRun(*run)
 
 	set.FullCompletedAt = run.FinishedAt
@@ -248,6 +281,12 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 	run.ToLSN = result.ToLSN
 	run.BinlogFile = result.BinlogFile
 	run.BinlogPosition = result.BinlogPosition
+	run.BinlogStartFile = result.BinlogStartFile
+	run.BinlogStartPosition = result.BinlogStartPosition
+	run.BinlogEndFile = result.BinlogEndFile
+	run.BinlogEndPosition = result.BinlogEndPosition
+	run.ManifestPath = result.ManifestPath
+	run.Checksum = result.Checksum
 	mysqlbackup.UpdateRun(*run)
 
 	set.LastLSN = result.ToLSN

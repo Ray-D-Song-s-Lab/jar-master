@@ -7,10 +7,10 @@ import (
 )
 
 const (
-	SetStatusActive     = "active"
-	SetStatusCompleted  = "completed"
-	SetStatusRestoring  = "restoring"
-	SetStatusFailed     = "failed"
+	SetStatusActive    = "active"
+	SetStatusCompleted = "completed"
+	SetStatusRestoring = "restoring"
+	SetStatusFailed    = "failed"
 
 	RunTypeFull        = "full"
 	RunTypeIncremental = "incremental"
@@ -33,18 +33,24 @@ type Set struct {
 }
 
 type Run struct {
-	RunID          string
-	SetID          string
-	Type           string
-	Status         string
-	StartedAt      string
-	FinishedAt     string
-	Path           string
-	SizeBytes      int64
-	ErrorMsg       string
-	ToLSN          string
-	BinlogFile     string
-	BinlogPosition string
+	RunID               string
+	SetID               string
+	Type                string
+	Status              string
+	StartedAt           string
+	FinishedAt          string
+	Path                string
+	SizeBytes           int64
+	ErrorMsg            string
+	ToLSN               string
+	BinlogFile          string
+	BinlogPosition      string
+	BinlogStartFile     string
+	BinlogStartPosition string
+	BinlogEndFile       string
+	BinlogEndPosition   string
+	ManifestPath        string
+	Checksum            string
 }
 
 func InsertSet(entity *Set) {
