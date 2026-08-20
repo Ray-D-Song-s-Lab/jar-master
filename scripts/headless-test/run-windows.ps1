@@ -287,6 +287,10 @@ $backupList = Invoke-Api 'mysql/backup/list'
 $set = @($backupList.data.sets | Where-Object { $_.status -eq 'active' })[0]
 if (-not $set) { throw 'active full backup set was not recorded' }
 $setId = $set.setID
+# The on-disk directory is named after a timestamp tag, not the set ID, so the
+# recorded backupDir is the only reliable path to the set's artifacts.
+$setRoot = $set.backupDir
+if ([string]::IsNullOrWhiteSpace($setRoot)) { throw 'full backup set did not record a backup directory' }
 $runs = @($backupList.data.runs.PSObject.Properties[$setId].Value)
 $fullRun = @($runs | Where-Object { $_.type -eq 'full' -and $_.status -eq 'success' })[0]
 if (-not $fullRun -or [string]::IsNullOrWhiteSpace($fullRun.binlogFile) -or $fullRun.sizeBytes -le 0) { throw 'full backup record is incomplete' }
@@ -297,8 +301,8 @@ $backupList = Invoke-Api 'mysql/backup/list'
 $runs = @($backupList.data.runs.PSObject.Properties[$setId].Value)
 $incrementalRun = @($runs | Where-Object { $_.type -eq 'incremental' -and $_.status -eq 'success' })[0]
 if (-not $incrementalRun -or [string]::IsNullOrWhiteSpace($incrementalRun.checksum)) { throw 'incremental binlog archive was not recorded' }
-$manifest = Join-Path $MySQLBackupDir "sets\$setId\manifest.json"
-if (-not (Test-Path $manifest) -or -not (Get-ChildItem (Join-Path $MySQLBackupDir "sets\$setId\binlog") -File -ErrorAction SilentlyContinue)) { throw 'Windows backup manifest or binlog archive is missing' }
+$manifest = Join-Path $setRoot 'manifest.json'
+if (-not (Test-Path $manifest) -or -not (Get-ChildItem (Join-Path $setRoot 'binlog') -File -ErrorAction SilentlyContinue)) { throw "Windows backup manifest or binlog archive is missing (set root: $setRoot)" }
 $status = Invoke-Api 'mysql/backup/status'
 if (-not $status.data.binlogHealthy) { throw "Windows binlog health check failed: $($status.data.binlogHealthMessage)" }
 
@@ -307,7 +311,7 @@ Assert-ApiError 'mysql/backup/restore' @{ setId = $setId; confirmPassword = 'wro
 Invoke-Api 'mysql/backup/restore' @{ setId = $setId; confirmPassword = $AdminPassword; pointInTime = '' } | Out-Null
 if ((Invoke-MySQL 'SELECT GROUP_CONCAT(CONCAT(id, ":", value_text) ORDER BY id SEPARATOR ",") FROM ci_backup.records;') -ne '1:baseline,2:incremental') { throw 'Windows restore did not reproduce the full and incremental state' }
 Invoke-Api 'mysql/backup/delete' @{ setId = $setId } | Out-Null
-if (Test-Path (Join-Path $MySQLBackupDir "sets\$setId")) { throw 'Windows backup directory was not deleted' }
+if (Test-Path $setRoot) { throw 'Windows backup directory was not deleted' }
 
 $helloJar = Join-Path $Root 'scripts/headless-test/fixtures/hello.jar'
 if (-not (Test-Path $helloJar)) { throw "missing hello.jar fixture: $helloJar" }
