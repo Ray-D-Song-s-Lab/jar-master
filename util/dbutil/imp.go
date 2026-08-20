@@ -249,14 +249,30 @@ func BinaryLogs(target Target) ([]string, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	// The column count depends on the server version: MySQL 8 adds Encrypted
+	// next to Log_name and File_size. Only the first column is needed, so scan
+	// whatever else the server returns into throwaway destinations.
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	if len(columns) == 0 {
+		return nil, errors.New("SHOW BINARY LOGS 未返回任何列")
+	}
 	var logs []string
 	for rows.Next() {
-		var name string
-		var size sql.NullInt64
-		if err := rows.Scan(&name, &size); err != nil {
+		var name sql.NullString
+		dest := make([]any, len(columns))
+		dest[0] = &name
+		for index := 1; index < len(columns); index++ {
+			dest[index] = new(sql.RawBytes)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
-		logs = append(logs, name)
+		if strings.TrimSpace(name.String) != "" {
+			logs = append(logs, name.String)
+		}
 	}
 	return logs, rows.Err()
 }
