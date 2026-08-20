@@ -3,8 +3,12 @@
 package mysqlbackuputil
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -14,71 +18,7 @@ import (
 	"jarmaster-go/util/fileutil"
 )
 
-const xtrabackupToolName = "percona-xtrabackup"
-
-const pxbParallelism = 4
-
-func PlatformName() string {
-	return "linux"
-}
-
-func xtrabackupBin() (string, error) {
-	extracted := filepath.Join("run", "tools", xtrabackupToolName, "xtrabackup")
-	if _, err := os.Stat(extracted); err == nil {
-		return extracted, nil
-	}
-	// tarball may place binary in bin/
-	alt := filepath.Join("run", "tools", xtrabackupToolName, "bin", "xtrabackup")
-	if _, err := os.Stat(alt); err == nil {
-		return alt, nil
-	}
-	if path, err := execLookPathImpl("xtrabackup"); err == nil {
-		return path, nil
-	}
-	return "", fmt.Errorf("未找到 xtrabackup，请执行 task fetch-xtrabackup-res")
-}
-
-func EnsureXtrabackupTool(logFn func(string)) error {
-	if _, err := xtrabackupBin(); err == nil {
-		return nil
-	}
-	bundleCandidates := []string{
-		filepath.Join("run", "resources", xtrabackupToolName, "linux-amd64.tar.gz"),
-		filepath.Join("resources", xtrabackupToolName, "linux-amd64.tar.gz"),
-	}
-	var bundle string
-	for _, c := range bundleCandidates {
-		if _, statErr := os.Stat(c); statErr == nil {
-			bundle = c
-			break
-		}
-	}
-	if bundle == "" {
-		return fmt.Errorf("未找到 xtrabackup 安装包")
-	}
-	dest := filepath.Join("run", "tools", xtrabackupToolName)
-	if logFn != nil {
-		logFn("解压 Percona XtraBackup 工具包…")
-	}
-	_ = os.RemoveAll(dest)
-	if err := fileutil.InitFolderPath(dest); err != nil {
-		return err
-	}
-	return runCommand(logFn, "tar", "-xzf", bundle, "-C", dest)
-}
-
-func connectionArgs(target dbutil.Target) []string {
-	host := target.Host
-	if host == "" {
-		host = "127.0.0.1"
-	}
-	return []string{
-		"--host=" + host,
-		"--port=" + target.Port,
-		"--user=" + target.User,
-		"--password=" + target.Password,
-	}
-}
+func PlatformName() string { return "linux" }
 
 type BackupResult struct {
 	Path                string
@@ -94,140 +34,99 @@ type BackupResult struct {
 	Checksum            string
 }
 
-// RunBinlogHealthCheck is only enforced by the Windows remote archive mode.
+type pxbCLIResult struct {
+	Path           string `json:"path"`
+	SizeBytes      int64  `json:"sizeBytes"`
+	ToLSN          string `json:"toLSN"`
+	BinlogFile     string `json:"binlogFile"`
+	BinlogPosition string `json:"binlogPosition"`
+}
+
+var pxbCommandRunner = runPXBCommand
+
+func pxbCLIPath() string {
+	return filepath.Join(chrootdb.MySQL.InstallPath(), "bin", "chroot-mysql-pxb")
+}
+
+func pxbCommonArgs(target dbutil.Target, setRoot string) []string {
+	return []string{
+		"--rootfs", filepath.Join(chrootdb.MySQL.InstallPath(), "rootfs"),
+		"--data-dir", chrootdb.MySQL.DataPath(),
+		"--credentials-file", chrootdb.MySQL.CredentialsPath,
+		"--backup-dir", setRoot,
+		"--host", target.Host,
+		"--port", target.Port,
+		"--user", target.User,
+	}
+}
+
+func runPXBCommand(logFn func(string), args ...string) (pxbCLIResult, error) {
+	cmd := exec.Command(pxbCLIPath(), args...)
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return pxbCLIResult{}, err
+	}
+	if err := cmd.Start(); err != nil {
+		return pxbCLIResult{}, err
+	}
+	scanner := bufio.NewScanner(stderr)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		if line := strings.TrimSpace(scanner.Text()); line != "" && logFn != nil {
+			logFn(line)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		_ = cmd.Wait()
+		return pxbCLIResult{}, err
+	}
+	if err := cmd.Wait(); err != nil {
+		return pxbCLIResult{}, err
+	}
+	var result pxbCLIResult
+	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &result); err != nil {
+		return pxbCLIResult{}, fmt.Errorf("chroot-mysql-pxb returned invalid JSON: %w", err)
+	}
+	return result, nil
+}
+
 func RunBinlogHealthCheck(_ dbutil.Target, _ int64) error { return nil }
 
 func RunFullBackup(target dbutil.Target, setRoot string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
-	if err := EnsureXtrabackupTool(logFn); err != nil {
-		return BackupResult{}, err
-	}
-	bin, err := xtrabackupBin()
-	if err != nil {
-		return BackupResult{}, err
-	}
-	fullDir := FullDir(setRoot)
-	if err := fileutil.InitFolderPath(fullDir); err != nil {
-		return BackupResult{}, err
-	}
-	metadataDir := PXBMetadataDir(fullDir)
-	if err := fileutil.InitFolderPath(metadataDir); err != nil {
-		return BackupResult{}, err
-	}
-	args := pxbBackupArgs([]string{"--backup", "--target-dir=" + fullDir, "--extra-lsndir=" + metadataDir}, compress, throttleMBps)
-	args = append(args, connectionArgs(target)...)
-	if err := runCommand(logFn, bin, args...); err != nil {
-		return BackupResult{}, err
-	}
-	return finalizePXBBackup(fullDir, metadataDir, setRoot, target, logFn)
-}
-
-func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
-	if err := EnsureXtrabackupTool(logFn); err != nil {
-		return BackupResult{}, err
-	}
-	bin, err := xtrabackupBin()
-	if err != nil {
-		return BackupResult{}, err
-	}
-	incDir := IncrementalDir(setRoot, runID)
-	if err := fileutil.InitFolderPath(incDir); err != nil {
-		return BackupResult{}, err
-	}
-	metadataDir := PXBMetadataDir(incDir)
-	if err := fileutil.InitFolderPath(metadataDir); err != nil {
-		return BackupResult{}, err
-	}
-	baseMetadataDir := PXBMetadataDir(baseDir)
-	if _, err := os.Stat(filepath.Join(baseMetadataDir, "xtrabackup_checkpoints")); err != nil {
-		// Backups created before compressed PXB support keep metadata in the
-		// backup directory itself.
-		baseMetadataDir = baseDir
-	}
-	args := pxbBackupArgs([]string{
-		"--backup",
-		"--incremental",
-		"--target-dir=" + incDir,
-		"--incremental-basedir=" + baseMetadataDir,
-		"--extra-lsndir=" + metadataDir,
-	}, compress, throttleMBps)
-	args = append(args, connectionArgs(target)...)
-	if err := runCommand(logFn, bin, args...); err != nil {
-		return BackupResult{}, err
-	}
-	return finalizePXBBackup(incDir, metadataDir, setRoot, target, logFn)
-}
-
-// PXBThrottleChunks converts the user-facing approximate MB/s limit to the
-// xtrabackup --throttle unit (one 10 MB chunk per second).
-func PXBThrottleChunks(mbps int) int {
-	if mbps <= 0 {
-		return 0
-	}
-	return mbps / 10
-}
-
-func pxbBackupArgs(args []string, compress bool, throttleMBps int) []string {
-	args = append(args, fmt.Sprintf("--parallel=%d", pxbParallelism))
+	args := append(pxbCommonArgs(target, setRoot), "--throttle-mbps", fmt.Sprint(throttleMBps))
 	if compress {
 		args = append(args, "--compress")
 	}
-	if chunks := PXBThrottleChunks(throttleMBps); chunks > 0 {
-		args = append(args, fmt.Sprintf("--throttle=%d", chunks))
-	}
-	return args
-}
-
-func pxbPrepareArgs(args ...string) []string {
-	return append(args, fmt.Sprintf("--parallel=%d", pxbParallelism))
-}
-
-func decompressPXBChain(setRoot string, compressed bool, decompress func(string) error) error {
-	if !compressed {
-		return nil
-	}
-	if err := decompress(FullDir(setRoot)); err != nil {
-		return err
-	}
-	incrementalRoot := filepath.Join(setRoot, "incremental")
-	entries, err := os.ReadDir(incrementalRoot)
+	result, err := pxbCommandRunner(logFn, append(args, "backup-full")...)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
+		return BackupResult{}, err
 	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			if err := decompress(filepath.Join(incrementalRoot, entry.Name())); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return finalizePXBResult(result, FullDir(setRoot), setRoot, target, logFn), nil
 }
 
-func finalizePXBBackup(backupDir, metadataDir, setRoot string, target dbutil.Target, logFn func(string)) (BackupResult, error) {
-	checkpoint, err := ParseCheckpoint(filepath.Join(metadataDir, "xtrabackup_checkpoints"))
-	toLSN := ""
-	if err == nil {
-		toLSN = checkpoint.ToLSN
+func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
+	baseRunID := "full"
+	if filepath.Clean(baseDir) != filepath.Clean(FullDir(setRoot)) {
+		baseRunID = filepath.Base(baseDir)
 	}
-	binlog, err := ParseBinlogInfo(filepath.Join(metadataDir, "xtrabackup_binlog_info"))
-	binlogFile, binlogPos := "", ""
-	if err == nil {
-		binlogFile, binlogPos = binlog.File, binlog.Position
+	args := append(pxbCommonArgs(target, setRoot), "--throttle-mbps", fmt.Sprint(throttleMBps))
+	if compress {
+		args = append(args, "--compress")
 	}
-	if syncErr := syncBinlogFiles(setRoot, target, logFn); syncErr != nil && logFn != nil {
-		logFn("同步 binlog 警告: " + syncErr.Error())
+	result, err := pxbCommandRunner(logFn, append(args, "--run-id", runID, "--base-run-id", baseRunID, "backup-incremental")...)
+	if err != nil {
+		return BackupResult{}, err
 	}
-	size, _ := DirSize(backupDir)
-	return BackupResult{
-		Path:           backupDir,
-		SizeBytes:      size,
-		ToLSN:          toLSN,
-		BinlogFile:     binlogFile,
-		BinlogPosition: binlogPos,
-	}, nil
+	return finalizePXBResult(result, IncrementalDir(setRoot, runID), setRoot, target, logFn), nil
+}
+
+func finalizePXBResult(result pxbCLIResult, hostPath, setRoot string, target dbutil.Target, logFn func(string)) BackupResult {
+	if err := syncBinlogFiles(setRoot, target, logFn); err != nil && logFn != nil {
+		logFn("同步 binlog 警告: " + err.Error())
+	}
+	return BackupResult{Path: hostPath, SizeBytes: result.SizeBytes, ToLSN: result.ToLSN, BinlogFile: result.BinlogFile, BinlogPosition: result.BinlogPosition}
 }
 
 func syncBinlogFiles(setRoot string, target dbutil.Target, logFn func(string)) error {
@@ -245,13 +144,7 @@ func syncBinlogFiles(setRoot string, target dbutil.Target, logFn func(string)) e
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() {
-			continue
-		}
-		if !strings.HasPrefix(name, "mysql-bin") && !strings.Contains(name, "bin.") {
-			continue
-		}
-		if strings.HasSuffix(name, ".index") {
+		if entry.IsDir() || (!strings.HasPrefix(name, "mysql-bin") && !strings.Contains(name, "bin.")) || strings.HasSuffix(name, ".index") {
 			continue
 		}
 		if logFn != nil {
@@ -276,47 +169,13 @@ func binlogSourceDir(target dbutil.Target) (string, error) {
 }
 
 func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, stopService bool, compressed bool, logFn func(string)) error {
-	if err := EnsureXtrabackupTool(logFn); err != nil {
-		return err
-	}
-	bin, err := xtrabackupBin()
-	if err != nil {
-		return err
-	}
-	fullDir := FullDir(setRoot)
-	incrementalRoot := filepath.Join(setRoot, "incremental")
-	if err := decompressPXBChain(setRoot, compressed, func(dir string) error {
-		if logFn != nil {
-			logFn("解压备份: " + filepath.Base(dir))
-		}
-		return runCommand(logFn, bin, pxbPrepareArgs("--decompress", "--target-dir="+dir)...)
-	}); err != nil {
-		return err
-	}
-	if logFn != nil {
-		logFn("准备全量备份…")
-	}
-	if err := runCommand(logFn, bin, pxbPrepareArgs("--prepare", "--apply-log-only", "--target-dir="+fullDir)...); err != nil {
-		return err
-	}
-	if entries, err := os.ReadDir(incrementalRoot); err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			incDir := filepath.Join(incrementalRoot, entry.Name())
-			if logFn != nil {
-				logFn("准备增量: " + entry.Name())
-			}
-			if err := runCommand(logFn, bin, pxbPrepareArgs("--prepare", "--apply-log-only", "--target-dir="+fullDir, "--incremental-dir="+incDir)...); err != nil {
-				return err
-			}
+	args := pxbCommonArgs(target, setRoot)
+	if compressed {
+		if _, err := pxbCommandRunner(logFn, append(args, "decompress")...); err != nil {
+			return err
 		}
 	}
-	if logFn != nil {
-		logFn("最终 prepare…")
-	}
-	if err := runCommand(logFn, bin, pxbPrepareArgs("--prepare", "--target-dir="+fullDir)...); err != nil {
+	if _, err := pxbCommandRunner(logFn, append(args, "prepare")...); err != nil {
 		return err
 	}
 	cfg := configutil.GetMySQLBackupConfig()
@@ -338,7 +197,7 @@ func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, sto
 	if err := clearDirContents(dataPath); err != nil {
 		return err
 	}
-	if err := runCommand(logFn, bin, pxbPrepareArgs("--copy-back", "--target-dir="+fullDir, "--datadir="+dataPath)...); err != nil {
+	if _, err := pxbCommandRunner(logFn, append(args, "copy-back")...); err != nil {
 		return err
 	}
 	if strings.TrimSpace(pointInTime) != "" {
@@ -358,7 +217,6 @@ func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, sto
 }
 
 func applyBinlogPITR(target dbutil.Target, setRoot, pointInTime string, logFn func(string)) error {
-	binlogDir := BinlogDir(setRoot)
 	mysqlBin, err := mysqlClientBin()
 	if err != nil {
 		return err
@@ -367,7 +225,7 @@ func applyBinlogPITR(target dbutil.Target, setRoot, pointInTime string, logFn fu
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(binlogDir)
+	entries, err := os.ReadDir(BinlogDir(setRoot))
 	if err != nil {
 		return err
 	}
@@ -375,13 +233,11 @@ func applyBinlogPITR(target dbutil.Target, setRoot, pointInTime string, logFn fu
 		if entry.IsDir() || strings.HasSuffix(entry.Name(), ".index") {
 			continue
 		}
-		path := filepath.Join(binlogDir, entry.Name())
+		path := filepath.Join(BinlogDir(setRoot), entry.Name())
 		if logFn != nil {
 			logFn("应用 binlog PITR: " + entry.Name())
 		}
-		shell := fmt.Sprintf("%s --stop-datetime=%s %s | %s -h%s -P%s -u%s -p%s",
-			mysqlbinlog, pointInTime, path,
-			mysqlBin, target.Host, target.Port, target.User, target.Password)
+		shell := fmt.Sprintf("%s --stop-datetime=%s %s | %s -h%s -P%s -u%s -p%s", mysqlbinlog, pointInTime, path, mysqlBin, target.Host, target.Port, target.User, target.Password)
 		if err := runCommand(logFn, "bash", "-c", shell); err != nil {
 			return err
 		}
@@ -400,9 +256,7 @@ func clearDirContents(dir string) error {
 			if err := os.RemoveAll(path); err != nil {
 				return err
 			}
-			continue
-		}
-		if err := os.Remove(path); err != nil {
+		} else if err := os.Remove(path); err != nil {
 			return err
 		}
 	}
@@ -410,8 +264,7 @@ func clearDirContents(dir string) error {
 }
 
 func mysqlClientBin() (string, error) {
-	prefix := chrootdb.MySQL.InstallPath()
-	candidate := filepath.Join(prefix, "rootfs", "usr", "bin", "mysql")
+	candidate := filepath.Join(chrootdb.MySQL.InstallPath(), "rootfs", "usr", "bin", "mysql")
 	if _, err := os.Stat(candidate); err == nil {
 		return candidate, nil
 	}
@@ -419,8 +272,7 @@ func mysqlClientBin() (string, error) {
 }
 
 func mysqlbinlogBin() (string, error) {
-	prefix := chrootdb.MySQL.InstallPath()
-	candidate := filepath.Join(prefix, "rootfs", "usr", "bin", "mysqlbinlog")
+	candidate := filepath.Join(chrootdb.MySQL.InstallPath(), "rootfs", "usr", "bin", "mysqlbinlog")
 	if _, err := os.Stat(candidate); err == nil {
 		return candidate, nil
 	}
