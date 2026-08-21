@@ -221,7 +221,7 @@ func PostgreSQLBackupHealth(target Target) (PostgresBackupHealth, error) {
 	}
 	var health PostgresBackupHealth
 	health.MajorVersion = major / 10000
-	if err := db.QueryRowContext(ctx, "SELECT current_setting('wal_level'), current_setting('archive_mode'), current_setting('archive_command'), current_setting('summarize_wal'), current_setting('wal_summary_keep_time'), current_setting('max_wal_senders')::bigint, current_setting('max_replication_slots')::bigint").Scan(&health.WalLevel, &health.ArchiveMode, &health.ArchiveCommand, &health.SummarizeWAL, &health.WALSummaryKeepTime, &health.MaxWALSenders, &health.MaxReplicationSlots); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT current_setting('wal_level'), current_setting('archive_mode'), current_setting('archive_command'), current_setting('summarize_wal')::boolean, current_setting('wal_summary_keep_time'), current_setting('max_wal_senders')::bigint, current_setting('max_replication_slots')::bigint").Scan(&health.WalLevel, &health.ArchiveMode, &health.ArchiveCommand, &health.SummarizeWAL, &health.WALSummaryKeepTime, &health.MaxWALSenders, &health.MaxReplicationSlots); err != nil {
 		return PostgresBackupHealth{}, err
 	}
 	var failedCount, archivedCount sql.NullInt64
