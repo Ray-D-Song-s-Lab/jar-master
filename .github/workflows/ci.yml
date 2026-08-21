@@ -34,3 +34,56 @@ jobs:
       - name: Fetch runtime resources required by Go tests
         run: task fetch-runtime-resources
       - run: go test ./...
+
+  cursor-autofix:
+    needs: [check]
+    if: failure() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: cursor-autofix-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: go-task/setup-task@v1
+        with:
+          version: 3.x
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+
+      - name: Install Cursor CLI
+        run: |
+          curl https://cursor.com/install -fsS | bash
+          echo "$HOME/.cursor/bin" >> $GITHUB_PATH
+
+      - name: Fix CI failure
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          agent -p --force " \
+            CI failed on pull request #${{ github.event.pull_request.number }}. \
+            Failed workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. \
+            Read the failing job logs, identify the root cause, and apply the smallest safe fix. \
+            Verify with: pnpm --dir web build, pnpm --dir web check, task fetch-runtime-resources, go test ./... \
+            Do not modify .github/workflows or CI configuration to bypass failures. \
+            If you cannot confidently fix the issue, explain why in a PR comment instead of pushing speculative changes. \
+            Otherwise commit and push the fix to the current branch (${{ github.head_ref }}). \
+          "
