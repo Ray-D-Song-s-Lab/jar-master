@@ -201,7 +201,7 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	if err := os.MkdirAll(setRoot, 0750); err != nil {
 		return err
 	}
-	set := &postgresbackup.Set{StartedAt: time.Now().Format(time.RFC3339), Status: postgresbackup.SetStatusActive, BackupDir: setRoot}
+	set := &postgresbackup.Set{SetID: setID, StartedAt: time.Now().Format(time.RFC3339), Status: postgresbackup.SetStatusActive, BackupDir: setRoot}
 	postgresbackup.InsertSet(set)
 	run := &postgresbackup.Run{SetID: set.SetID, Type: postgresbackup.RunTypeFull, Status: postgresbackup.RunStatusRunning, StartedAt: time.Now().Format(time.RFC3339)}
 	postgresbackup.InsertRun(run)
