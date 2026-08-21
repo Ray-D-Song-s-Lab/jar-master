@@ -452,6 +452,12 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	dataCluster := filepath.Join(chrootdb.Postgres.DataPath(), "data")
 	recoveryConf := recoveryConfPath(dataCluster)
 	oldAutoConf, oldAutoConfErr := os.ReadFile(recoveryConf)
+	preservedConfigs := make(map[string][]byte)
+	for _, name := range []string{"postgresql.conf", "pg_hba.conf", "pg_ident.conf"} {
+		if data, readErr := os.ReadFile(filepath.Join(dataCluster, name)); readErr == nil {
+			preservedConfigs[name] = data
+		}
+	}
 	if logFn != nil {
 		logFn("替换 PostgreSQL cluster 数据目录…")
 	}
@@ -460,6 +466,16 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	}
 	if err := copyFolderPreserve(output, dataCluster); err != nil {
 		return err
+	}
+	for name, data := range preservedConfigs {
+		path := filepath.Join(dataCluster, name)
+		if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				return fmt.Errorf("恢复 PostgreSQL 配置文件 %s 失败: %w", name, err)
+			}
+		} else if statErr != nil {
+			return statErr
+		}
 	}
 	if err := restoreTablespaces(output, restoreRoot, tablespaces); err != nil {
 		return err
