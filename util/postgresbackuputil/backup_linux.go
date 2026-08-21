@@ -397,10 +397,16 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	if len(chain) == 0 || chain[0] != FullDir(SetRoot(backupDir, setID)) {
 		return errors.New("恢复链必须从当前备份集 full 开始")
 	}
+	recoveryTargetTime := ""
 	if pointInTime != "" {
-		if _, err := time.Parse(time.RFC3339, pointInTime); err != nil {
+		parsedPointInTime, err := time.Parse(time.RFC3339, pointInTime)
+		if err != nil {
 			return fmt.Errorf("PITR 时间必须是 RFC3339: %w", err)
 		}
+		// PostgreSQL accepts a timestamp with a space and timezone offset in
+		// recovery_target_time, but rejects the RFC3339 T/Z spelling supplied by
+		// the API. Normalize to UTC before writing postgresql.auto.conf.
+		recoveryTargetTime = parsedPointInTime.UTC().Format("2006-01-02 15:04:05.999999+00")
 	}
 	restoreRoot := RestoreDir(SetRoot(backupDir, setID), fmt.Sprint(time.Now().UnixNano()))
 	output := filepath.Join(restoreRoot, "cluster")
@@ -499,10 +505,10 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	}
 	restoreCommand := "/var/lib/postgresql/wal-archive/%f"
 	conf := fmt.Sprintf("restore_command = 'cp %s %%p'\nrecovery_target_action = 'promote'\n", restoreCommand)
-	if pointInTime == "" {
+	if recoveryTargetTime == "" {
 		conf += "recovery_target = 'immediate'\n"
 	} else {
-		conf += "recovery_target_time = '" + strings.ReplaceAll(pointInTime, "'", "''") + "'\n"
+		conf += "recovery_target_time = '" + recoveryTargetTime + "'\n"
 	}
 	if err := os.WriteFile(recoveryConf, []byte(conf), 0600); err != nil {
 		return err
