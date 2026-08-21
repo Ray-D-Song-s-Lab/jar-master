@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Form, InputGroup, Modal, ProgressBar, Stack } from 'react-bootstrap'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { SingleSelect } from '../shared/multi-select.tsx'
 import { useToast } from '../shared/use-toast.ts'
@@ -34,7 +34,15 @@ function UploadButton({ accept, onUpload }: { accept: string; onUpload: (file: F
 
 function LogModal({ projectID, onClose }: { projectID: string; onClose: () => void }) {
   const [refresh, setRefresh] = useState(true)
+  const logRef = useRef<HTMLPreElement>(null)
   const logQuery = useQuery({ queryKey: ['deployment-log', projectID], queryFn: () => getRunningLog(projectID), refetchInterval: refresh ? 1_000 : false })
+
+  useEffect(() => {
+    if (logQuery.data !== undefined && logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight
+    }
+  }, [logQuery.data])
+
   return (
     <Modal show onHide={onClose} size="xl">
       <Modal.Header closeButton><Modal.Title>运行日志</Modal.Title></Modal.Header>
@@ -43,7 +51,7 @@ function LogModal({ projectID, onClose }: { projectID: string; onClose: () => vo
           <span>自动刷新</span>
           <Form.Check type="switch" checked={refresh} onChange={event => setRefresh(event.target.checked)} />
         </Stack>
-        {logQuery.error ? <Alert variant="danger">{logQuery.error.message}</Alert> : <pre className="log-output small text-white bg-dark p-3 mb-0">{logQuery.data}</pre>}
+        {logQuery.error ? <Alert variant="danger">{logQuery.error.message}</Alert> : <pre ref={logRef} className="log-output small text-white bg-dark p-3 mb-0">{logQuery.data}</pre>}
       </Modal.Body>
     </Modal>
   )
