@@ -615,7 +615,7 @@ func chownPostgresTree(root string) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		return os.Chown(path, uid, gid)
+		return os.Lchown(path, uid, gid)
 	})
 }
 
