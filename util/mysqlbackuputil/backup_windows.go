@@ -471,7 +471,7 @@ func applyManifestBinlogs(setRoot string, manifest BackupManifest, pointInTime, 
 			logFn("应用 binlog: " + item.Name)
 		}
 		args := []string{}
-		if index == 0 {
+		if index == 0 && item.Name == manifest.Baseline.File {
 			args = append(args, "--start-position="+manifest.Baseline.Position)
 		}
 		if strings.TrimSpace(pointInTime) != "" {

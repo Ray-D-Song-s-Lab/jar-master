@@ -50,6 +50,9 @@ NGINX_CERTS="/etc/chroot-nginx-test-$TEST_ID/certs"
 NGINX_WWW="/var/lib/chroot-nginx-test-$TEST_ID/www"
 NGINX_LOG="/var/log/chroot-nginx-test-$TEST_ID"
 MYSQL_BACKUP_DIR="/var/lib/jarmaster-mysql-backups-$TEST_ID"
+PG_DATA_ROOT="/var/lib/chroot-pg-test-$TEST_ID"
+PG_BACKUP_DIR="/var/lib/jarmaster-pg-backups-$TEST_ID"
+PG_TABLESPACE_DIR="/var/lib/jarmaster-pg-tablespace-$TEST_ID"
 ADMIN_PASSWORD='abcd@1234'
 API_BASE='http://127.0.0.1:18555/api'
 AUTH_COOKIE="/tmp/jarmaster-headless-$TEST_ID.cookies"
@@ -319,6 +322,12 @@ jq -e '.version == 2 and .format == "logical" and .source.host == "127.0.0.1"' "
 
 mysql_exec 'INSERT INTO ci_logical.records VALUES (2, "incremental"); FLUSH LOGS;'
 api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+jq -e '.archivedFiles | length >= 1' "$LOGICAL_SET_ROOT/manifest.json" >/dev/null || {
+  echo "logical incremental did not archive any binlog files" >&2
+  cat "$LOGICAL_SET_ROOT/manifest.json" >&2
+  exit 1
+}
+sleep 1
 PITR_TARGET="$(mysql_exec 'SELECT DATE_FORMAT(NOW(), "%Y-%m-%d %H:%i:%s")')"
 sleep 2
 mysql_exec 'INSERT INTO ci_logical.records VALUES (3, "pitr-after"); FLUSH LOGS;'
@@ -334,9 +343,6 @@ api_expect_ok 'mysql/backup/delete' "$(jq -nc --arg set_id "$LOGICAL_SET_ID" '{s
 [[ ! -e "$LOGICAL_SET_ROOT" ]] || { echo 'logical backup directory was not deleted' >&2; exit 1; }
 
 PG_PORT="$(random_port)"
-PG_DATA_ROOT="/var/lib/chroot-pg-test-$TEST_ID"
-PG_BACKUP_DIR="/var/lib/jarmaster-pg-backups-$TEST_ID"
-PG_TABLESPACE_DIR="/var/lib/jarmaster-pg-tablespace-$TEST_ID"
 run_step "install postgres" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install postgres \
     --install-path '$PG_PREFIX' \
