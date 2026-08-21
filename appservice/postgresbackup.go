@@ -1,8 +1,11 @@
 package appservice
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,11 +17,13 @@ import (
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/dbutil"
 	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/mysqlbackuputil"
 	"jarmaster-go/util/postgresbackuputil"
 )
 
 type PostgresBackupConfigRequest struct {
+	Mode                       string
 	Enabled                    bool
 	BackupDir                  string
 	FullIntervalDays           int
@@ -30,6 +35,9 @@ type PostgresBackupConfigRequest struct {
 
 type PostgresBackupStatus struct {
 	Enabled                    bool
+	Mode                       string
+	EffectiveMode              string
+	Remote                     bool
 	Platform                   string
 	BackupDir                  string
 	Busy                       bool
@@ -51,6 +59,24 @@ type PostgresBackupStatus struct {
 	IncrementalIntervalMinutes int
 	RetainFullSets             int
 	StopServiceOnRestore       bool
+	ManualRestoreOnly          bool
+}
+
+// PostgresBackupTargetMismatch is returned before a restore when the source
+// cluster does not match the currently configured PostgreSQL target.
+type PostgresBackupTargetMismatch = postgresbackuputil.BackupTargetMismatch
+
+// PostgresManualRestoreError tells the UI that the backup is valid but cannot
+// safely replace a cluster controlled by this process (remote/Windows).
+type PostgresManualRestoreError struct {
+	Source           postgresbackuputil.BackupSource
+	Current          postgresbackuputil.BackupSource
+	BundlePath       string
+	InstructionsPath string
+}
+
+func (e *PostgresManualRestoreError) Error() string {
+	return "该 PostgreSQL 备份需要下载恢复包并在目标服务器手工恢复"
 }
 
 var postgresWALSyncState struct {
@@ -78,6 +104,7 @@ func postgresTarget() dbutil.Target { return DatabaseTarget(chrootdb.Postgres) }
 
 func SavePostgresBackupConfig(req PostgresBackupConfigRequest) error {
 	cfg := configutil.PostgresBackupConfig{
+		Mode:                       req.Mode,
 		Enabled:                    req.Enabled,
 		BackupDir:                  req.BackupDir,
 		FullIntervalDays:           req.FullIntervalDays,
@@ -86,7 +113,7 @@ func SavePostgresBackupConfig(req PostgresBackupConfigRequest) error {
 		RetainFullSets:             req.RetainFullSets,
 		StopServiceOnRestore:       req.StopServiceOnRestore,
 	}.WithDefaultsFor("run/backups/postgres")
-	if err := cfg.Validate(); err != nil {
+	if err := cfg.ValidatePostgres(); err != nil {
 		return err
 	}
 	if cfg.Enabled {
@@ -110,6 +137,9 @@ func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
 	lastErr := state.LastErrorFor("postgres-")
 	status := PostgresBackupStatus{
 		Enabled:                    cfg.Enabled,
+		Mode:                       cfg.Mode,
+		EffectiveMode:              string(postgresbackuputil.ModePhysical),
+		Remote:                     postgresbackuputil.IsRemoteTarget(postgresTarget()),
 		Platform:                   postgresbackuputil.PlatformName(),
 		BackupDir:                  cfg.BackupDir,
 		Busy:                       busy,
@@ -123,6 +153,7 @@ func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
 		RetainFullSets:             cfg.RetainFullSets,
 		StopServiceOnRestore:       cfg.StopServiceOnRestore,
 	}
+	status.ManualRestoreOnly = status.Remote || status.Platform == "windows"
 	if run, err := postgresbackup.LastSuccessfulRunByType(postgresbackup.RunTypeFull); err == nil && run != nil {
 		status.LastFullAt = run.FinishedAt
 	}
@@ -201,7 +232,25 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	if err := os.MkdirAll(setRoot, 0750); err != nil {
 		return err
 	}
-	set := &postgresbackup.Set{SetID: setID, StartedAt: time.Now().Format(time.RFC3339), Status: postgresbackup.SetStatusActive, BackupDir: setRoot}
+	configuredMode, err := postgresbackuputil.NormalizeMode(cfg.Mode)
+	if err != nil {
+		return err
+	}
+	if _, err := postgresbackuputil.ResolveMode(string(configuredMode)); err != nil {
+		return err
+	}
+	serverVersion, err := dbutil.PostgreSQLServerVersion(target)
+	if err != nil {
+		return fmt.Errorf("读取 PostgreSQL 服务端版本失败: %w", err)
+	}
+	manualRestore := postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows"
+	set := &postgresbackup.Set{
+		SetID: setID, StartedAt: time.Now().Format(time.RFC3339), Status: postgresbackup.SetStatusActive,
+		Mode: string(configuredMode), Format: "physical", BackupDir: setRoot,
+		SourceHost: target.Host, SourcePort: target.Port, SourceUser: target.User,
+		SourceTLSMode: postgresbackuputil.TargetTLSMode(target.TLSMode), ServerVersion: serverVersion,
+		ManualRestore: manualRestore,
+	}
 	postgresbackup.InsertSet(set)
 	run := &postgresbackup.Run{SetID: set.SetID, Type: postgresbackup.RunTypeFull, Status: postgresbackup.RunStatusRunning, StartedAt: time.Now().Format(time.RFC3339)}
 	postgresbackup.InsertRun(run)
@@ -209,7 +258,7 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	if err != nil {
 		return finishPostgresRun(run, set, err)
 	}
-	mappings, err := postgresTablespaceMappings(setRoot, run.RunID, tablespaces)
+	mappings, err := postgresTablespaceMappings(target, setRoot, run.RunID, tablespaces)
 	if err != nil {
 		return finishPostgresRun(run, set, err)
 	}
@@ -217,13 +266,23 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	if err != nil {
 		return finishPostgresRun(run, set, err)
 	}
+	manifest := postgresbackuputil.NewBackupManifest(postgresbackuputil.PlatformName(), "physical", target, result.SystemIdentifier, result.ReplicationSlot, serverVersion)
+	manifest.Recovery.Manual = manualRestore
+	manifest.Runs = append(manifest.Runs, postgresbackuputil.ManifestRunFromResult(run.RunID, postgresbackup.RunTypeFull, setRoot, result))
+	if err := postgresbackuputil.WriteBackupManifest(setRoot, manifest); err != nil {
+		return finishPostgresRun(run, set, fmt.Errorf("写入 PostgreSQL 备份清单失败: %w", err))
+	}
 	storePostgresRun(run, result)
 	for _, ts := range tablespaces {
 		postgresbackup.InsertTablespace(&postgresbackup.Tablespace{RunID: run.RunID, OID: ts.OID, Name: ts.Name, OriginalPath: ts.Location, BackupPath: postgresbackuputil.TablespaceDir(setRoot, ts.OID, run.RunID)})
 	}
+	if err := postgresbackuputil.EnsureRestoreInstructions(setRoot, setID, "", postgresRestoreTablespaceMappings(tablespaces)); err != nil {
+		return finishPostgresRun(run, set, fmt.Errorf("生成 PostgreSQL 恢复命令失败: %w", err))
+	}
 	set.FullCompletedAt = run.FinishedAt
 	set.LastLSN = result.BackupEndLSN
 	set.SystemIdentifier = result.SystemIdentifier
+	set.ReplicationSlot = result.ReplicationSlot
 	set.WALHealthy = true
 	postgresbackup.UpdateSet(*set)
 	return enforcePostgresRetention(cfg)
@@ -233,6 +292,9 @@ func runPostgresIncremental(target dbutil.Target, cfg configutil.PostgresBackupC
 	set, err := postgresbackup.SelectActiveSet()
 	if err != nil || set == nil {
 		return errors.New("没有可用的全量备份链，请先执行全量备份")
+	}
+	if err := validatePostgresActiveSet(set, target, cfg); err != nil {
+		return err
 	}
 	baseRun, err := postgresbackup.LastSuccessfulRunAny(set.SetID)
 	if err != nil || baseRun == nil || baseRun.ManifestPath == "" {
@@ -244,7 +306,7 @@ func runPostgresIncremental(target dbutil.Target, cfg configutil.PostgresBackupC
 	if err != nil {
 		return finishPostgresRun(run, set, err)
 	}
-	mappings, err := postgresTablespaceMappings(set.BackupDir, run.RunID, tablespaces)
+	mappings, err := postgresTablespaceMappings(target, set.BackupDir, run.RunID, tablespaces)
 	if err != nil {
 		return finishPostgresRun(run, set, err)
 	}
@@ -252,12 +314,25 @@ func runPostgresIncremental(target dbutil.Target, cfg configutil.PostgresBackupC
 	if err != nil {
 		return finishPostgresRun(run, set, err)
 	}
+	manifest, manifestErr := postgresbackuputil.ReadBackupManifest(set.BackupDir)
+	if manifestErr != nil {
+		return finishPostgresRun(run, set, fmt.Errorf("读取 PostgreSQL 备份清单失败: %w", manifestErr))
+	}
+	manifest.Runs = append(manifest.Runs, postgresbackuputil.ManifestRunFromResult(run.RunID, postgresbackup.RunTypeIncremental, set.BackupDir, result))
+	manifest.ReplicationSlot = result.ReplicationSlot
+	if err := postgresbackuputil.WriteBackupManifest(set.BackupDir, manifest); err != nil {
+		return finishPostgresRun(run, set, fmt.Errorf("更新 PostgreSQL 备份清单失败: %w", err))
+	}
 	storePostgresRun(run, result)
 	for _, ts := range tablespaces {
 		postgresbackup.InsertTablespace(&postgresbackup.Tablespace{RunID: run.RunID, OID: ts.OID, Name: ts.Name, OriginalPath: ts.Location, BackupPath: postgresbackuputil.TablespaceDir(set.BackupDir, ts.OID, run.RunID)})
 	}
+	if err := postgresbackuputil.EnsureRestoreInstructions(set.BackupDir, set.SetID, "", postgresRestoreTablespaceMappings(tablespaces)); err != nil {
+		return finishPostgresRun(run, set, fmt.Errorf("生成 PostgreSQL 恢复命令失败: %w", err))
+	}
 	set.LastLSN = result.BackupEndLSN
 	set.SystemIdentifier = result.SystemIdentifier
+	set.ReplicationSlot = result.ReplicationSlot
 	set.WALHealthy = true
 	postgresbackup.UpdateSet(*set)
 	return nil
@@ -286,7 +361,49 @@ func storePostgresRun(run *postgresbackup.Run, result postgresbackuputil.BackupR
 	postgresbackup.UpdateRun(*run)
 }
 
-func postgresTablespaceMappings(setRoot, runID string, spaces []dbutil.PostgresTablespace) ([]string, error) {
+func validatePostgresActiveSet(set *postgresbackup.Set, target dbutil.Target, cfg configutil.PostgresBackupConfig) error {
+	if set.Format != "" && set.Format != "physical" {
+		return errors.New("当前 PostgreSQL 备份链不是 physical 格式，请先执行全量备份")
+	}
+	if set.Mode != "" {
+		configuredMode, err := postgresbackuputil.NormalizeMode(cfg.Mode)
+		if err != nil {
+			return err
+		}
+		if set.Mode != string(configuredMode) {
+			return errors.New("当前 PostgreSQL 备份链模式已变化，请先执行全量备份")
+		}
+	}
+	manifest, err := postgresbackuputil.ReadBackupManifest(set.BackupDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if postgresbackuputil.IsRemoteTarget(target) {
+				return errors.New("旧 PostgreSQL 备份集没有来源清单，无法安全执行远程增量，请先执行全量备份")
+			}
+			return nil
+		}
+		return fmt.Errorf("读取 PostgreSQL 备份清单失败: %w", err)
+	}
+	if manifest.Format != "physical" || manifest.Mode == "logical" {
+		return errors.New("当前 PostgreSQL 备份链格式与模式不一致，请先执行全量备份")
+	}
+	if mismatch := postgresbackuputil.CheckBackupTarget(set.BackupDir, target); mismatch != nil {
+		return errors.New("当前 PostgreSQL 目标与备份来源不一致，请先执行全量备份")
+	}
+	identifier, err := dbutil.PostgreSQLSystemIdentifier(target)
+	if err != nil {
+		return fmt.Errorf("读取 PostgreSQL system identifier 失败: %w", err)
+	}
+	if manifest.SystemIdentifier != identifier || (set.SystemIdentifier != "" && set.SystemIdentifier != identifier) {
+		return errors.New("当前 PostgreSQL cluster 与备份链 system identifier 不一致，请先执行全量备份")
+	}
+	if postgresbackuputil.IsRemoteTarget(target) && strings.TrimSpace(manifest.ReplicationSlot) == "" {
+		return errors.New("当前远程 PostgreSQL 备份集没有 replication slot，请先执行全量备份")
+	}
+	return nil
+}
+
+func postgresTablespaceMappings(target dbutil.Target, setRoot, runID string, spaces []dbutil.PostgresTablespace) ([]string, error) {
 	mappings := make([]string, 0, len(spaces))
 	for _, space := range spaces {
 		if space.OID == "" || strings.Trim(space.OID, "0123456789") != "" {
@@ -301,7 +418,7 @@ func postgresTablespaceMappings(setRoot, runID string, spaces []dbutil.PostgresT
 			original = resolved
 		}
 		backupBase := filepath.Dir(filepath.Dir(setRoot))
-		if postgresbackuputil.IsWithin(backupBase, original) || postgresbackuputil.IsWithin(chrootdb.Postgres.DataPath(), original) {
+		if !postgresbackuputil.IsRemoteTarget(target) && (postgresbackuputil.IsWithin(backupBase, original) || postgresbackuputil.IsWithin(chrootdb.Postgres.DataPath(), original)) {
 			return nil, fmt.Errorf("tablespace %s 路径不能位于备份目录或 PostgreSQL 数据目录内", space.Name)
 		}
 		destination := postgresbackuputil.TablespaceDir(setRoot, space.OID, runID)
@@ -313,17 +430,59 @@ func postgresTablespaceMappings(setRoot, runID string, spaces []dbutil.PostgresT
 	return mappings, nil
 }
 
-func RestorePostgresBackup(setID, pointInTime, confirmPassword string) error {
+func postgresRestoreTablespaceMappings(spaces []dbutil.PostgresTablespace) []string {
+	mappings := make([]string, 0, len(spaces))
+	for _, space := range spaces {
+		original, err := filepath.Abs(space.Location)
+		if err != nil || original == "/" || strings.Contains(original, "\x00") {
+			continue
+		}
+		mappings = append(mappings, original+"="+original)
+	}
+	return mappings
+}
+
+func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMismatchConfirmed bool) (*PostgresBackupTargetMismatch, *PostgresManualRestoreError, error) {
 	if !verifyAdminPassword(confirmPassword) {
-		return errors.New("管理员密码不正确")
+		return nil, nil, errors.New("管理员密码不正确")
 	}
 	set, err := postgresbackup.SelectSet(setID)
 	if err != nil || set == nil {
-		return errors.New("备份集不存在")
+		return nil, nil, errors.New("备份集不存在")
+	}
+	target := postgresTarget()
+	setRoot := set.BackupDir
+	manifest, manifestErr := postgresbackuputil.ReadBackupManifest(setRoot)
+	if manifestErr != nil && !os.IsNotExist(manifestErr) {
+		return nil, nil, manifestErr
+	}
+	if manifestErr == nil {
+		if mismatch := postgresbackuputil.CheckBackupTarget(setRoot, target); mismatch != nil && !targetMismatchConfirmed {
+			return mismatch, nil, errors.New("当前 PostgreSQL 目标与备份来源不一致，需要二次确认")
+		}
+	}
+	source := postgresbackuputil.BackupSource{Host: set.SourceHost, Port: set.SourcePort, User: set.SourceUser, TLSMode: set.SourceTLSMode, ServerVersion: set.ServerVersion}
+	if manifestErr == nil && manifest.Source.Host != "" {
+		source = manifest.Source
+	}
+	current := postgresbackuputil.BackupSource{Host: target.Host, Port: target.Port, User: target.User, TLSMode: postgresbackuputil.TargetTLSMode(target.TLSMode)}
+	manual := set.ManualRestore || postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows"
+	if manifestErr == nil {
+		manual = manual || manifest.Recovery.Manual
+	}
+	if manual {
+		if err := postgresbackuputil.EnsureRestoreInstructions(setRoot, setID, pointInTime); err != nil {
+			return nil, nil, fmt.Errorf("生成 PostgreSQL 手工恢复命令失败: %w", err)
+		}
+		return nil, &PostgresManualRestoreError{
+			Source: source, Current: current,
+			BundlePath:       "/api/postgres/backup/bundle?setId=" + setID,
+			InstructionsPath: "/api/postgres/backup/download?setId=" + setID + "&path=restore-instructions.sh",
+		}, nil
 	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("postgres-restore") {
-		return errors.New("已有备份或恢复任务正在运行")
+		return nil, nil, errors.New("已有备份或恢复任务正在运行")
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -335,7 +494,7 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string) error {
 	runs, err := postgresbackup.SelectRuns(setID)
 	if err != nil {
 		state.Finish(err)
-		return err
+		return nil, nil, err
 	}
 	chainRuns, chainErr := postgresRestoreChain(runs)
 	var chain []string
@@ -369,12 +528,12 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string) error {
 		set.ErrorMsg = err.Error()
 		postgresbackup.UpdateSet(*set)
 		state.Finish(err)
-		return err
+		return nil, nil, err
 	}
 	set.Status = postgresbackup.SetStatusCompleted
 	postgresbackup.UpdateSet(*set)
 	state.Finish(nil)
-	return nil
+	return nil, nil, nil
 }
 
 func postgresRestoreChain(runs []postgresbackup.Run) ([]postgresbackup.Run, error) {
@@ -422,6 +581,25 @@ func DeletePostgresBackupSet(setID string) error {
 	backupRoot := filepath.Join(absoluteBackupDir(configutil.GetPostgresBackupConfig().BackupDir), "sets")
 	if !postgresbackuputil.IsWithin(backupRoot, set.BackupDir) {
 		return errors.New("备份集路径不在 PostgreSQL 备份目录内")
+	}
+	if set.ReplicationSlot != "" {
+		slotTarget := postgresTarget()
+		if set.SourceHost != "" {
+			slotTarget.Host = set.SourceHost
+		}
+		if set.SourcePort != "" {
+			slotTarget.Port = set.SourcePort
+		}
+		if set.SourceUser != "" {
+			slotTarget.User = set.SourceUser
+		}
+		if set.SourceTLSMode != "" {
+			slotTarget.TLSMode = set.SourceTLSMode
+		}
+		if err := postgresbackuputil.DropReplicationSlot(slotTarget, absoluteBackupDir(configutil.GetPostgresBackupConfig().BackupDir), set.SetID, set.ReplicationSlot, nil); err != nil {
+			logutil.Warn("释放 PostgreSQL replication slot %s 失败，保留本地备份文件: %v", set.ReplicationSlot, err)
+			return fmt.Errorf("释放 PostgreSQL replication slot %s 失败，本地备份文件已保留: %w", set.ReplicationSlot, err)
+		}
 	}
 	if set.BackupDir != "" {
 		if err := os.RemoveAll(set.BackupDir); err != nil {
@@ -504,6 +682,76 @@ func ResolvePostgresBackupDownloadPath(setID, relPath string) (string, error) {
 		return "", errors.New("文件不存在")
 	}
 	return abs, nil
+}
+
+// StreamPostgresBackupBundle creates the download stream on demand. It keeps
+// only the original full/incremental/WAL files on disk and never creates a
+// second multi-gigabyte archive beside the backup set.
+func StreamPostgresBackupBundle(w io.Writer, setID string) error {
+	set, err := postgresbackup.SelectSet(setID)
+	if err != nil || set == nil {
+		return errors.New("备份集不存在")
+	}
+	root := set.BackupDir
+	backupRoot := filepath.Dir(filepath.Dir(root))
+	if !postgresbackuputil.IsWithin(filepath.Join(absoluteBackupDir(configutil.GetPostgresBackupConfig().BackupDir), "sets"), root) {
+		return errors.New("备份集路径不安全")
+	}
+	if err := postgresbackuputil.EnsureRestoreInstructions(root, setID, ""); err != nil {
+		return err
+	}
+	gzipStream := gzip.NewWriter(w)
+	archiveWriter := tar.NewWriter(gzipStream)
+	defer func() {
+		_ = archiveWriter.Close()
+		_ = gzipStream.Close()
+	}()
+	addTree := func(source, prefix string) error {
+		return filepath.Walk(source, func(path string, info os.FileInfo, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if info.IsDir() && filepath.Base(path) == ".restore" {
+				return filepath.SkipDir
+			}
+			rel, err := filepath.Rel(source, path)
+			if err != nil {
+				return err
+			}
+			name := filepath.ToSlash(filepath.Join(prefix, rel))
+			header, err := tar.FileInfoHeader(info, "")
+			if err != nil {
+				return err
+			}
+			header.Name = name
+			if err := archiveWriter.WriteHeader(header); err != nil {
+				return err
+			}
+			if info.Mode().IsRegular() {
+				file, err := os.Open(path)
+				if err != nil {
+					return err
+				}
+				_, copyErr := io.Copy(archiveWriter, file)
+				closeErr := file.Close()
+				if copyErr != nil {
+					return copyErr
+				}
+				return closeErr
+			}
+			return nil
+		})
+	}
+	if err := addTree(root, setID); err != nil {
+		return err
+	}
+	wal := filepath.Join(backupRoot, "wal")
+	if info, statErr := os.Stat(wal); statErr == nil && info.IsDir() {
+		if err := addTree(wal, "wal"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func absoluteBackupDir(dir string) string {

@@ -10,7 +10,7 @@ const resourcesRoot = join(scriptDir, '..', 'resources')
 // 升级上游发行包时只改这里的 tag。资产名里的版本段就是 tag（带 v 前缀）。
 const COMPONENTS = [
   { name: 'mysql', repo: 'Ray-D-Song/chroot-mysql', tag: 'v0.1.16', label: 'MySQL' },
-  { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.8', label: 'PostgreSQL' },
+  { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.9', label: 'PostgreSQL' },
   { name: 'redis', repo: 'Ray-D-Song/chroot-redis', tag: 'v0.1.5', label: 'Redis' },
   { name: 'nginx', repo: 'Ray-D-Song/chroot-nginx', tag: 'v0.1.0', label: 'Nginx' },
   { name: 'rabbitmq', repo: 'Ray-D-Song/chroot-rabbitmq', tag: 'v0.1.2', label: 'RabbitMQ' },
@@ -24,6 +24,12 @@ const WINDOWS_BUNDLES = [
     label: 'Nginx（Windows）',
     url: 'https://nginx.org/download/nginx-1.30.4.zip',
     sha256: '159294214d403f34f0bb4ae598801ab1f6a0d8c8da707f8f08748e294a222a01',
+  },
+  {
+    name: 'postgres-client',
+    label: 'PostgreSQL 17 客户端（Windows）',
+    url: 'https://get.enterprisedb.com/postgresql/postgresql-17.11-1-windows-x64-binaries.zip',
+    sha256: '6eabdf00d2893713b75db4336a23c3fdf505f056e217ec6e2e95d901750cfea3',
   },
 ]
 
@@ -159,7 +165,7 @@ async function main() {
   const targets = byName(COMPONENTS)
   const windowsTargets = byName(WINDOWS_BUNDLES)
   if (targets.length === 0 && windowsTargets.length === 0) {
-    throw new Error(`--only 只能取 ${COMPONENTS.map(c => c.name).join(' 或 ')}`)
+    throw new Error(`--only 只能取 ${[...COMPONENTS, ...WINDOWS_BUNDLES].map(c => c.name).join(' 或 ')}`)
   }
   for (const component of targets) {
     await fetchComponent(component, options)

@@ -16,14 +16,14 @@ task fetch-db-res -- --only=postgres
 
 脚本从 [Ray-D-Song/chroot-pg](https://github.com/Ray-D-Song/chroot-pg) 的 Release 下载 `chroot-pg-<tag>-linux-amd64.tar.gz`，用同一 Release 的 `SHA256SUMS` 校验后改名写入本目录。默认 tag 写在 `scripts/fetch-db-res.mjs` 顶部，可用 `--pg-tag=v0.1.2` 覆盖；私有仓库或触发限流时设置 `GITHUB_TOKEN` 环境变量。
 
-当前默认版本：`v0.1.8`（PostgreSQL 17.10，Debian 12 bookworm chroot 运行环境，含 PG17 原生 full/incremental backup 工具和 WAL archive 配置）。v0.1.1 起安装脚本会把 `listen_addresses`、`port` 与 `pg_hba` 规则写进真实 PGDATA，且每次安装都重新应用；v0.1.6 起支持 `--password` 或环境变量 `CHROOT_PG_PASSWORD` 指定新集群密码。
+当前默认版本：`v0.1.9`（PostgreSQL 17.10，Debian 12 bookworm chroot 运行环境，含 PG17 原生 full/incremental backup、远程 `pg_receivewal` 和 replication slot 工具）。v0.1.1 起安装脚本会把 `listen_addresses`、`port` 与 `pg_hba` 规则写进真实 PGDATA，且每次安装都重新应用；v0.1.6 起支持 `--password` 或环境变量 `CHROOT_PG_PASSWORD` 指定新集群密码。
 
 ## 包内容
 
 上游用 `tar --numeric-owner -czf` 打包，顶层是带版本号的目录：
 
 ```
-  chroot-pg-v0.1.8-linux-amd64/
+  chroot-pg-v0.1.9-linux-amd64/
   install.sh uninstall.sh status.sh README.md manifest.json
   bin/chroot-pg-run
   bin/chroot-pg-backup

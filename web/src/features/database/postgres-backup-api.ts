@@ -1,7 +1,10 @@
-import { post } from '../../api/client.ts'
+import { downloadFile, post } from '../../api/client.ts'
 
 export interface PostgresBackupStatus {
   enabled: boolean
+  mode: 'auto' | 'physical'
+  effectiveMode: 'physical' | string
+  remote: boolean
   platform: string
   backupDir: string
   busy: boolean
@@ -16,6 +19,7 @@ export interface PostgresBackupStatus {
   incrementalIntervalMinutes: number
   retainFullSets: number
   stopServiceOnRestore: boolean
+  manualRestoreOnly: boolean
   walHealthy: boolean
   walHealthMessage: string
   walSummaryAvailable: boolean
@@ -30,11 +34,20 @@ export interface PostgresBackupSet {
   startedAt: string
   fullCompletedAt: string
   status: string
+  mode: string
+  format: string
   backupDir: string
   systemIdentifier: string
   lastLSN: string
   walHealthy: boolean
   errorMsg: string
+  sourceHost: string
+  sourcePort: string
+  sourceUser: string
+  sourceTLSMode: string
+  serverVersion: string
+  replicationSlot: string
+  manualRestore: boolean
 }
 
 export interface PostgresBackupRun {
@@ -60,6 +73,7 @@ export interface PostgresBackupList {
 
 export interface PostgresBackupConfigInput {
   enabled: boolean
+  mode: 'auto' | 'physical'
   backupDir: string
   fullIntervalDays: number
   fullAtHour: number
@@ -72,6 +86,8 @@ export const getPostgresBackupStatus = () => post<PostgresBackupStatus>('api/pos
 export const savePostgresBackupConfig = (config: PostgresBackupConfigInput) => post('api/postgres/backup/config/save', config)
 export const listPostgresBackups = () => post<PostgresBackupList>('api/postgres/backup/list')
 export const runPostgresBackup = (type: 'full' | 'incremental') => post('api/postgres/backup/run', { type })
-export const restorePostgresBackup = (setId: string, confirmPassword: string, pointInTime?: string) =>
-  post('api/postgres/backup/restore', { setId, confirmPassword, pointInTime: pointInTime ?? '' })
+export const restorePostgresBackup = (setId: string, confirmPassword: string, pointInTime = '', targetMismatchConfirmed = false) =>
+  post('api/postgres/backup/restore', { setId, confirmPassword, pointInTime, targetMismatchConfirmed })
 export const deletePostgresBackupSet = (setId: string) => post('api/postgres/backup/delete', { setId })
+export const downloadPostgresBackupBundle = (setId: string) => downloadFile('api/postgres/backup/bundle', { setId }, `postgres-backup-${setId}.tar.gz`)
+export const downloadPostgresBackupInstructions = (setId: string, name: 'restore-instructions.sh' | 'restore-instructions.ps1') => downloadFile('api/postgres/backup/download', { setId, path: name }, name)

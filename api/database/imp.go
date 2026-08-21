@@ -162,8 +162,8 @@ func ConnectionSaveHandler(k chrootdb.Kind) gin.HandlerFunc {
 		updated.Host = host
 		updated.Port = port
 		updated.User = user
-		if k.Name == chrootdb.MySQL.Name {
-			if err := configutil.ValidateMySQLTLS(tlsMode, tlsCAFile); err != nil {
+		if k.Name == chrootdb.MySQL.Name || k.Name == chrootdb.Postgres.Name {
+			if err := configutil.ValidateDatabaseTLS(k.Label, tlsMode, tlsCAFile); err != nil {
 				resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 				return
 			}

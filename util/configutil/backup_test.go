@@ -12,8 +12,26 @@ func TestPostgresBackupDefaults(t *testing.T) {
 	if cfg.BackupDir != defaultPostgresBackupDir || cfg.FullIntervalDays != 7 || cfg.IncrementalIntervalMinutes != 5 || cfg.RetainFullSets != 4 {
 		t.Fatalf("unexpected PostgreSQL defaults: %+v", cfg)
 	}
-	if err := cfg.Validate(); err != nil {
+	if err := cfg.ValidatePostgres(); err != nil {
 		t.Fatalf("default PostgreSQL config rejected: %v", err)
+	}
+}
+
+func TestPostgresBackupModeValidation(t *testing.T) {
+	if err := (DatabaseBackupConfig{Mode: "logical"}).ValidatePostgres(); err == nil {
+		t.Fatal("PostgreSQL logical mode succeeded")
+	}
+	if err := (DatabaseBackupConfig{Mode: "physical"}).ValidatePostgres(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidatePostgresTLS(t *testing.T) {
+	if err := ValidateDatabaseTLS("PostgreSQL", "verify-identity", ""); err == nil {
+		t.Fatal("verify-identity without CA succeeded")
+	}
+	if err := ValidateDatabaseTLS("PostgreSQL", "required", ""); err != nil {
+		t.Fatal(err)
 	}
 }
 

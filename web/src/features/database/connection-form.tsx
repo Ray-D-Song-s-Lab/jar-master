@@ -82,7 +82,7 @@ export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatu
           </Form.Group>
         </Col>
       </Row>
-      {meta.kind === 'mysql' && (
+      {(meta.kind === 'mysql' || meta.kind === 'postgres') && (
         <Row>
           <Col xs={6}>
             <Form.Group className="mb-3">

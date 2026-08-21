@@ -172,9 +172,9 @@ func firstNonEmpty(value, fallback string) string {
 	return fallback
 }
 
-// DatabaseBackupConfig controls scheduled MySQL backup and restore behavior.
-// PostgreSQL ignores Mode, Compress and LinuxThrottleMBps and always uses plain
-// directories.
+// DatabaseBackupConfig controls scheduled database backup and restore behavior.
+// Compress and LinuxThrottleMBps are MySQL-specific; PostgreSQL uses physical
+// plain-directory backups and its Mode is limited to auto/physical.
 type DatabaseBackupConfig struct {
 	Enabled                    bool   `yaml:"enabled"`
 	Mode                       string `yaml:"mode,omitempty"`
@@ -257,16 +257,57 @@ func (c DatabaseBackupConfig) Validate() error {
 	return nil
 }
 
+// ValidatePostgres checks the PostgreSQL-specific backup settings. PostgreSQL
+// deliberately does not expose a logical mode because WAL cannot be replayed
+// into a logical dump; both supported modes use the native physical chain.
+func (c DatabaseBackupConfig) ValidatePostgres() error {
+	normalized := c.WithDefaultsFor(defaultPostgresBackupDir)
+	if normalized.Mode != "auto" && normalized.Mode != "physical" {
+		return fmt.Errorf("PostgreSQL 备份模式必须是 auto 或 physical")
+	}
+	if err := normalized.validateCommonBackupSettings(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c DatabaseBackupConfig) validateCommonBackupSettings() error {
+	normalized := c.WithDefaultsFor(c.BackupDir)
+	if normalized.IncrementalIntervalMinutes < mySQLBackupMinIncrementalMinutes ||
+		normalized.IncrementalIntervalMinutes > mySQLBackupMaxIncrementalMinutes {
+		return fmt.Errorf("增量备份间隔必须在 %d–%d 分钟之间", mySQLBackupMinIncrementalMinutes, mySQLBackupMaxIncrementalMinutes)
+	}
+	if normalized.FullIntervalDays < 1 {
+		return fmt.Errorf("全量备份周期至少为 1 天")
+	}
+	if normalized.FullAtHour < 0 || normalized.FullAtHour > 23 {
+		return fmt.Errorf("全量备份时刻必须在 0–23 之间")
+	}
+	if normalized.RetainFullSets < 1 {
+		return fmt.Errorf("至少保留 1 套全量备份")
+	}
+	if strings.TrimSpace(normalized.BackupDir) == "" {
+		return fmt.Errorf("备份目录不能为空")
+	}
+	return nil
+}
+
 func ValidateMySQLTLS(mode, caFile string) error {
+	return ValidateDatabaseTLS("MySQL", mode, caFile)
+}
+
+// ValidateDatabaseTLS validates the shared connection TLS settings for either
+// supported database engine.
+func ValidateDatabaseTLS(label, mode, caFile string) error {
 	mode = strings.TrimSpace(mode)
 	if mode == "" {
 		mode = "disabled"
 	}
 	if mode != "disabled" && mode != "required" && mode != "verify-ca" && mode != "verify-identity" {
-		return fmt.Errorf("MySQL TLS 模式必须是 disabled、required、verify-ca 或 verify-identity")
+		return fmt.Errorf("%s TLS 模式必须是 disabled、required、verify-ca 或 verify-identity", label)
 	}
 	if (mode == "verify-ca" || mode == "verify-identity") && strings.TrimSpace(caFile) == "" {
-		return fmt.Errorf("MySQL TLS 模式 %s 必须配置 CA 文件", mode)
+		return fmt.Errorf("%s TLS 模式 %s 必须配置 CA 文件", label, mode)
 	}
 	return nil
 }
@@ -516,7 +557,7 @@ func GetPostgresBackupConfig() PostgresBackupConfig {
 // UpdatePostgresBackupConfig persists PostgreSQL backup settings.
 func UpdatePostgresBackupConfig(backup PostgresBackupConfig) error {
 	backup = backup.WithDefaultsFor(defaultPostgresBackupDir)
-	if err := backup.Validate(); err != nil {
+	if err := backup.ValidatePostgres(); err != nil {
 		return err
 	}
 	return UpdateCustomConfig(map[string]interface{}{
@@ -798,6 +839,7 @@ func databaseBackupSectionMap(cfg DatabaseBackupConfig) map[string]interface{} {
 func postgresBackupSectionMap(cfg DatabaseBackupConfig) map[string]interface{} {
 	return map[string]interface{}{
 		"enabled":                    cfg.Enabled,
+		"mode":                       cfg.Mode,
 		"backupDir":                  cfg.BackupDir,
 		"fullIntervalDays":           cfg.FullIntervalDays,
 		"fullAtHour":                 cfg.FullAtHour,

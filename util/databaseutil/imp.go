@@ -228,8 +228,17 @@ func InitDataBase() error {
 			StartedAt TEXT,
 			FullCompletedAt TEXT,
 			Status TEXT,
+			Mode TEXT,
+			Format TEXT,
 			BackupDir TEXT,
+			SourceHost TEXT,
+			SourcePort TEXT,
+			SourceUser TEXT,
+			SourceTLSMode TEXT,
+			ServerVersion TEXT,
 			SystemIdentifier TEXT,
+			ReplicationSlot TEXT,
+			ManualRestore BOOLEAN,
 			LastLSN TEXT,
 			WALHealthy BOOLEAN,
 			ErrorMsg TEXT
@@ -295,6 +304,17 @@ func InitDataBase() error {
 		},
 		"MySQLBackupSet": {
 			{"Compressed", "BOOLEAN"},
+		},
+		"PostgresBackupSet": {
+			{"Mode", "TEXT"},
+			{"Format", "TEXT"},
+			{"SourceHost", "TEXT"},
+			{"SourcePort", "TEXT"},
+			{"SourceUser", "TEXT"},
+			{"SourceTLSMode", "TEXT"},
+			{"ServerVersion", "TEXT"},
+			{"ReplicationSlot", "TEXT"},
+			{"ManualRestore", "BOOLEAN"},
 		},
 	}
 

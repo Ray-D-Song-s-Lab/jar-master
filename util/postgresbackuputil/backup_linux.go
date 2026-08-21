@@ -26,15 +26,6 @@ import (
 
 func PlatformName() string { return "linux" }
 
-type BackupResult struct {
-	Path             string
-	SizeBytes        int64
-	ManifestPath     string
-	BackupStartLSN   string
-	BackupEndLSN     string
-	SystemIdentifier string
-}
-
 type cliResult struct {
 	Path         string `json:"path"`
 	SizeBytes    int64  `json:"sizeBytes"`
@@ -58,9 +49,8 @@ func wrapperPath() string {
 }
 
 func wrapperArgs(target dbutil.Target, backupDir, setID string) []string {
-	return []string{
+	args := []string{
 		"--rootfs", filepath.Join(chrootdb.Postgres.InstallPath(), "rootfs"),
-		"--data-dir", chrootdb.Postgres.DataPath(),
 		"--credentials-file", chrootdb.Postgres.CredentialsPath,
 		"--backup-dir", backupDir,
 		"--host", target.Host,
@@ -68,6 +58,68 @@ func wrapperArgs(target dbutil.Target, backupDir, setID string) []string {
 		"--user", target.User,
 		"--set-id", setID,
 	}
+	if IsRemoteTarget(target) {
+		args = append(args, "--remote")
+	} else {
+		args = append(args, "--data-dir", chrootdb.Postgres.DataPath())
+	}
+	sslMode := normalizedTLSMode(target.TLSMode)
+	if sslMode == "disabled" {
+		sslMode = "disable"
+	} else if sslMode == "required" {
+		sslMode = "require"
+	} else if sslMode == "verify-identity" {
+		sslMode = "verify-full"
+	}
+	args = append(args, "--ssl-mode", sslMode)
+	if target.TLSCAFile != "" {
+		args = append(args, "--ssl-ca-file", target.TLSCAFile)
+	}
+	return args
+}
+
+func ReplicationSlotName(setID string) string {
+	return "jarmaster_" + strings.ReplaceAll(setID, "-", "_")
+}
+
+func createReplicationSlot(target dbutil.Target, backupDir, setID, slot string, logFn func(string)) error {
+	args := wrapperArgs(target, backupDir, setID)
+	args = append(args, "--slot", slot, "create-slot")
+	if logFn != nil {
+		logFn("创建 PostgreSQL replication slot: " + slot)
+	}
+	_, err := runPGBackupCommand(logFn, args...)
+	return err
+}
+
+func DropReplicationSlot(target dbutil.Target, backupDir, setID, slot string, logFn func(string)) error {
+	if strings.TrimSpace(slot) == "" || !IsRemoteTarget(target) {
+		return nil
+	}
+	args := wrapperArgs(target, backupDir, setID)
+	args = append(args, "--slot", slot, "drop-slot")
+	if logFn != nil {
+		logFn("释放 PostgreSQL replication slot: " + slot)
+	}
+	_, err := runPGBackupCommand(logFn, args...)
+	return err
+}
+
+func syncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn func(string)) error {
+	if strings.TrimSpace(slot) == "" {
+		return errors.New("远程 WAL 接收缺少 replication slot")
+	}
+	endpos, err := dbutil.PostgreSQLCurrentWALLSN(target)
+	if err != nil {
+		return fmt.Errorf("读取当前 WAL LSN 失败: %w", err)
+	}
+	args := wrapperArgs(target, backupDir, setID)
+	args = append(args, "--slot", slot, "--endpos", endpos, "--wal-dir", WALDir(backupDir), "receive-wal")
+	if logFn != nil {
+		logFn("接收远程 PostgreSQL WAL 至 " + endpos + "…")
+	}
+	_, err = runPGBackupCommand(logFn, args...)
+	return err
 }
 
 func runWrapperCommand(logFn func(string), args ...string) (cliResult, error) {
@@ -123,12 +175,6 @@ func CheckPrerequisites(target dbutil.Target) error {
 	if health.WalLevel != "replica" && health.WalLevel != "logical" {
 		return fmt.Errorf("wal_level 必须至少为 replica，当前为 %s", health.WalLevel)
 	}
-	if !strings.EqualFold(health.ArchiveMode, "on") {
-		return errors.New("archive_mode 未开启，请升级 chroot-pg 或重启 PostgreSQL")
-	}
-	if strings.TrimSpace(health.ArchiveCommand) == "" || strings.EqualFold(strings.TrimSpace(health.ArchiveCommand), "(disabled)") {
-		return errors.New("archive_command 为空，无法保证 PITR")
-	}
 	if !health.SummarizeWAL {
 		return errors.New("summarize_wal 未开启，无法执行 PG17 增量备份")
 	}
@@ -138,8 +184,20 @@ func CheckPrerequisites(target dbutil.Target) error {
 	if !health.WALSummaryAvailable {
 		return errors.New("WAL summary 状态不可用")
 	}
-	if !health.ReplicationRole || health.MaxWALSenders < 1 || health.MaxReplicationSlots < 1 {
+	if !health.ReplicationRole || health.MaxWALSenders < 1 {
 		return errors.New("当前数据库账号没有 replication 权限或 max_wal_senders/max_replication_slots 不足")
+	}
+	if IsRemoteTarget(target) {
+		if health.MaxWALSenders < 2 || health.MaxReplicationSlots < 1 {
+			return errors.New("远程物理备份要求 max_wal_senders 至少为 2、max_replication_slots 至少为 1")
+		}
+	} else {
+		if !strings.EqualFold(health.ArchiveMode, "on") {
+			return errors.New("archive_mode 未开启，请升级 chroot-pg 或重启 PostgreSQL")
+		}
+		if strings.TrimSpace(health.ArchiveCommand) == "" || strings.EqualFold(strings.TrimSpace(health.ArchiveCommand), "(disabled)") {
+			return errors.New("archive_command 为空，无法保证 PITR")
+		}
 	}
 	if health.ArchiverLastFailedAt != "" && (health.ArchiverLastArchivedAt == "" || health.ArchiverLastFailedAt > health.ArchiverLastArchivedAt) {
 		return fmt.Errorf("WAL archiver 最近失败：%s", health.ArchiverLastFailedWAL)
@@ -176,19 +234,42 @@ func RunFullBackup(target dbutil.Target, backupDir, setID string, mappings []str
 	}
 	output := FullDir(SetRoot(backupDir, setID))
 	args := wrapperArgs(target, backupDir, setID)
+	slot := ""
+	slotCreated := false
+	succeeded := false
+	defer func() {
+		if slotCreated && !succeeded {
+			_ = DropReplicationSlot(target, backupDir, setID, slot, logFn)
+		}
+	}()
+	if IsRemoteTarget(target) {
+		slot = ReplicationSlotName(setID)
+		if err := createReplicationSlot(target, backupDir, setID, slot, logFn); err != nil {
+			return BackupResult{}, err
+		}
+		slotCreated = true
+		args = append(args, "--slot", slot)
+	}
 	args = append(args, "--output", output)
 	args = addMappings(args, mappings)
 	result, err := runPGBackupCommand(logFn, append(args, "backup-full")...)
 	if err != nil {
 		return BackupResult{}, err
 	}
-	if err := syncWALUntil(target, backupDir, 8*time.Second, logFn); err != nil {
+	if IsRemoteTarget(target) {
+		if err := syncRemoteWAL(target, backupDir, setID, slot, logFn); err != nil {
+			return BackupResult{}, fmt.Errorf("接收远程 WAL 失败: %w", err)
+		}
+	} else if err := syncWALUntil(target, backupDir, 8*time.Second, logFn); err != nil {
 		return BackupResult{}, fmt.Errorf("同步 WAL 失败: %w", err)
 	}
 	if _, err := verifyBackup(target, backupDir, setID, output, logFn); err != nil {
 		return BackupResult{}, err
 	}
-	return manifestResult(result, output)
+	backupResult, err := manifestResult(result, output)
+	backupResult.ReplicationSlot = slot
+	succeeded = err == nil
+	return backupResult, err
 }
 
 func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseManifest string, mappings []string, logFn func(string)) (BackupResult, error) {
@@ -217,19 +298,30 @@ func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseMan
 	}
 	output := IncrementalDir(SetRoot(backupDir, setID), runID)
 	args := wrapperArgs(target, backupDir, setID)
+	slot := ""
+	if IsRemoteTarget(target) {
+		slot = ReplicationSlotName(setID)
+		args = append(args, "--slot", slot)
+	}
 	args = append(args, "--output", output, "--base-manifest", baseManifest)
 	args = addMappings(args, mappings)
 	result, err := runPGBackupCommand(logFn, append(args, "backup-incremental")...)
 	if err != nil {
 		return BackupResult{}, err
 	}
-	if err := syncWALUntil(target, backupDir, 8*time.Second, logFn); err != nil {
+	if IsRemoteTarget(target) {
+		if err := syncRemoteWAL(target, backupDir, setID, slot, logFn); err != nil {
+			return BackupResult{}, fmt.Errorf("接收远程 WAL 失败: %w", err)
+		}
+	} else if err := syncWALUntil(target, backupDir, 8*time.Second, logFn); err != nil {
 		return BackupResult{}, fmt.Errorf("同步 WAL 失败: %w", err)
 	}
 	if _, err := verifyBackup(target, backupDir, setID, output, logFn); err != nil {
 		return BackupResult{}, err
 	}
-	return manifestResult(result, output)
+	backupResult, err := manifestResult(result, output)
+	backupResult.ReplicationSlot = slot
+	return backupResult, err
 }
 
 func manifestResult(result cliResult, fallback string) (BackupResult, error) {
@@ -286,7 +378,17 @@ func verifyBackup(target dbutil.Target, backupDir, setID, path string, logFn fun
 }
 
 func SyncWAL(target dbutil.Target, backupDir string, logFn func(string)) error {
+	if IsRemoteTarget(target) {
+		return errors.New("远程 PostgreSQL WAL 同步需要备份集及 replication slot")
+	}
 	return syncWAL(target, backupDir, logFn)
+}
+
+func SyncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn func(string)) error {
+	if !IsRemoteTarget(target) {
+		return errors.New("SyncRemoteWAL 只适用于远程 PostgreSQL")
+	}
+	return syncRemoteWAL(target, backupDir, setID, slot, logFn)
 }
 
 func syncWALUntil(target dbutil.Target, backupDir string, timeout time.Duration, logFn func(string)) error {

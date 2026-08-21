@@ -78,6 +78,42 @@ type PostgresBackupHealth struct {
 	MaxReplicationSlots     int64
 }
 
+func PostgreSQLCurrentWALLSN(target Target) (string, error) {
+	if target.Engine != EnginePostgres {
+		return "", errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	var lsn string
+	if err := db.QueryRowContext(ctx, "SELECT pg_current_wal_lsn()::text").Scan(&lsn); err != nil {
+		return "", err
+	}
+	return lsn, nil
+}
+
+func PostgreSQLServerVersion(target Target) (string, error) {
+	if target.Engine != EnginePostgres {
+		return "", errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	var version string
+	if err := db.QueryRowContext(ctx, "SHOW server_version").Scan(&version); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(version), nil
+}
+
 type PostgresTablespace struct {
 	OID        string
 	Name       string
@@ -161,6 +197,10 @@ func (t Target) dsn() (driver string, dsn string, err error) {
 		if database == "" {
 			database = "postgres"
 		}
+		sslMode, err := postgresSSLMode(t)
+		if err != nil {
+			return "", "", err
+		}
 		endpoint := url.URL{
 			Scheme: "postgres",
 			User:   url.UserPassword(t.User, t.Password),
@@ -168,12 +208,40 @@ func (t Target) dsn() (driver string, dsn string, err error) {
 			Path:   "/" + database,
 		}
 		endpoint.RawQuery = url.Values{
-			"sslmode":         {"disable"},
+			"sslmode":         {sslMode},
 			"connect_timeout": {fmt.Sprintf("%d", int(Timeout.Seconds()))},
 		}.Encode()
+		if sslMode == "verify-ca" || sslMode == "verify-full" {
+			query := endpoint.Query()
+			query.Set("sslrootcert", strings.TrimSpace(t.TLSCAFile))
+			endpoint.RawQuery = query.Encode()
+		}
 		return "pgx", endpoint.String(), nil
 	}
 	return "", "", fmt.Errorf("不支持的数据库类型: %s", t.Engine)
+}
+
+func postgresSSLMode(target Target) (string, error) {
+	mode := strings.ToLower(strings.TrimSpace(target.TLSMode))
+	if mode == "" || mode == "disabled" {
+		return "disable", nil
+	}
+	switch mode {
+	case "required":
+		return "require", nil
+	case "verify-ca":
+		if strings.TrimSpace(target.TLSCAFile) == "" {
+			return "", errors.New("PostgreSQL TLS 模式 verify-ca 必须配置 CA 文件")
+		}
+		return "verify-ca", nil
+	case "verify-identity":
+		if strings.TrimSpace(target.TLSCAFile) == "" {
+			return "", errors.New("PostgreSQL TLS 模式 verify-identity 必须配置 CA 文件")
+		}
+		return "verify-full", nil
+	default:
+		return "", fmt.Errorf("不支持的 PostgreSQL TLS 模式: %s", mode)
+	}
 }
 
 func mysqlTLSConfigName(target Target) (string, error) {

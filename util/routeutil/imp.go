@@ -241,6 +241,8 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/postgres/backup/restore", postgresbackup.RestoreHandler)
 	r.POST(contextpath+"/api/postgres/backup/delete", postgresbackup.DeleteHandler)
 	r.POST(contextpath+"/api/postgres/backup/download", postgresbackup.DownloadHandler)
+	r.GET(contextpath+"/api/postgres/backup/download", postgresbackup.DownloadHandler)
+	r.GET(contextpath+"/api/postgres/backup/bundle", postgresbackup.BundleHandler)
 
 	// ========== Phase 7：服务器监控模块（2端点的）==========
 	r.POST(contextpath+"/api/machine/detail", machine.DetailHandler)

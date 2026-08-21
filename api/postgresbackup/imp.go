@@ -18,6 +18,9 @@ func StatusHandler(c *gin.Context) {
 	}
 	result := resultutil.OkResult()
 	result.Add("enabled", status.Enabled)
+	result.Add("mode", status.Mode)
+	result.Add("effectiveMode", status.EffectiveMode)
+	result.Add("remote", status.Remote)
 	result.Add("platform", status.Platform)
 	result.Add("backupDir", status.BackupDir)
 	result.Add("busy", status.Busy)
@@ -32,6 +35,7 @@ func StatusHandler(c *gin.Context) {
 	result.Add("incrementalIntervalMinutes", status.IncrementalIntervalMinutes)
 	result.Add("retainFullSets", status.RetainFullSets)
 	result.Add("stopServiceOnRestore", status.StopServiceOnRestore)
+	result.Add("manualRestoreOnly", status.ManualRestoreOnly)
 	result.Add("walHealthy", status.WALHealthy)
 	result.Add("walHealthMessage", status.WALHealthMessage)
 	result.Add("walSummaryAvailable", status.WALSummaryAvailable)
@@ -45,6 +49,7 @@ func StatusHandler(c *gin.Context) {
 func ConfigSaveHandler(c *gin.Context) {
 	params := resultutil.GetParamMap(c)
 	req := appservice.PostgresBackupConfigRequest{
+		Mode:                       converutil.Convert2String(params["mode"]),
 		Enabled:                    converutil.Convert2Boolean(params["enabled"]),
 		BackupDir:                  converutil.Convert2String(params["backupDir"]),
 		FullIntervalDays:           converutil.Convert2Int(params["fullIntervalDays"]),
@@ -87,8 +92,30 @@ func RunHandler(c *gin.Context) {
 
 func RestoreHandler(c *gin.Context) {
 	params := resultutil.GetParamMap(c)
-	if err := appservice.RestorePostgresBackup(converutil.Convert2String(params["setId"]), converutil.Convert2String(params["pointInTime"]), converutil.Convert2String(params["confirmPassword"])); err != nil {
-		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+	mismatch, manual, err := appservice.RestorePostgresBackup(
+		converutil.Convert2String(params["setId"]),
+		converutil.Convert2String(params["pointInTime"]),
+		converutil.Convert2String(params["confirmPassword"]),
+		converutil.Convert2Boolean(params["targetMismatchConfirmed"]),
+	)
+	if err != nil {
+		result := resultutil.ErrorResultWithMsg(err.Error())
+		if mismatch != nil {
+			result.Add("code", "backup_target_mismatch")
+			result.Add("source", mismatch.Source)
+			result.Add("current", mismatch.Current)
+		}
+		result.WriteJSON(c)
+		return
+	}
+	if manual != nil {
+		result := resultutil.ErrorResultWithMsg(manual.Error())
+		result.Add("code", "postgres_manual_restore_required")
+		result.Add("source", manual.Source)
+		result.Add("current", manual.Current)
+		result.Add("bundlePath", manual.BundlePath)
+		result.Add("instructionsPath", manual.InstructionsPath)
+		result.WriteJSON(c)
 		return
 	}
 	resultutil.OkResult().WriteJSON(c)
@@ -104,11 +131,33 @@ func DeleteHandler(c *gin.Context) {
 
 func DownloadHandler(c *gin.Context) {
 	params := resultutil.GetParamMap(c)
-	abs, err := appservice.ResolvePostgresBackupDownloadPath(converutil.Convert2String(params["setId"]), converutil.Convert2String(params["path"]))
+	setID := converutil.Convert2String(params["setId"])
+	path := converutil.Convert2String(params["path"])
+	if setID == "" {
+		setID = c.Query("setId")
+	}
+	if path == "" {
+		path = c.Query("path")
+	}
+	abs, err := appservice.ResolvePostgresBackupDownloadPath(setID, path)
 	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
 	c.Header("Content-Disposition", "attachment; filename="+filepath.Base(abs))
 	c.File(abs)
+}
+
+func BundleHandler(c *gin.Context) {
+	setID := c.Query("setId")
+	if setID == "" {
+		setID = converutil.Convert2String(resultutil.GetParamMap(c)["setId"])
+	}
+	c.Header("Content-Type", "application/gzip")
+	c.Header("Content-Disposition", `attachment; filename="postgres-backup-`+setID+`.tar.gz"`)
+	if err := appservice.StreamPostgresBackupBundle(c.Writer, setID); err != nil {
+		if !c.Writer.Written() {
+			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		}
+	}
 }

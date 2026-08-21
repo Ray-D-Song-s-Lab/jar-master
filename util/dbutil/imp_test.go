@@ -120,6 +120,17 @@ func TestDSNRequiredTLS(t *testing.T) {
 	}
 }
 
+func TestPostgresTLSModes(t *testing.T) {
+	_, dsn, err := (Target{Engine: EnginePostgres, Host: "db.example.com", Port: "5432", User: "backup", TLSMode: "required"}).dsn()
+	if err != nil || !strings.Contains(dsn, "sslmode=require") {
+		t.Fatalf("required PostgreSQL TLS dsn = %q, err=%v", dsn, err)
+	}
+	_, dsn, err = (Target{Engine: EnginePostgres, Host: "db.example.com", Port: "5432", User: "backup", TLSMode: "verify-identity", TLSCAFile: "/etc/ssl/ca.pem"}).dsn()
+	if err != nil || !strings.Contains(dsn, "sslmode=verify-full") || !strings.Contains(dsn, "sslrootcert=%2Fetc%2Fssl%2Fca.pem") {
+		t.Fatalf("verify-identity PostgreSQL TLS dsn = %q, err=%v", dsn, err)
+	}
+}
+
 func TestDSNRejectsMissingTLSCA(t *testing.T) {
 	if _, _, err := (Target{Engine: EngineMySQL, Host: "db.example.com", Port: "3306", TLSMode: "verify-ca"}).dsn(); err == nil {
 		t.Fatal("verify-ca without CA succeeded")

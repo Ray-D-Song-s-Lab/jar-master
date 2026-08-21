@@ -510,6 +510,34 @@ api_expect_ok 'postgres/backup/delete' "$(jq -nc --arg setId "$PG_SET_ID" '{setI
 [[ ! -e "$PG_SET_ROOT" ]] || { echo 'PostgreSQL backup directory was not deleted' >&2; exit 1; }
 api_expect_ok 'postgres/backup/list' | jq -e --arg set_id "$PG_SET_ID" 'all(.data.sets[]; .setID != $set_id)' >/dev/null
 
+echo '==> verify PostgreSQL remote physical streaming through a TCP alias'
+PG_REMOTE_HOST="pg-headless-$TEST_ID"
+echo "127.0.0.1 $PG_REMOTE_HOST" >> /etc/hosts
+api_expect_ok 'postgres/connection/save' "$(jq -nc --arg host "$PG_REMOTE_HOST" --arg port "$PG_PORT" --arg password "$POSTGRES_PASSWORD" '{host:$host,port:$port,user:"postgres",password:$password,tlsMode:"disabled"}')" >/dev/null
+api_expect_ok 'postgres/backup/config/save' "$(jq -nc --arg backupDir "$PG_BACKUP_DIR" '{enabled:true,mode:"physical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,stopServiceOnRestore:true}')" >/dev/null
+api_expect_ok 'postgres/backup/run' '{"type":"full"}' >/dev/null
+PG_REMOTE_LIST="$(api_expect_ok 'postgres/backup/list')"
+PG_REMOTE_SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$PG_REMOTE_LIST")"
+PG_REMOTE_SET_ROOT="$(jq -er --arg set_id "$PG_REMOTE_SET_ID" '.data.sets | map(select(.setID == $set_id))[0].backupDir' <<<"$PG_REMOTE_LIST")"
+jq -e --arg host "$PG_REMOTE_HOST" --arg set_id "$PG_REMOTE_SET_ID" '.data.sets | map(select(.setID == $set_id))[0] | .sourceHost == $host and .replicationSlot != "" and .manualRestore == true' <<<"$PG_REMOTE_LIST" >/dev/null
+jq -e --arg host "$PG_REMOTE_HOST" '.source.host == $host and .format == "physical" and .replicationSlot != ""' "$PG_REMOTE_SET_ROOT/manifest.json" >/dev/null
+[[ -f "$PG_REMOTE_SET_ROOT/full/backup_manifest" ]] || { echo 'remote PostgreSQL full manifest is missing' >&2; exit 1; }
+pg_exec -c "INSERT INTO ci_backup_records VALUES (5, 'remote-incremental')"
+api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+PG_REMOTE_LIST="$(api_expect_ok 'postgres/backup/list')"
+PG_REMOTE_INC_PATH="$(jq -er --arg set_id "$PG_REMOTE_SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success"))[-1].path' <<<"$PG_REMOTE_LIST")"
+[[ -f "$PG_REMOTE_INC_PATH/backup_manifest" && -n "$(find "$PG_BACKUP_DIR/wal" -type f -print -quit)" ]] || { echo 'remote PostgreSQL WAL/incremental artifacts are missing' >&2; exit 1; }
+api_expect_ok 'postgres/connection/save' "$(jq -nc --arg port "$PG_PORT" --arg password "$POSTGRES_PASSWORD" '{host:"127.0.0.1",port:$port,user:"postgres",password:$password,tlsMode:"disabled"}')" >/dev/null
+PG_REMOTE_MISMATCH="$(api_expect_error 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_REMOTE_SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$setId,confirmPassword:$password,pointInTime:""}')")"
+jq -e '.data.code == "backup_target_mismatch"' <<<"$PG_REMOTE_MISMATCH" >/dev/null
+PG_REMOTE_MANUAL="$(api_expect_error 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_REMOTE_SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$setId,confirmPassword:$password,pointInTime:"",targetMismatchConfirmed:true}')")"
+jq -e '.data.code == "postgres_manual_restore_required"' <<<"$PG_REMOTE_MANUAL" >/dev/null
+curl --fail --silent --show-error --cookie "$AUTH_COOKIE" "http://127.0.0.1:18555/api/postgres/backup/bundle?setId=$PG_REMOTE_SET_ID" -o "/tmp/postgres-backup-$TEST_ID.tar.gz"
+tar -tzf "/tmp/postgres-backup-$TEST_ID.tar.gz" | grep -Fx "$PG_REMOTE_SET_ID/restore-instructions.sh" >/dev/null
+rm -f "/tmp/postgres-backup-$TEST_ID.tar.gz"
+api_expect_ok 'postgres/backup/delete' "$(jq -nc --arg setId "$PG_REMOTE_SET_ID" '{setId:$setId}')" >/dev/null
+[[ ! -e "$PG_REMOTE_SET_ROOT" ]] || { echo 'remote PostgreSQL backup directory was not deleted' >&2; exit 1; }
+
 DEPLOY_PORT="$(random_port)"
 mkdir -p "$JAR_DIR"
 install -m 0644 "$HELLO_JAR" "$JAR_DIR/$JAR_SERVICE.jar"

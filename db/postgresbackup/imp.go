@@ -24,8 +24,17 @@ type Set struct {
 	StartedAt        string
 	FullCompletedAt  string
 	Status           string
+	Mode             string
+	Format           string
 	BackupDir        string
+	SourceHost       string
+	SourcePort       string
+	SourceUser       string
+	SourceTLSMode    string
+	ServerVersion    string
 	SystemIdentifier string
+	ReplicationSlot  string
+	ManualRestore    bool
 	LastLSN          string
 	WALHealthy       bool
 	ErrorMsg         string

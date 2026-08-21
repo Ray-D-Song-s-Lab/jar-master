@@ -1,6 +1,7 @@
 package appservice
 
 import (
+	"errors"
 	"time"
 
 	"jarmaster-go/db/postgresbackup"
@@ -24,8 +25,20 @@ func runPostgresBackupScheduler() {
 		if !cfg.Enabled {
 			continue
 		}
-		if err := postgresbackuputil.SyncWAL(postgresTarget(), absoluteBackupDir(cfg.BackupDir), nil); err != nil {
-			setPostgresWALSyncError(err)
+		target := postgresTarget()
+		var walErr error
+		if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
+			active, selectErr := postgresbackup.SelectActiveSet()
+			if selectErr != nil || active == nil || active.ReplicationSlot == "" {
+				walErr = errors.New("没有可用于远程 WAL 接收的 active 备份集")
+			} else {
+				walErr = postgresbackuputil.SyncRemoteWAL(target, absoluteBackupDir(cfg.BackupDir), active.SetID, active.ReplicationSlot, nil)
+			}
+		} else {
+			walErr = postgresbackuputil.SyncWAL(target, absoluteBackupDir(cfg.BackupDir), nil)
+		}
+		if walErr != nil {
+			setPostgresWALSyncError(walErr)
 		} else {
 			setPostgresWALSyncError(nil)
 		}
