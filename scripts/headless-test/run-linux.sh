@@ -59,6 +59,13 @@ cleanup() {
   set +e
   if (( exit_code != 0 )); then
     echo '==> headless failure diagnostics'
+    echo '--- PostgreSQL restore directory tree ---'
+    find "$PG_BACKUP_DIR/sets" -path '*/.restore/*' -printf '%y %p\n' 2>/dev/null | sort | head -200 || true
+    echo '--- PostgreSQL restored tablespace links ---'
+    ls -la "$PG_DATA_ROOT/data/pg_tblspc" 2>/dev/null || true
+    readlink -f "$PG_DATA_ROOT/data/pg_tblspc"/* 2>/dev/null || true
+    echo '--- PostgreSQL external tablespace tree ---'
+    find "$PG_TABLESPACE_DIR" -maxdepth 5 -printf '%y %p\n' 2>/dev/null | sort | head -200 || true
     for svc in chroot-mysql chroot-pg jarmaster; do
       echo "--- systemctl status $svc ---"
       systemctl status "$svc" --no-pager || true
