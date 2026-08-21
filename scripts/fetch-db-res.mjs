@@ -54,23 +54,28 @@ function parseArgs() {
   return options
 }
 
+async function fetchWithRetry(url, options, description) {
+  let response
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    response = await fetch(url, options)
+    if (response.ok) return response
+    if (response.status < 500 || attempt === 3) break
+    await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)))
+  }
+  throw new Error(`${description} ${url} 返回 ${response.status} ${response.statusText}`)
+}
+
 async function githubJson(url) {
   const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'jarmaster-fetch-db-res' }
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
-  const response = await fetch(url, { headers })
-  if (!response.ok) {
-    throw new Error(`${url} 返回 ${response.status} ${response.statusText}`)
-  }
+  const response = await fetchWithRetry(url, { headers }, 'GitHub API 请求失败:')
   return response.json()
 }
 
 async function download(url) {
   const headers = { Accept: 'application/octet-stream', 'User-Agent': 'jarmaster-fetch-db-res' }
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
-  const response = await fetch(url, { headers, redirect: 'follow' })
-  if (!response.ok) {
-    throw new Error(`下载 ${url} 失败: ${response.status} ${response.statusText}`)
-  }
+  const response = await fetchWithRetry(url, { headers, redirect: 'follow' }, '下载失败:')
   return Buffer.from(await response.arrayBuffer())
 }
 
