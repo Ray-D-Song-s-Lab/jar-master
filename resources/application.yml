@@ -37,7 +37,6 @@ mysql:
     compress: true
     linuxThrottleMBps: 0
     stopServiceOnRestore: true
-    binlogSourceDir:
 postgres:
   open: true
   host: localhost
@@ -46,6 +45,14 @@ postgres:
   dataPath:
   user: postgres
   password:
+  backup:
+    enabled: false
+    backupDir: run/backups/postgres
+    fullIntervalDays: 7
+    fullAtHour: 2
+    incrementalIntervalMinutes: 5
+    retainFullSets: 4
+    stopServiceOnRestore: true
 nginx:
   installPath:
   confPath:

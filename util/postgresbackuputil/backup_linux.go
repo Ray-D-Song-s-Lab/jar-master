@@ -1,0 +1,619 @@
+//go:build linux
+
+package postgresbackuputil
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"jarmaster-go/component/chrootdb"
+	"jarmaster-go/util/dbutil"
+)
+
+func PlatformName() string { return "linux" }
+
+type BackupResult struct {
+	Path             string
+	SizeBytes        int64
+	ManifestPath     string
+	BackupStartLSN   string
+	BackupEndLSN     string
+	SystemIdentifier string
+}
+
+type cliResult struct {
+	Path         string `json:"path"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	ManifestPath string `json:"manifestPath"`
+}
+
+type manifest struct {
+	SystemIdentifier json.RawMessage `json:"System-Identifier"`
+	WALRanges        []struct {
+		StartLSN string `json:"Start-LSN"`
+		EndLSN   string `json:"End-LSN"`
+	} `json:"WAL-Ranges"`
+}
+
+var runPGBackupCommand = runWrapperCommand
+var walFilePattern = regexp.MustCompile(`^(?:[0-9A-Fa-f]{24}|[0-9A-Fa-f]{8}\.history)$`)
+var walSyncMu sync.Mutex
+
+func wrapperPath() string {
+	return filepath.Join(chrootdb.Postgres.InstallPath(), "bin", "chroot-pg-backup")
+}
+
+func wrapperArgs(target dbutil.Target, backupDir, setID string) []string {
+	return []string{
+		"--rootfs", filepath.Join(chrootdb.Postgres.InstallPath(), "rootfs"),
+		"--data-dir", chrootdb.Postgres.DataPath(),
+		"--credentials-file", chrootdb.Postgres.CredentialsPath,
+		"--backup-dir", backupDir,
+		"--host", target.Host,
+		"--port", target.Port,
+		"--user", target.User,
+		"--set-id", setID,
+	}
+}
+
+func runWrapperCommand(logFn func(string), args ...string) (cliResult, error) {
+	cmd := exec.Command(wrapperPath(), args...)
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return cliResult{}, err
+	}
+	if err := cmd.Start(); err != nil {
+		return cliResult{}, err
+	}
+	scanner := bufio.NewScanner(stderr)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		if line := strings.TrimSpace(scanner.Text()); line != "" && logFn != nil {
+			logFn(line)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		_ = cmd.Wait()
+		return cliResult{}, err
+	}
+	if err := cmd.Wait(); err != nil {
+		return cliResult{}, fmt.Errorf("chroot-pg-backup 失败: %w", err)
+	}
+	var result cliResult
+	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &result); err != nil {
+		return cliResult{}, fmt.Errorf("chroot-pg-backup 返回无效 JSON: %w", err)
+	}
+	return result, nil
+}
+
+func CheckPrerequisites(target dbutil.Target) error {
+	health, err := dbutil.PostgreSQLBackupHealth(target)
+	if err != nil {
+		return fmt.Errorf("无法读取 PostgreSQL 备份前置条件: %w", err)
+	}
+	if health.MajorVersion != 17 {
+		return fmt.Errorf("PostgreSQL 原生增量备份仅支持 17，当前为 %d", health.MajorVersion)
+	}
+	if health.WalLevel != "replica" && health.WalLevel != "logical" {
+		return fmt.Errorf("wal_level 必须至少为 replica，当前为 %s", health.WalLevel)
+	}
+	if !strings.EqualFold(health.ArchiveMode, "on") {
+		return errors.New("archive_mode 未开启，请升级 chroot-pg 或重启 PostgreSQL")
+	}
+	if strings.TrimSpace(health.ArchiveCommand) == "" || strings.EqualFold(strings.TrimSpace(health.ArchiveCommand), "(disabled)") {
+		return errors.New("archive_command 为空，无法保证 PITR")
+	}
+	if !health.SummarizeWAL {
+		return errors.New("summarize_wal 未开启，无法执行 PG17 增量备份")
+	}
+	if strings.TrimSpace(health.WALSummaryKeepTime) == "" {
+		return errors.New("wal_summary_keep_time 未配置，无法保证增量备份链")
+	}
+	if !health.WALSummaryAvailable {
+		return errors.New("WAL summary 状态不可用")
+	}
+	if !health.ReplicationRole || health.MaxWALSenders < 1 || health.MaxReplicationSlots < 1 {
+		return errors.New("当前数据库账号没有 replication 权限或 max_wal_senders/max_replication_slots 不足")
+	}
+	if health.ArchiverLastFailedAt != "" && (health.ArchiverLastArchivedAt == "" || health.ArchiverLastFailedAt > health.ArchiverLastArchivedAt) {
+		return fmt.Errorf("WAL archiver 最近失败：%s", health.ArchiverLastFailedWAL)
+	}
+	return nil
+}
+
+func ensureBackupDir(backupDir, setID string) error {
+	if strings.TrimSpace(backupDir) == "" || !filepath.IsAbs(backupDir) {
+		return errors.New("PostgreSQL 备份目录必须是绝对路径")
+	}
+	setRoot := SetRoot(backupDir, setID)
+	for _, dir := range []string{backupDir, setRoot, MetadataDir(setRoot), WALDir(backupDir)} {
+		if err := os.MkdirAll(dir, 0750); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func addMappings(args []string, mappings []string) []string {
+	for _, mapping := range mappings {
+		args = append(args, "--tablespace-mapping", mapping)
+	}
+	return args
+}
+
+func RunFullBackup(target dbutil.Target, backupDir, setID string, mappings []string, logFn func(string)) (BackupResult, error) {
+	if err := CheckPrerequisites(target); err != nil {
+		return BackupResult{}, err
+	}
+	if err := ensureBackupDir(backupDir, setID); err != nil {
+		return BackupResult{}, err
+	}
+	output := FullDir(SetRoot(backupDir, setID))
+	args := wrapperArgs(target, backupDir, setID)
+	args = append(args, "--output", output)
+	args = addMappings(args, mappings)
+	result, err := runPGBackupCommand(logFn, append(args, "backup-full")...)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	if err := syncWALUntil(target, backupDir, 8*time.Second, logFn); err != nil {
+		return BackupResult{}, fmt.Errorf("同步 WAL 失败: %w", err)
+	}
+	if _, err := verifyBackup(target, backupDir, setID, output, logFn); err != nil {
+		return BackupResult{}, err
+	}
+	return manifestResult(result, output)
+}
+
+func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseManifest string, mappings []string, logFn func(string)) (BackupResult, error) {
+	if err := CheckPrerequisites(target); err != nil {
+		return BackupResult{}, err
+	}
+	if _, err := os.Stat(baseManifest); err != nil {
+		return BackupResult{}, fmt.Errorf("前置 manifest 不存在: %w", err)
+	}
+	baseInfo, err := readManifest(baseManifest)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	currentIdentifier, err := dbutil.PostgreSQLSystemIdentifier(target)
+	if err != nil {
+		return BackupResult{}, fmt.Errorf("读取 PostgreSQL system identifier 失败: %w", err)
+	}
+	if baseInfo.SystemIdentifier != currentIdentifier {
+		return BackupResult{}, errors.New("前置备份与当前 PostgreSQL cluster 的 system identifier 不一致")
+	}
+	if !IsWithin(SetRoot(backupDir, setID), baseManifest) {
+		return BackupResult{}, errors.New("前置 manifest 不属于当前备份集")
+	}
+	if err := ensureBackupDir(backupDir, setID); err != nil {
+		return BackupResult{}, err
+	}
+	output := IncrementalDir(SetRoot(backupDir, setID), runID)
+	args := wrapperArgs(target, backupDir, setID)
+	args = append(args, "--output", output, "--base-manifest", baseManifest)
+	args = addMappings(args, mappings)
+	result, err := runPGBackupCommand(logFn, append(args, "backup-incremental")...)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	if err := syncWALUntil(target, backupDir, 8*time.Second, logFn); err != nil {
+		return BackupResult{}, fmt.Errorf("同步 WAL 失败: %w", err)
+	}
+	if _, err := verifyBackup(target, backupDir, setID, output, logFn); err != nil {
+		return BackupResult{}, err
+	}
+	return manifestResult(result, output)
+}
+
+func manifestResult(result cliResult, fallback string) (BackupResult, error) {
+	path := result.Path
+	if path == "" {
+		path = fallback
+	}
+	manifestPath := result.ManifestPath
+	if manifestPath == "" {
+		manifestPath = filepath.Join(path, "backup_manifest")
+	}
+	info, err := readManifest(manifestPath)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	return BackupResult{
+		Path:             path,
+		SizeBytes:        result.SizeBytes,
+		ManifestPath:     manifestPath,
+		BackupStartLSN:   info.StartLSN,
+		BackupEndLSN:     info.EndLSN,
+		SystemIdentifier: info.SystemIdentifier,
+	}, nil
+}
+
+type manifestInfo struct{ SystemIdentifier, StartLSN, EndLSN string }
+
+func readManifest(path string) (manifestInfo, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return manifestInfo{}, fmt.Errorf("读取 backup_manifest 失败: %w", err)
+	}
+	defer file.Close()
+	var value manifest
+	decoder := json.NewDecoder(file)
+	if err := decoder.Decode(&value); err != nil {
+		return manifestInfo{}, fmt.Errorf("解析 backup_manifest 失败: %w", err)
+	}
+	if len(value.WALRanges) == 0 {
+		return manifestInfo{}, errors.New("backup_manifest 没有 WAL-Ranges")
+	}
+	identifier := strings.Trim(string(value.SystemIdentifier), "\"")
+	return manifestInfo{SystemIdentifier: identifier, StartLSN: value.WALRanges[0].StartLSN, EndLSN: value.WALRanges[len(value.WALRanges)-1].EndLSN}, nil
+}
+
+func verifyBackup(target dbutil.Target, backupDir, setID, path string, logFn func(string)) (cliResult, error) {
+	args := wrapperArgs(target, backupDir, setID)
+	args = append(args, "--target", path, "verify")
+	result, err := runPGBackupCommand(logFn, args...)
+	if err != nil {
+		return cliResult{}, fmt.Errorf("pg_verifybackup 校验失败: %w", err)
+	}
+	return result, nil
+}
+
+func SyncWAL(target dbutil.Target, backupDir string, logFn func(string)) error {
+	return syncWAL(target, backupDir, logFn)
+}
+
+func syncWALUntil(target dbutil.Target, backupDir string, timeout time.Duration, logFn func(string)) error {
+	if _, err := dbutil.SwitchPostgreSQLWAL(target); err != nil {
+		return fmt.Errorf("切换 WAL 失败: %w", err)
+	}
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		lastErr = syncWAL(target, backupDir, logFn)
+		if lastErr == nil {
+			return nil
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return lastErr
+}
+
+func syncWAL(_ dbutil.Target, backupDir string, logFn func(string)) error {
+	walSyncMu.Lock()
+	defer walSyncMu.Unlock()
+	source := filepath.Join(chrootdb.Postgres.DataPath(), "wal-archive")
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		return fmt.Errorf("读取 WAL archive 失败: %w", err)
+	}
+	destination := WALDir(backupDir)
+	if err := os.MkdirAll(destination, 0750); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !walFilePattern.MatchString(entry.Name()) {
+			continue
+		}
+		src := filepath.Join(source, entry.Name())
+		dst := filepath.Join(destination, entry.Name())
+		if _, err := os.Stat(dst); err == nil {
+			same, compareErr := sameFileContent(src, dst)
+			if compareErr != nil {
+				return compareErr
+			}
+			if !same {
+				return fmt.Errorf("WAL 文件内容不一致，拒绝覆盖: %s", entry.Name())
+			}
+			continue
+		}
+		if logFn != nil {
+			logFn("同步 WAL: " + entry.Name())
+		}
+		if err := copyImmutable(src, dst); err != nil {
+			return err
+		}
+	}
+	return chownPostgresTree(destination)
+}
+
+func copyImmutable(src, dst string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".wal-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	input, err := os.Open(src)
+	if err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err = io.Copy(tmp, input); err == nil {
+		err = tmp.Sync()
+	}
+	input.Close()
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmpName, dst)
+}
+
+func sameFileContent(left, right string) (bool, error) {
+	leftHash, err := sha256File(left)
+	if err != nil {
+		return false, err
+	}
+	rightHash, err := sha256File(right)
+	if err != nil {
+		return false, err
+	}
+	return leftHash == rightHash, nil
+}
+
+func sha256File(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string, tablespaces []dbutil.PostgresTablespace, pointInTime string, stopService bool, logFn func(string)) error {
+	if len(chain) == 0 || chain[0] != FullDir(SetRoot(backupDir, setID)) {
+		return errors.New("恢复链必须从当前备份集 full 开始")
+	}
+	if pointInTime != "" {
+		if _, err := time.Parse(time.RFC3339, pointInTime); err != nil {
+			return fmt.Errorf("PITR 时间必须是 RFC3339: %w", err)
+		}
+	}
+	restoreRoot := RestoreDir(SetRoot(backupDir, setID), fmt.Sprint(time.Now().UnixNano()))
+	output := filepath.Join(restoreRoot, "cluster")
+	if err := os.MkdirAll(restoreRoot, 0750); err != nil {
+		return err
+	}
+	args := wrapperArgs(target, backupDir, setID)
+	args = append(args, "--output", output)
+	for _, item := range chain {
+		args = append(args, "--input", item)
+	}
+	for _, space := range tablespaces {
+		if space.OID == "" || strings.Trim(space.OID, "0123456789") != "" {
+			return fmt.Errorf("tablespace %s OID 非法", space.Name)
+		}
+		original, err := filepath.Abs(space.Location)
+		if err != nil || original == "/" {
+			return fmt.Errorf("tablespace %s 路径不安全", space.Name)
+		}
+		if resolved, resolveErr := filepath.EvalSymlinks(original); resolveErr == nil {
+			original = resolved
+		}
+		if IsWithin(backupDir, original) || IsWithin(chrootdb.Postgres.DataPath(), original) {
+			return fmt.Errorf("tablespace %s 路径不能位于备份目录或 PostgreSQL 数据目录内", space.Name)
+		}
+		destination := filepath.Join(restoreRoot, "tablespaces", space.OID)
+		args = append(args, "--tablespace-mapping", original+"="+destination)
+	}
+	if _, err := runPGBackupCommand(logFn, append(args, "combine")...); err != nil {
+		return fmt.Errorf("pg_combinebackup 失败: %w", err)
+	}
+	if _, err := verifyBackup(target, backupDir, setID, output, logFn); err != nil {
+		return err
+	}
+	if stopService {
+		if _, err := chrootdb.Postgres.ControlService("stop"); err != nil {
+			return err
+		}
+	} else if chrootdb.Postgres.ServiceActive() {
+		return errors.New("恢复物理备份前必须停止 PostgreSQL 服务，或启用 stopServiceOnRestore")
+	}
+	dataCluster := filepath.Join(chrootdb.Postgres.DataPath(), "data")
+	recoveryConf := recoveryConfPath(dataCluster)
+	oldAutoConf, oldAutoConfErr := os.ReadFile(recoveryConf)
+	if logFn != nil {
+		logFn("替换 PostgreSQL cluster 数据目录…")
+	}
+	if err := clearDirContents(dataCluster); err != nil {
+		return err
+	}
+	if err := copyFolderPreserve(output, dataCluster); err != nil {
+		return err
+	}
+	if err := restoreTablespaces(output, restoreRoot, tablespaces); err != nil {
+		return err
+	}
+	if err := chownPostgresTree(dataCluster); err != nil {
+		return fmt.Errorf("设置 PostgreSQL 数据目录权限失败: %w", err)
+	}
+	if err := copyWALToLocalArchive(backupDir); err != nil {
+		return err
+	}
+	recovery := filepath.Join(dataCluster, "recovery.signal")
+	if err := os.WriteFile(recovery, nil, 0600); err != nil {
+		return err
+	}
+	restoreCommand := "/var/lib/postgresql/wal-archive/%f"
+	conf := fmt.Sprintf("restore_command = 'cp %s %%p'\nrecovery_target_action = 'promote'\n", restoreCommand)
+	if pointInTime == "" {
+		conf += "recovery_target = 'immediate'\n"
+	} else {
+		conf += "recovery_target_time = '" + strings.ReplaceAll(pointInTime, "'", "''") + "'\n"
+	}
+	if err := os.WriteFile(recoveryConf, []byte(conf), 0600); err != nil {
+		return err
+	}
+	if stopService {
+		if _, err := chrootdb.Postgres.ControlService("start"); err != nil {
+			return err
+		}
+		deadline := time.Now().Add(90 * time.Second)
+		for time.Now().Before(deadline) {
+			if err := dbutil.Ping(target); err == nil {
+				inRecovery, recoveryErr := dbutil.PostgreSQLInRecovery(target)
+				if recoveryErr == nil && !inRecovery {
+					_ = os.Remove(recovery)
+					if oldAutoConfErr == nil {
+						_ = os.WriteFile(recoveryConf, oldAutoConf, 0600)
+					} else {
+						_ = os.Remove(recoveryConf)
+					}
+					return nil
+				}
+			}
+			time.Sleep(2 * time.Second)
+		}
+		return errors.New("PostgreSQL 恢复后未能重新连接，保留恢复目录和错误现场")
+	}
+	return nil
+}
+
+func recoveryConfPath(dataCluster string) string {
+	return filepath.Join(dataCluster, "postgresql.auto.conf")
+}
+
+func restoreTablespaces(cluster, restoreRoot string, spaces []dbutil.PostgresTablespace) error {
+	if len(spaces) == 0 {
+		return nil
+	}
+	links := filepath.Join(cluster, "pg_tblspc")
+	if err := os.MkdirAll(links, 0700); err != nil {
+		return err
+	}
+	for _, space := range spaces {
+		if space.OID == "" || strings.Trim(space.OID, "0123456789") != "" {
+			return fmt.Errorf("tablespace %s OID 非法", space.Name)
+		}
+		original, err := filepath.Abs(space.Location)
+		if err != nil || original == "/" {
+			return fmt.Errorf("tablespace %s 路径不安全", space.Name)
+		}
+		if resolved, resolveErr := filepath.EvalSymlinks(original); resolveErr == nil {
+			original = resolved
+		}
+		if IsWithin(chrootdb.Postgres.DataPath(), original) {
+			return fmt.Errorf("tablespace %s 路径不能位于备份目录或 PostgreSQL 数据目录内", space.Name)
+		}
+		source := filepath.Join(restoreRoot, "tablespaces", space.OID)
+		if err := clearDirContents(original); err != nil {
+			return fmt.Errorf("清理 tablespace %s 失败: %w", space.Name, err)
+		}
+		if err := copyFolderPreserve(source, original); err != nil {
+			return fmt.Errorf("恢复 tablespace %s 失败: %w", space.Name, err)
+		}
+		if err := chownPostgresTree(original); err != nil {
+			return err
+		}
+		link := filepath.Join(links, space.OID)
+		_ = os.RemoveAll(link)
+		if err := os.Symlink(original, link); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyFolderPreserve(source, destination string) error {
+	if err := os.MkdirAll(destination, 0700); err != nil {
+		return err
+	}
+	command := exec.Command("cp", "-a", filepath.Join(source, "."), destination)
+	if output, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("复制 PostgreSQL 备份目录失败: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+func copyWALToLocalArchive(backupDir string) error {
+	source := WALDir(backupDir)
+	destination := filepath.Join(chrootdb.Postgres.DataPath(), "wal-archive")
+	if err := os.MkdirAll(destination, 0700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		return fmt.Errorf("读取恢复 WAL archive 失败: %w", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !walFilePattern.MatchString(entry.Name()) {
+			continue
+		}
+		src := filepath.Join(source, entry.Name())
+		dst := filepath.Join(destination, entry.Name())
+		if _, err := os.Stat(dst); err == nil {
+			same, compareErr := sameFileContent(src, dst)
+			if compareErr != nil {
+				return compareErr
+			}
+			if !same {
+				return fmt.Errorf("恢复 WAL 与本地归档不一致: %s", entry.Name())
+			}
+			continue
+		}
+		if err := copyImmutable(src, dst); err != nil {
+			return err
+		}
+	}
+	return chownPostgresTree(destination)
+}
+
+func chownPostgresTree(root string) error {
+	account, err := user.Lookup("chroot-pg")
+	if err != nil {
+		return err
+	}
+	uid := 0
+	gid := 0
+	if _, err := fmt.Sscanf(account.Uid, "%d", &uid); err != nil {
+		return err
+	}
+	if _, err := fmt.Sscanf(account.Gid, "%d", &gid); err != nil {
+		return err
+	}
+	return filepath.Walk(root, func(path string, _ os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		return os.Chown(path, uid, gid)
+	})
+}
+
+func clearDirContents(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return os.MkdirAll(dir, 0700)
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}

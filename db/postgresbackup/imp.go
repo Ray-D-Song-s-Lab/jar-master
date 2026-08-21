@@ -1,0 +1,127 @@
+package postgresbackup
+
+import (
+	"jarmaster-go/util/commonutil"
+	"jarmaster-go/util/databaseutil"
+)
+
+const (
+	SetStatusActive    = "active"
+	SetStatusCompleted = "completed"
+	SetStatusRestoring = "restoring"
+	SetStatusFailed    = "failed"
+
+	RunTypeFull        = "full"
+	RunTypeIncremental = "incremental"
+
+	RunStatusRunning = "running"
+	RunStatusSuccess = "success"
+	RunStatusFailed  = "failed"
+)
+
+type Set struct {
+	SetID            string
+	StartedAt        string
+	FullCompletedAt  string
+	Status           string
+	BackupDir        string
+	SystemIdentifier string
+	LastLSN          string
+	WALHealthy       bool
+	ErrorMsg         string
+}
+
+type Run struct {
+	RunID            string
+	SetID            string
+	Type             string
+	Status           string
+	StartedAt        string
+	FinishedAt       string
+	Path             string
+	SizeBytes        int64
+	BaseRunID        string
+	ManifestPath     string
+	BackupStartLSN   string
+	BackupEndLSN     string
+	ErrorMsg         string
+	SystemIdentifier string
+}
+
+type Tablespace struct {
+	RunID        string
+	OID          string
+	Name         string
+	OriginalPath string
+	BackupPath   string
+}
+
+func InsertSet(entity *Set) {
+	if entity.SetID == "" {
+		entity.SetID = commonutil.GetNewGuid()
+	}
+	databaseutil.Insert[Set]("PostgresBackupSet", *entity)
+}
+
+func UpdateSet(entity Set) { databaseutil.Update[Set]("PostgresBackupSet", entity, "SetID") }
+
+func DeleteSet(setID string) {
+	databaseutil.ExecuteSQL("delete from PostgresBackupTablespace where RunID in (select RunID from PostgresBackupRun where SetID='" + setID + "')")
+	databaseutil.ExecuteSQL("delete from PostgresBackupRun where SetID='" + setID + "'")
+	databaseutil.ExecuteSQL("delete from PostgresBackupSet where SetID='" + setID + "'")
+}
+
+func SelectSet(setID string) (*Set, error) {
+	return databaseutil.SelectOne[Set]("PostgresBackupSet", "SetID", setID)
+}
+
+func SelectSetsOrdered(where, orderBy string) ([]Set, error) {
+	return databaseutil.SelectListWithOrder[Set]("PostgresBackupSet", where, orderBy)
+}
+
+func SelectActiveSet() (*Set, error) {
+	sets, err := SelectSetsOrdered("Status='"+SetStatusActive+"'", "StartedAt desc")
+	if err != nil || len(sets) == 0 {
+		return nil, err
+	}
+	return &sets[0], nil
+}
+
+func InsertRun(entity *Run) {
+	entity.RunID = commonutil.GetNewGuid()
+	databaseutil.Insert[Run]("PostgresBackupRun", *entity)
+}
+
+func UpdateRun(entity Run) { databaseutil.Update[Run]("PostgresBackupRun", entity, "RunID") }
+
+func SelectRuns(setID string) ([]Run, error) {
+	return databaseutil.SelectListWithOrder[Run]("PostgresBackupRun", "SetID='"+setID+"'", "StartedAt asc")
+}
+
+func SelectRun(runID string) (*Run, error) {
+	return databaseutil.SelectOne[Run]("PostgresBackupRun", "RunID", runID)
+}
+
+func LastSuccessfulRunAny(setID string) (*Run, error) {
+	runs, err := databaseutil.SelectListWithOrder[Run]("PostgresBackupRun", "SetID='"+setID+"' and Status='"+RunStatusSuccess+"'", "FinishedAt desc")
+	if err != nil || len(runs) == 0 {
+		return nil, err
+	}
+	return &runs[0], nil
+}
+
+func LastSuccessfulRunByType(runType string) (*Run, error) {
+	runs, err := databaseutil.SelectListWithOrder[Run]("PostgresBackupRun", "Type='"+runType+"' and Status='"+RunStatusSuccess+"'", "FinishedAt desc")
+	if err != nil || len(runs) == 0 {
+		return nil, err
+	}
+	return &runs[0], nil
+}
+
+func InsertTablespace(entity *Tablespace) {
+	databaseutil.Insert[Tablespace]("PostgresBackupTablespace", *entity)
+}
+
+func SelectTablespaces(runID string) ([]Tablespace, error) {
+	return databaseutil.SelectList[Tablespace]("PostgresBackupTablespace", "RunID='"+runID+"'")
+}

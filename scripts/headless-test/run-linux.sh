@@ -59,7 +59,7 @@ cleanup() {
   set +e
   if (( exit_code != 0 )); then
     echo '==> headless failure diagnostics'
-    for svc in chroot-mysql jarmaster; do
+    for svc in chroot-mysql chroot-pg jarmaster; do
       echo "--- systemctl status $svc ---"
       systemctl status "$svc" --no-pager || true
       echo "--- journalctl -u $svc (last 300 lines) ---"
@@ -81,7 +81,8 @@ cleanup() {
   rm -rf "$INSTALL_DIR" "$JAR_DIR" \
     "$REDIS_PREFIX" "/var/lib/chroot-redis-test-$TEST_ID" \
     "$MYSQL_PREFIX" "/var/lib/chroot-mysql-test-$TEST_ID" \
-    "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID" \
+    "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID" "/var/lib/jarmaster-pg-backups-$TEST_ID" \
+    "/var/lib/jarmaster-pg-tablespace-$TEST_ID" \
     "$NGINX_PREFIX" "$NGINX_CONF" "$NGINX_CERTS" "$NGINX_WWW" "$NGINX_LOG" \
     "$RABBITMQ_PREFIX" "/var/lib/chroot-rabbitmq-test-$TEST_ID" "/etc/chroot-rabbitmq-test-$TEST_ID" "/var/log/chroot-rabbitmq-test-$TEST_ID" \
     "$MYSQL_BACKUP_DIR"
@@ -298,10 +299,13 @@ api_expect_ok 'mysql/backup/delete' "$(jq -nc --arg set_id "$SET_ID" '{setId:$se
 api_expect_ok 'mysql/backup/list' | jq -e --arg set_id "$SET_ID" 'all(.data.sets[]; .setID != $set_id)' >/dev/null
 
 PG_PORT="$(random_port)"
+PG_DATA_ROOT="/var/lib/chroot-pg-test-$TEST_ID"
+PG_BACKUP_DIR="/var/lib/jarmaster-pg-backups-$TEST_ID"
+PG_TABLESPACE_DIR="/var/lib/jarmaster-pg-tablespace-$TEST_ID"
 run_step "install postgres" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install postgres \
     --install-path '$PG_PREFIX' \
-    --data-path '/var/lib/chroot-pg-test-$TEST_ID' \
+    --data-path '$PG_DATA_ROOT' \
     --port '$PG_PORT' \
     --listen '127.0.0.1' \
     --password '$DB_PASSWORD'"
@@ -310,15 +314,69 @@ systemctl is-active --quiet chroot-pg
 source /etc/chroot-pg/credentials
 PG_BIN='/usr/lib/postgresql/17/bin'
 PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U postgres
+
+pg_exec() {
+  PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/psql" \
+    -h 127.0.0.1 -p "$PG_PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"
+}
+
+pg_query() {
+  pg_exec -tAc "$1" | sed -e 's/^ *//' -e 's/ *$//' | tr -d '\r'
+}
+
+wait_for_pg_archive() {
+  for _ in $(seq 1 60); do
+    compgen -G "$PG_DATA_ROOT/wal-archive/[0-9A-Fa-f]*" >/dev/null && return 0
+    sleep 1
+  done
+  echo 'PostgreSQL WAL archive was not updated in time' >&2
+  return 1
+}
+
+switch_wal_and_wait_for_pg_archive() {
+  local before current
+  before="$(pg_query 'select archived_count from pg_stat_archiver')"
+  pg_exec -tAc 'select pg_switch_wal()' >/dev/null
+  for _ in $(seq 1 60); do
+    current="$(pg_query 'select archived_count from pg_stat_archiver')"
+    if [[ "$current" =~ ^[0-9]+$ && "$before" =~ ^[0-9]+$ ]] && (( current > before )); then
+      return 0
+    fi
+    sleep 1
+  done
+  echo 'PostgreSQL WAL archiver did not complete after pg_switch_wal' >&2
+  return 1
+}
+
+wait_for_pg_summary() {
+  local count
+  for _ in $(seq 1 60); do
+    count="$(pg_query 'select count(*) from pg_available_wal_summaries()')"
+    if [[ "$count" =~ ^[1-9][0-9]*$ ]]; then return 0; fi
+    sleep 1
+  done
+  echo 'PostgreSQL WAL summary was not updated in time' >&2
+  return 1
+}
+
+wait_for_pg_recovery_complete() {
+  for _ in $(seq 1 60); do
+    if [[ "$(pg_query 'select pg_is_in_recovery()')" == f ]]; then return 0; fi
+    sleep 1
+  done
+  echo 'PostgreSQL did not leave recovery in time' >&2
+  return 1
+}
+
 echo '==> verify postgres authenticated SQL read/write'
-PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE TABLE headless_smoke (value text NOT NULL); INSERT INTO headless_smoke VALUES ('persisted');"
-PG_VALUE="$(PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres -d postgres -tAc 'SELECT value FROM headless_smoke')"
+pg_exec -c "CREATE TABLE headless_smoke (value text NOT NULL); INSERT INTO headless_smoke VALUES ('persisted');"
+PG_VALUE="$(pg_query 'SELECT value FROM headless_smoke')"
 [[ "$PG_VALUE" == persisted ]] || { echo "unexpected PostgreSQL value: $PG_VALUE" >&2; exit 1; }
 echo '==> verify postgres restart persistence'
 systemctl restart chroot-pg
 PG_RESTORED=false
 for _ in $(seq 1 30); do
-  PG_VALUE="$(PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres -d postgres -tAc 'SELECT value FROM headless_smoke' 2>/dev/null || true)"
+  PG_VALUE="$(pg_query 'SELECT value FROM headless_smoke' 2>/dev/null || true)"
   if [[ "$PG_VALUE" == persisted ]]; then
     PG_RESTORED=true
     break
@@ -326,6 +384,95 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 [[ "$PG_RESTORED" == true ]] || { dump_service chroot-pg; exit 1; }
+
+echo '==> verify PostgreSQL backup API prerequisites and disabled incremental'
+api_expect_error 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+install -d -o chroot-pg -g chroot-pg -m 0700 "$PG_TABLESPACE_DIR"
+pg_exec -c "CREATE TABLESPACE ci_tablespace LOCATION '$PG_TABLESPACE_DIR'" \
+  -c 'CREATE TABLE ci_backup_records (id integer primary key, note text not null) TABLESPACE ci_tablespace' \
+  -c "INSERT INTO ci_backup_records VALUES (1, 'baseline')"
+api_expect_ok 'postgres/backup/config/save' "$(jq -nc --arg backupDir "$PG_BACKUP_DIR" '{enabled:true,backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,stopServiceOnRestore:true}')" >/dev/null
+PG_STATUS="$(api_expect_ok 'postgres/backup/status')"
+jq -e '.data.walHealthy == true and .data.walSummaryAvailable == true' <<<"$PG_STATUS" >/dev/null || {
+  echo "PostgreSQL backup prerequisites are unhealthy: $PG_STATUS" >&2
+  exit 1
+}
+
+echo '==> verify PostgreSQL full backup through management API'
+api_expect_ok 'postgres/backup/run' '{"type":"full"}' >/dev/null
+PG_BACKUP_LIST="$(api_expect_ok 'postgres/backup/list')"
+PG_SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$PG_BACKUP_LIST")"
+PG_SET_ROOT="$(jq -er --arg set_id "$PG_SET_ID" '.data.sets | map(select(.setID == $set_id))[0].backupDir' <<<"$PG_BACKUP_LIST")"
+PG_FULL_RUN_ID="$(jq -er --arg set_id "$PG_SET_ID" '.data.runs[$set_id] | map(select(.type == "full" and .status == "success"))[0].runID' <<<"$PG_BACKUP_LIST")"
+PG_FULL_PATH="$(jq -er --arg set_id "$PG_SET_ID" '.data.runs[$set_id] | map(select(.type == "full" and .status == "success"))[0].path' <<<"$PG_BACKUP_LIST")"
+[[ -f "$PG_SET_ROOT/full/backup_manifest" && "$PG_FULL_PATH" == "$PG_SET_ROOT/full" ]] || {
+  echo "PostgreSQL full backup artifacts are incomplete: $PG_BACKUP_LIST" >&2
+  exit 1
+}
+
+echo '==> verify PostgreSQL incremental backup chain'
+pg_exec -c "INSERT INTO ci_backup_records VALUES (2, 'incremental')"
+pg_exec -tAc 'select pg_switch_wal()' >/dev/null
+wait_for_pg_archive
+wait_for_pg_summary
+api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+PG_BACKUP_LIST="$(api_expect_ok 'postgres/backup/list')"
+PG_INC_RUN_ID="$(jq -er --arg set_id "$PG_SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success"))[-1].runID' <<<"$PG_BACKUP_LIST")"
+PG_INC_BASE_RUN_ID="$(jq -er --arg set_id "$PG_SET_ID" --arg run_id "$PG_INC_RUN_ID" '.data.runs[$set_id] | map(select(.runID == $run_id))[0].baseRunID' <<<"$PG_BACKUP_LIST")"
+PG_INC_PATH="$(jq -er --arg set_id "$PG_SET_ID" --arg run_id "$PG_INC_RUN_ID" '.data.runs[$set_id] | map(select(.runID == $run_id))[0].path' <<<"$PG_BACKUP_LIST")"
+[[ "$PG_INC_BASE_RUN_ID" == "$PG_FULL_RUN_ID" && -f "$PG_INC_PATH/backup_manifest" ]] || {
+  echo "PostgreSQL incremental chain is incomplete: $PG_BACKUP_LIST" >&2
+  exit 1
+}
+
+echo '==> verify PostgreSQL ordinary restore and tablespace mapping'
+pg_exec -c "INSERT INTO ci_backup_records VALUES (99, 'not-backed-up')"
+api_expect_error 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_SET_ID" '{setId:$setId,confirmPassword:"wrong-password",pointInTime:""}')" >/dev/null
+api_expect_ok 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$setId,confirmPassword:$password,pointInTime:""}')" >/dev/null
+wait_for_pg_recovery_complete
+PG_ROWS="$(pg_query "select string_agg(note, ',' order by id) from ci_backup_records")"
+[[ "$PG_ROWS" == 'baseline,incremental' ]] || { echo "unexpected PostgreSQL restored rows: $PG_ROWS" >&2; exit 1; }
+[[ "$(pg_query "select spcname from pg_tablespace where oid = (select reltablespace from pg_class where relname = 'ci_backup_records')")" == ci_tablespace ]] || {
+  echo 'PostgreSQL tablespace mapping was not restored' >&2
+  exit 1
+}
+[[ ! -e "$PG_DATA_ROOT/data/recovery.signal" ]] || { echo 'recovery.signal remained after ordinary restore' >&2; exit 1; }
+
+echo '==> verify PostgreSQL PITR through management API'
+pg_exec -c "INSERT INTO ci_backup_records VALUES (3, 'pitr-before')"
+PITR_TARGET="$(pg_query 'select clock_timestamp()::text')"
+sleep 2
+pg_exec -c "INSERT INTO ci_backup_records VALUES (4, 'pitr-after')"
+switch_wal_and_wait_for_pg_archive
+api_expect_ok 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_SET_ID" --arg password "$ADMIN_PASSWORD" --arg pointInTime "$PITR_TARGET" '{setId:$setId,confirmPassword:$password,pointInTime:$pointInTime}')" >/dev/null
+wait_for_pg_recovery_complete
+PG_ROWS="$(pg_query "select string_agg(note, ',' order by id) from ci_backup_records")"
+[[ "$PG_ROWS" == 'baseline,incremental,pitr-before' ]] || { echo "unexpected PostgreSQL PITR rows: $PG_ROWS" >&2; exit 1; }
+[[ ! -e "$PG_DATA_ROOT/data/recovery.signal" ]] || { echo 'recovery.signal remained after PITR' >&2; exit 1; }
+
+echo '==> verify PostgreSQL restore rejects corrupted manifests and missing WAL'
+PG_MANIFEST_BACKUP="$(mktemp)"
+cp "$PG_SET_ROOT/full/backup_manifest" "$PG_MANIFEST_BACKUP"
+printf '{}\n' >"$PG_SET_ROOT/full/backup_manifest"
+api_expect_error 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$setId,confirmPassword:$password,pointInTime:""}')" >/dev/null
+install -o chroot-pg -g chroot-pg -m 0600 "$PG_MANIFEST_BACKUP" "$PG_SET_ROOT/full/backup_manifest"
+rm -f "$PG_MANIFEST_BACKUP"
+
+PG_INCREMENTAL_BACKUP="$PG_BACKUP_DIR/incremental.e2e-backup"
+mv "$PG_INC_PATH" "$PG_INCREMENTAL_BACKUP"
+api_expect_error 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$setId,confirmPassword:$password,pointInTime:""}')" >/dev/null
+mv "$PG_INCREMENTAL_BACKUP" "$PG_INC_PATH"
+
+PG_WAL_BACKUP="$PG_BACKUP_DIR/wal.e2e-backup"
+mv "$PG_BACKUP_DIR/wal" "$PG_WAL_BACKUP"
+mkdir -p "$PG_BACKUP_DIR/wal"
+api_expect_error 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$setId,confirmPassword:$password,pointInTime:""}')" >/dev/null
+rm -rf "$PG_BACKUP_DIR/wal"
+mv "$PG_WAL_BACKUP" "$PG_BACKUP_DIR/wal"
+
+api_expect_ok 'postgres/backup/delete' "$(jq -nc --arg setId "$PG_SET_ID" '{setId:$setId}')" >/dev/null
+[[ ! -e "$PG_SET_ROOT" ]] || { echo 'PostgreSQL backup directory was not deleted' >&2; exit 1; }
+api_expect_ok 'postgres/backup/list' | jq -e --arg set_id "$PG_SET_ID" 'all(.data.sets[]; .setID != $set_id)' >/dev/null
 
 DEPLOY_PORT="$(random_port)"
 mkdir -p "$JAR_DIR"

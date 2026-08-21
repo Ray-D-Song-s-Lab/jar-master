@@ -57,7 +57,6 @@ func ConfigSaveHandler(c *gin.Context) {
 		Compress:                   converutil.Convert2Boolean(paramMap["compress"]),
 		LinuxThrottleMBps:          converutil.Convert2Int(paramMap["linuxThrottleMBps"]),
 		StopServiceOnRestore:       converutil.Convert2Boolean(paramMap["stopServiceOnRestore"]),
-		BinlogSourceDir:            converutil.Convert2String(paramMap["binlogSourceDir"]),
 	}
 	if err := appservice.SaveMySQLBackupConfig(req); err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)

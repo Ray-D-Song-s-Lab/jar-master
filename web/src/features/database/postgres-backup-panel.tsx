@@ -1,0 +1,122 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Button, Card, Col, Form, Modal, Row, Stack, Table } from 'react-bootstrap'
+import { ConfirmButton } from '../shared/confirm-button.tsx'
+import { useToast } from '../shared/use-toast.ts'
+import {
+  deletePostgresBackupSet,
+  getPostgresBackupStatus,
+  listPostgresBackups,
+  restorePostgresBackup,
+  runPostgresBackup,
+  savePostgresBackupConfig,
+} from './postgres-backup-api.ts'
+import type { PostgresBackupConfigInput, PostgresBackupSet, PostgresBackupStatus } from './postgres-backup-api.ts'
+
+function bytes(value: number) {
+  if (!value) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let size = value
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++ }
+  return `${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
+}
+
+function ConfigForm({ status, onSaved }: { status: PostgresBackupStatus; onSaved: () => void }) {
+  const toast = useToast()
+  const [form, setForm] = useState<PostgresBackupConfigInput>({
+    enabled: status.enabled,
+    backupDir: status.backupDir,
+    fullIntervalDays: status.fullIntervalDays,
+    fullAtHour: status.fullAtHour,
+    incrementalIntervalMinutes: status.incrementalIntervalMinutes,
+    retainFullSets: status.retainFullSets,
+    stopServiceOnRestore: status.stopServiceOnRestore,
+  })
+  const mutation = useMutation({
+    mutationFn: () => savePostgresBackupConfig(form),
+    onSuccess: () => { toast.success('PostgreSQL 备份配置已保存'); onSaved() },
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const update = <K extends keyof PostgresBackupConfigInput>(key: K, value: PostgresBackupConfigInput[K]) =>
+    setForm(current => ({ ...current, [key]: value }))
+
+  return (
+    <Form onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
+      <Row className="g-2 small">
+        <Col md={6}><Form.Label>备份目录</Form.Label><Form.Control value={form.backupDir} onChange={e => update('backupDir', e.target.value)} /></Col>
+        <Col md={2}><Form.Label>全量周期（天）</Form.Label><Form.Control type="number" min={1} value={form.fullIntervalDays} onChange={e => update('fullIntervalDays', Number(e.target.value))} /></Col>
+        <Col md={2}><Form.Label>全量时刻</Form.Label><Form.Control type="number" min={0} max={23} value={form.fullAtHour} onChange={e => update('fullAtHour', Number(e.target.value))} /></Col>
+        <Col md={2}><Form.Label>增量间隔（分）</Form.Label><Form.Control type="number" min={5} max={60} value={form.incrementalIntervalMinutes} onChange={e => update('incrementalIntervalMinutes', Number(e.target.value))} /></Col>
+        <Col md={3}><Form.Label>保留全量集</Form.Label><Form.Control type="number" min={1} value={form.retainFullSets} onChange={e => update('retainFullSets', Number(e.target.value))} /></Col>
+        <Col md={5}><Form.Check className="mt-4" type="checkbox" label="启用自动备份" checked={form.enabled} onChange={e => update('enabled', e.target.checked)} /></Col>
+        <Col md={4}><Form.Check className="mt-4" type="checkbox" label="恢复前停止 PostgreSQL 服务" checked={form.stopServiceOnRestore} onChange={e => update('stopServiceOnRestore', e.target.checked)} /></Col>
+      </Row>
+      <Button className="mt-3" size="sm" type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存配置'}</Button>
+    </Form>
+  )
+}
+
+function RestoreModal({ set, onClose, onDone }: { set: PostgresBackupSet | null; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const [password, setPassword] = useState('')
+  const [pointInTime, setPointInTime] = useState('')
+  const mutation = useMutation({
+    mutationFn: () => restorePostgresBackup(set!.setID, password, pointInTime.trim()),
+    onSuccess: () => { toast.success('PostgreSQL 恢复已完成'); onDone(); onClose() },
+    onError: (error: Error) => toast.error(error.message),
+  })
+  if (!set) return null
+  return <Modal show centered onHide={onClose}>
+    <Form onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
+      <Modal.Header closeButton><Modal.Title as="h5">恢复 PostgreSQL 备份集</Modal.Title></Modal.Header>
+      <Modal.Body>
+        <Alert variant="danger" className="small">恢复会覆盖整个 PostgreSQL cluster。增量备份会先合并为 synthetic full。</Alert>
+        <Form.Group className="mb-3"><Form.Label>JarMaster 管理员密码</Form.Label><Form.Control type="password" required value={password} onChange={e => setPassword(e.target.value)} /></Form.Group>
+        <Form.Group><Form.Label>PITR 时间点（可选，RFC3339）</Form.Label><Form.Control placeholder="2026-08-21T10:30:00+08:00" value={pointInTime} onChange={e => setPointInTime(e.target.value)} /></Form.Group>
+      </Modal.Body>
+      <Modal.Footer><Button variant="outline-secondary" onClick={onClose}>取消</Button><Button variant="danger" type="submit" disabled={mutation.isPending}>{mutation.isPending ? '恢复中…' : '确认恢复'}</Button></Modal.Footer>
+    </Form>
+  </Modal>
+}
+
+export function PostgresBackupPanel() {
+  const toast = useToast()
+  const client = useQueryClient()
+  const [restoreSet, setRestoreSet] = useState<PostgresBackupSet | null>(null)
+  const statusQuery = useQuery({ queryKey: ['postgres-backup-status'], queryFn: getPostgresBackupStatus, refetchInterval: q => q.state.data?.busy ? 3000 : 15000 })
+  const listQuery = useQuery({ queryKey: ['postgres-backup-list'], queryFn: listPostgresBackups, refetchInterval: statusQuery.data?.busy ? 3000 : 30000 })
+  const runMutation = useMutation({
+    mutationFn: runPostgresBackup,
+    onSuccess: async () => { toast.success('备份任务已完成'); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }) },
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const deleteMutation = useMutation({
+    mutationFn: deletePostgresBackupSet,
+    onSuccess: async () => { toast.success('备份集已删除'); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }) },
+    onError: (error: Error) => toast.error(error.message),
+  })
+  if (!statusQuery.data) return null
+  const status = statusQuery.data
+  const sets = listQuery.data?.sets ?? []
+  return <>
+    <Card>
+      <Card.Header>PostgreSQL 17 原生备份与恢复</Card.Header>
+      <Card.Body>
+        {status.lastError && <Alert variant="warning" className="small">上次错误：{status.lastError}</Alert>}
+        <Stack gap={1} className="small mb-3">
+          <div>目录占用：{bytes(status.dirSizeBytes)} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}</div>
+          <Alert variant={status.walHealthy ? 'success' : 'danger'} className="mb-0 py-2">{status.walHealthy ? `WAL archive 可用 · summary ${status.walSummaryCount} 项 · 最近归档 ${status.lastArchivedWAL || '-'}` : status.walHealthMessage || 'WAL 前置条件不满足'}</Alert>
+        </Stack>
+        <ConfigForm key={`${status.backupDir}-${status.enabled}-${status.fullIntervalDays}`} status={status} onSaved={() => void client.invalidateQueries({ queryKey: ['postgres-backup-status'] })} />
+        <hr />
+        <div className="d-flex gap-2 mb-3"><Button size="sm" disabled={status.busy || runMutation.isPending} onClick={() => runMutation.mutate('full')}>立即全量</Button><Button size="sm" variant="outline-primary" disabled={status.busy || runMutation.isPending} onClick={() => runMutation.mutate('incremental')}>立即增量</Button></div>
+        <Table size="sm" responsive bordered className="small mb-0"><thead><tr><th>备份集</th><th>状态</th><th>开始</th><th>全量完成</th><th>操作</th></tr></thead><tbody>
+          {sets.length === 0 && <tr><td colSpan={5} className="text-center text-secondary">暂无备份</td></tr>}
+          {sets.map(set => <tr key={set.setID}><td><code>{set.setID}</code></td><td>{set.status}</td><td>{set.startedAt}</td><td>{set.fullCompletedAt || '-'}</td><td className="d-flex gap-1"><Button size="sm" variant="outline-warning" disabled={status.busy} onClick={() => setRestoreSet(set)}>恢复</Button><ConfirmButton title="确认删除该 PostgreSQL 备份集及磁盘文件？" onConfirm={() => deleteMutation.mutate(set.setID)}><Button size="sm" variant="outline-danger" disabled={deleteMutation.isPending}>删除</Button></ConfirmButton></td></tr>)}
+        </tbody></Table>
+      </Card.Body>
+    </Card>
+    <RestoreModal set={restoreSet} onClose={() => setRestoreSet(null)} onDone={() => { void client.invalidateQueries({ queryKey: ['postgres-backup-list'] }); void client.invalidateQueries({ queryKey: ['postgres-backup-status'] }) }} />
+  </>
+}

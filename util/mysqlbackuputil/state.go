@@ -1,6 +1,7 @@
 package mysqlbackuputil
 
 import (
+	"strings"
 	"sync"
 )
 
@@ -11,6 +12,7 @@ type JobState struct {
 	kind      string // full|incremental|restore
 	message   string
 	lastError string
+	lastJob   string
 }
 
 var globalState JobState
@@ -36,10 +38,23 @@ func (s *JobState) Finish(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy = false
+	s.lastJob = s.kind
 	s.kind = ""
 	if err != nil {
 		s.lastError = err.Error()
 	}
+}
+
+// LastErrorFor returns the most recent error for a job family. PostgreSQL and
+// MySQL share the mutex, but their status pages must not display each other's
+// failures.
+func (s *JobState) LastErrorFor(prefix string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !strings.HasPrefix(s.lastJob, prefix) {
+		return ""
+	}
+	return s.lastError
 }
 
 func (s *JobState) SetMessage(msg string) {

@@ -223,6 +223,40 @@ func InitDataBase() error {
 			ManifestPath TEXT,
 			Checksum TEXT
 		)`,
+		`CREATE TABLE IF NOT EXISTS PostgresBackupSet (
+			SetID TEXT PRIMARY KEY,
+			StartedAt TEXT,
+			FullCompletedAt TEXT,
+			Status TEXT,
+			BackupDir TEXT,
+			SystemIdentifier TEXT,
+			LastLSN TEXT,
+			WALHealthy BOOLEAN,
+			ErrorMsg TEXT
+		)`,
+		`CREATE TABLE IF NOT EXISTS PostgresBackupRun (
+			RunID TEXT PRIMARY KEY,
+			SetID TEXT,
+			Type TEXT,
+			Status TEXT,
+			StartedAt TEXT,
+			FinishedAt TEXT,
+			Path TEXT,
+			SizeBytes INTEGER,
+			BaseRunID TEXT,
+			ManifestPath TEXT,
+			BackupStartLSN TEXT,
+			BackupEndLSN TEXT,
+			ErrorMsg TEXT,
+			SystemIdentifier TEXT
+		)`,
+		`CREATE TABLE IF NOT EXISTS PostgresBackupTablespace (
+			RunID TEXT,
+			OID TEXT,
+			Name TEXT,
+			OriginalPath TEXT,
+			BackupPath TEXT
+		)`,
 	}
 
 	for _, s := range tables {
