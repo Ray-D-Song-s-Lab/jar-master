@@ -21,6 +21,7 @@ export interface RabbitmqStatus {
   dataPath?: string
   confPath?: string
   logPath?: string
+  credentialsPath?: string
   bindAddress?: string
   defaultInstallPath?: string
   delayedPluginEnabled: boolean
@@ -36,7 +37,17 @@ export interface RabbitmqConnection {
   vhost: string
 }
 
+export interface RabbitmqCredentials {
+  user: string
+  password: string
+  port: string
+  managementPort: string
+  vhost: string
+  credentialsPath: string
+}
+
 export const getRabbitmqStatus = () => post<RabbitmqStatus>('api/rabbitmq/status')
+export const getRabbitmqCredentials = () => post<RabbitmqCredentials>('api/rabbitmq/credentials')
 
 export const saveRabbitmqConnection = (connection: RabbitmqConnection) =>
   post<{

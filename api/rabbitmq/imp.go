@@ -56,6 +56,7 @@ func StatusHandler(c *gin.Context) {
 		result.Add("confPath", first(cfg.ConfPath, chrootrabbitmq.DefaultConfDir))
 		result.Add("logPath", first(cfg.LogPath, chrootrabbitmq.DefaultLogDir))
 		result.Add("bindAddress", first(cfg.BindAddress, chrootrabbitmq.DefaultBindAddress))
+		result.Add("credentialsPath", chrootrabbitmq.CredentialsPathForConf(cfg.ConfPath))
 		result.Add("serviceActive", chrootrabbitmq.ServiceActive())
 	} else {
 		result.Add("canInstall", rabbitmqinstall.CanInstall())
@@ -65,8 +66,46 @@ func StatusHandler(c *gin.Context) {
 		result.Add("target", rabbitmqinstall.TargetName())
 		result.Add("installPath", rabbitmqinstall.InstallPath())
 		result.Add("defaultInstallPath", rabbitmqinstall.DefaultInstallPath())
+		result.Add("credentialsPath", "")
 	}
 	result.Add("delayedPluginEnabled", rabbitmqutil.IsDelayedPluginEnabled())
+	result.WriteJSON(c)
+}
+
+// CredentialsHandler POST /api/rabbitmq/credentials returns the configured
+// broker credentials. Linux chroot installations keep a root-only credentials
+// file; the application configuration is used as a fallback for other
+// installations and externally managed brokers.
+func CredentialsHandler(c *gin.Context) {
+	cfg := configutil.GetRabbitMQConfig()
+	if !cfg.Open {
+		resultutil.ErrorResultWithMsg("rabbitmq 管理未开启").WriteJSON(c)
+		return
+	}
+
+	credentialsPath := ""
+	var credentials chrootrabbitmq.Credentials
+	var err error
+	if runtime.GOOS == "linux" {
+		credentialsPath = chrootrabbitmq.CredentialsPathForConf(cfg.ConfPath)
+		credentials, err = chrootrabbitmq.ReadCredentialsForConf(cfg.ConfPath)
+	}
+	if err != nil || runtime.GOOS != "linux" {
+		credentials = chrootrabbitmq.Credentials{
+			User:           cfg.UserOrDefault(),
+			Password:       cfg.PasswordOrDefault(),
+			Port:           cfg.PortOrDefault(),
+			ManagementPort: cfg.ManagementPortOrDefault(),
+		}
+	}
+
+	result := resultutil.OkResult()
+	result.Add("user", credentials.User)
+	result.Add("password", credentials.Password)
+	result.Add("port", credentials.Port)
+	result.Add("managementPort", credentials.ManagementPort)
+	result.Add("vhost", cfg.VHostOrDefault())
+	result.Add("credentialsPath", credentialsPath)
 	result.WriteJSON(c)
 }
 

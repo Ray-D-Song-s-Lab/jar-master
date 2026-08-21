@@ -1,18 +1,61 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Badge, Button, Stack, Tab, Tabs } from 'react-bootstrap'
+import { Alert, Badge, Button, Modal, Stack, Tab, Tabs } from 'react-bootstrap'
+import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { SingleSelect } from '../shared/multi-select.tsx'
-import { listVhosts } from './api.ts'
+import { getRabbitmqCredentials, listVhosts } from './api.ts'
 import type { RabbitmqStatus } from './api.ts'
 import { BindingsTab } from './bindings-tab.tsx'
 import { ExchangesTab } from './exchanges-tab.tsx'
 import { OverviewTab } from './overview-tab.tsx'
 import { QueuesTab } from './queues-tab.tsx'
 
+function CredentialsModal({ status, onClose }: { status: RabbitmqStatus; onClose: () => void }) {
+  const credentialsQuery = useQuery({ queryKey: ['rabbitmq-credentials'], queryFn: getRabbitmqCredentials })
+
+  return (
+    <Modal show centered onHide={onClose}>
+      <Modal.Header closeButton>
+        <Modal.Title as="h5">连接凭据</Modal.Title>
+      </Modal.Header>
+      <Modal.Body className="small">
+        {credentialsQuery.isLoading ? (
+          <CenteredSpin />
+        ) : credentialsQuery.error ? (
+          <Alert variant="danger" className="mb-0">{credentialsQuery.error.message}</Alert>
+        ) : (
+          <Stack gap={2}>
+            <div><span className="text-secondary">地址：</span>{status.host}:{credentialsQuery.data?.port || status.port}</div>
+            <div><span className="text-secondary">管理地址：</span>{status.host}:{credentialsQuery.data?.managementPort || status.managementPort}</div>
+            <div><span className="text-secondary">用户名：</span>{credentialsQuery.data?.user || status.user}</div>
+            <div><span className="text-secondary">密码：</span><code className="text-break">{credentialsQuery.data?.password}</code></div>
+            <div><span className="text-secondary">虚拟主机：</span>{credentialsQuery.data?.vhost || status.vhost}</div>
+            {credentialsQuery.data?.credentialsPath && <div><span className="text-secondary">凭据文件：</span>{credentialsQuery.data.credentialsPath}</div>}
+            {credentialsQuery.data?.password && (
+              <Button
+                size="sm"
+                variant="outline-secondary"
+                className="align-self-start"
+                onClick={() => void navigator.clipboard?.writeText(credentialsQuery.data.password)}
+              >
+                复制密码
+              </Button>
+            )}
+          </Stack>
+        )}
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="outline-secondary" onClick={onClose}>关闭</Button>
+      </Modal.Footer>
+    </Modal>
+  )
+}
+
 export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
   const queryClient = useQueryClient()
   const [vhost, setVhost] = useState(status.vhost || '/')
   const [tab, setTab] = useState('overview')
+  const [credentialsOpen, setCredentialsOpen] = useState(false)
 
   const vhostsQuery = useQuery({ queryKey: ['rabbitmq-vhosts'], queryFn: listVhosts })
   const vhostOptions = (vhostsQuery.data?.rows ?? []).map(item => ({
@@ -49,6 +92,7 @@ export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
           {status.delayedPluginEnabled
             ? <Badge bg="primary">延时插件已启用</Badge>
             : <Badge bg="secondary">延时插件未启用</Badge>}
+          <Button size="sm" variant="outline-secondary" onClick={() => setCredentialsOpen(true)}>查看凭据</Button>
         </Stack>
       </Stack>
 
@@ -66,6 +110,7 @@ export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
           <BindingsTab vhost={vhost} />
         </Tab>
       </Tabs>
+      {credentialsOpen && <CredentialsModal status={status} onClose={() => setCredentialsOpen(false)} />}
     </div>
   )
 }

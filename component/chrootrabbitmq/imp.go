@@ -119,7 +119,11 @@ func Install(input Options, emit func(string)) (Result, error) {
 }
 
 func ReadCredentials() (Credentials, error) {
-	return readCredentials(CredentialsPath)
+	return ReadCredentialsForConf(DefaultConfDir)
+}
+
+func ReadCredentialsForConf(confPath string) (Credentials, error) {
+	return readCredentials(CredentialsPathForConf(confPath))
 }
 
 // CredentialsPathForConf keeps credentials beside a custom configuration

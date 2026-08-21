@@ -192,6 +192,7 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/rabbitmq/status", rabbitmq.StatusHandler)
 	r.POST(contextpath+"/api/rabbitmq/install", rabbitmq.InstallHandler)
 	r.POST(contextpath+"/api/rabbitmq/install/stream", rabbitmq.InstallStreamHandler)
+	r.POST(contextpath+"/api/rabbitmq/credentials", rabbitmq.CredentialsHandler)
 	r.POST(contextpath+"/api/rabbitmq/connection/save", rabbitmq.ConnectionSaveHandler)
 
 	// ========== RabbitMQ 管理接口（15端点） ==========
