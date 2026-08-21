@@ -11,6 +11,7 @@ import type { DbCredentials, DbInstallOptions, DbKind, DbMeta, DbStatus } from '
 import { ConnectionForm } from './connection-form.tsx'
 import { DbInstallModal } from './db-install-modal.tsx'
 import { MySQLBackupPanel } from './mysql-backup-panel.tsx'
+import { PostgresBackupPanel } from './postgres-backup-panel.tsx'
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -329,6 +330,7 @@ function Console({ meta, status }: { meta: DbMeta; status: DbStatus }) {
       )}
 
       {meta.kind === 'mysql' && <MySQLBackupPanel />}
+      {meta.kind === 'postgres' && <PostgresBackupPanel />}
     </Stack>
   )
 }

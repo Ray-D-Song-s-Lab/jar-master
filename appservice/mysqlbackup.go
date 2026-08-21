@@ -27,7 +27,6 @@ type MySQLBackupConfigRequest struct {
 	Compress                   bool
 	LinuxThrottleMBps          int
 	StopServiceOnRestore       bool
-	BinlogSourceDir            string
 }
 
 type MySQLBackupStatus struct {
@@ -65,7 +64,6 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 		Compress:                   req.Compress,
 		LinuxThrottleMBps:          req.LinuxThrottleMBps,
 		StopServiceOnRestore:       req.StopServiceOnRestore,
-		BinlogSourceDir:            req.BinlogSourceDir,
 	}
 	if err := cfg.Validate(); err != nil {
 		return err

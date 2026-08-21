@@ -17,6 +17,7 @@ import (
 	"jarmaster-go/api/nginx"
 	"jarmaster-go/api/nginxfile"
 	"jarmaster-go/api/pfmanage"
+	"jarmaster-go/api/postgresbackup"
 	"jarmaster-go/api/project"
 	"jarmaster-go/api/proxy"
 	"jarmaster-go/api/rabbitmq"
@@ -230,6 +231,15 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/mysql/backup/restore", mysqlbackup.RestoreHandler)
 	r.POST(contextpath+"/api/mysql/backup/delete", mysqlbackup.DeleteHandler)
 	r.POST(contextpath+"/api/mysql/backup/download", mysqlbackup.DownloadHandler)
+
+	// ========== PostgreSQL 17 物理备份 ==========
+	r.POST(contextpath+"/api/postgres/backup/status", postgresbackup.StatusHandler)
+	r.POST(contextpath+"/api/postgres/backup/config/save", postgresbackup.ConfigSaveHandler)
+	r.POST(contextpath+"/api/postgres/backup/list", postgresbackup.ListHandler)
+	r.POST(contextpath+"/api/postgres/backup/run", postgresbackup.RunHandler)
+	r.POST(contextpath+"/api/postgres/backup/restore", postgresbackup.RestoreHandler)
+	r.POST(contextpath+"/api/postgres/backup/delete", postgresbackup.DeleteHandler)
+	r.POST(contextpath+"/api/postgres/backup/download", postgresbackup.DownloadHandler)
 
 	// ========== Phase 7：服务器监控模块（2端点的）==========
 	r.POST(contextpath+"/api/machine/detail", machine.DetailHandler)

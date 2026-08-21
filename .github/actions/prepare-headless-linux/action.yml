@@ -27,6 +27,8 @@ runs:
       run: pnpm --dir web build
     - name: Fetch build resources
       shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: task fetch-build-resources
     - name: Build Linux amd64 binary
       shell: bash

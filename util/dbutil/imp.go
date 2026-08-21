@@ -51,6 +51,70 @@ type BinlogHealth struct {
 	RetentionSeconds int64
 }
 
+// PostgresBackupHealth is the read-only preflight used before enabling and
+// running PostgreSQL physical backups.
+type PostgresBackupHealth struct {
+	MajorVersion            int
+	WalLevel                string
+	ArchiveMode             string
+	ArchiveCommand          string
+	SummarizeWAL            bool
+	WALSummaryKeepTime      string
+	WALSummaryAvailable     bool
+	WALSummaryCount         int64
+	ArchiverFailedCount     int64
+	ArchiverLastFailedWAL   string
+	ArchiverLastFailedAt    string
+	ArchiverLastArchivedWAL string
+	ArchiverLastArchivedAt  string
+	ReplicationRole         bool
+	MaxWALSenders           int64
+	MaxReplicationSlots     int64
+}
+
+type PostgresTablespace struct {
+	OID        string
+	Name       string
+	Location   string
+	BackupPath string
+}
+
+func PostgreSQLSystemIdentifier(target Target) (string, error) {
+	if target.Engine != EnginePostgres {
+		return "", errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	var identifier string
+	if err := db.QueryRowContext(ctx, "SELECT system_identifier::text FROM pg_control_system()").Scan(&identifier); err != nil {
+		return "", err
+	}
+	return identifier, nil
+}
+
+func PostgreSQLInRecovery(target Target) (bool, error) {
+	if target.Engine != EnginePostgres {
+		return false, errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	var inRecovery bool
+	if err := db.QueryRowContext(ctx, "SELECT pg_is_in_recovery()").Scan(&inRecovery); err != nil {
+		return false, err
+	}
+	return inRecovery, nil
+}
+
 func (t Target) address() string {
 	host := t.Host
 	if host == "" {
@@ -132,6 +196,104 @@ func Ping(target Target) error {
 // endpoint.
 func Available(target Target) bool {
 	return Ping(target) == nil
+}
+
+// PostgreSQLBackupHealth reads the server settings required by PG17 native
+// physical backups. It intentionally does not mutate configuration or WAL.
+func PostgreSQLBackupHealth(target Target) (PostgresBackupHealth, error) {
+	if target.Engine != EnginePostgres {
+		return PostgresBackupHealth{}, errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return PostgresBackupHealth{}, err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+
+	var version string
+	if err := db.QueryRowContext(ctx, "SHOW server_version_num").Scan(&version); err != nil {
+		return PostgresBackupHealth{}, err
+	}
+	major, err := strconv.Atoi(version)
+	if err != nil {
+		return PostgresBackupHealth{}, fmt.Errorf("无法解析 PostgreSQL 版本: %w", err)
+	}
+	var health PostgresBackupHealth
+	health.MajorVersion = major / 10000
+	if err := db.QueryRowContext(ctx, "SELECT current_setting('wal_level'), current_setting('archive_mode'), current_setting('archive_command'), current_setting('summarize_wal')::boolean, current_setting('wal_summary_keep_time'), current_setting('max_wal_senders')::bigint, current_setting('max_replication_slots')::bigint").Scan(&health.WalLevel, &health.ArchiveMode, &health.ArchiveCommand, &health.SummarizeWAL, &health.WALSummaryKeepTime, &health.MaxWALSenders, &health.MaxReplicationSlots); err != nil {
+		return PostgresBackupHealth{}, err
+	}
+	var failedCount, archivedCount sql.NullInt64
+	var failedWAL, archivedWAL, failedAt, archivedAt sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT failed_count, last_failed_wal, last_failed_time::text, archived_count, last_archived_wal, last_archived_time::text FROM pg_stat_archiver`).Scan(&failedCount, &failedWAL, &failedAt, &archivedCount, &archivedWAL, &archivedAt); err != nil {
+		return PostgresBackupHealth{}, err
+	}
+	health.ArchiverFailedCount = failedCount.Int64
+	health.ArchiverLastFailedWAL = failedWAL.String
+	health.ArchiverLastFailedAt = failedAt.String
+	health.ArchiverLastArchivedWAL = archivedWAL.String
+	health.ArchiverLastArchivedAt = archivedAt.String
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(rolreplication OR rolsuper, false) FROM pg_roles WHERE rolname = current_user").Scan(&health.ReplicationRole); err != nil {
+		return PostgresBackupHealth{}, err
+	}
+	var summaryCount int64
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM pg_available_wal_summaries()").Scan(&summaryCount); err != nil {
+		return PostgresBackupHealth{}, fmt.Errorf("读取 WAL summary 失败: %w", err)
+	}
+	health.WALSummaryCount = summaryCount
+	health.WALSummaryAvailable = true
+	return health, nil
+}
+
+// PostgreSQLTablespaces returns user tablespace locations. pg_default and
+// pg_global have an empty location and are deliberately excluded.
+func PostgreSQLTablespaces(target Target) ([]PostgresTablespace, error) {
+	if target.Engine != EnginePostgres {
+		return nil, errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	rows, err := db.QueryContext(ctx, "SELECT oid::text, spcname, pg_tablespace_location(oid) FROM pg_tablespace WHERE pg_tablespace_location(oid) <> ''")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []PostgresTablespace
+	for rows.Next() {
+		var item PostgresTablespace
+		if err := rows.Scan(&item.OID, &item.Name, &item.Location); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+// SwitchPostgreSQLWAL closes the current WAL segment so the archiver has a
+// completed file to copy to the independent backup directory.
+func SwitchPostgreSQLWAL(target Target) (string, error) {
+	if target.Engine != EnginePostgres {
+		return "", errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	var lsn string
+	if err := db.QueryRowContext(ctx, "SELECT pg_switch_wal()::text").Scan(&lsn); err != nil {
+		return "", err
+	}
+	return lsn, nil
 }
 
 // BinlogStatus returns the current binary log file and position.

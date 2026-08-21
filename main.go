@@ -165,6 +165,7 @@ func initApp() {
 	configutil.Init()
 	loglistenerutil.InitLogListenter()
 	appservice.InitMySQLBackupScheduler()
+	appservice.InitPostgresBackupScheduler()
 	databaseutil.InitDataBase()
 	sessionutil.Init()
 	proxymanager.GetManager().Init()

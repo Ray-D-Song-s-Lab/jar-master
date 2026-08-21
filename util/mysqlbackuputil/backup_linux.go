@@ -131,7 +131,7 @@ func finalizePXBResult(result pxbCLIResult, hostPath, setRoot string, target dbu
 }
 
 func syncBinlogFiles(setRoot string, target dbutil.Target, logFn func(string)) error {
-	srcDir, err := binlogSourceDir(target)
+	srcDir, err := mysqlBinlogDirectory(target)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func syncBinlogFiles(setRoot string, target dbutil.Target, logFn func(string)) e
 	return nil
 }
 
-func binlogSourceDir(target dbutil.Target) (string, error) {
+func mysqlBinlogDirectory(target dbutil.Target) (string, error) {
 	if basename, err := QueryVariable(target, "log_bin_basename"); err == nil && basename != "" {
 		return filepath.Dir(basename), nil
 	}

@@ -172,31 +172,38 @@ func firstNonEmpty(value, fallback string) string {
 	return fallback
 }
 
-// MySQLBackupConfig controls scheduled MySQL backup and restore behavior.
-type MySQLBackupConfig struct {
+// DatabaseBackupConfig controls scheduled physical backup and restore
+// behavior. MySQL keeps the extra compression/throttle fields for backwards
+// compatibility; PostgreSQL ignores them and always uses plain directories.
+type DatabaseBackupConfig struct {
 	Enabled                    bool   `yaml:"enabled"`
 	BackupDir                  string `yaml:"backupDir"`
 	FullIntervalDays           int    `yaml:"fullIntervalDays"`
 	FullAtHour                 int    `yaml:"fullAtHour"`
 	IncrementalIntervalMinutes int    `yaml:"incrementalIntervalMinutes"`
 	RetainFullSets             int    `yaml:"retainFullSets"`
-	Compress                   bool   `yaml:"compress"`
-	LinuxThrottleMBps          int    `yaml:"linuxThrottleMBps"`
+	Compress                   bool   `yaml:"compress,omitempty"`
+	LinuxThrottleMBps          int    `yaml:"linuxThrottleMBps,omitempty"`
 	StopServiceOnRestore       bool   `yaml:"stopServiceOnRestore"`
-	BinlogSourceDir            string `yaml:"binlogSourceDir"`
 }
+
+// MySQLBackupConfig is kept as an alias so existing callers and persisted
+// configuration migrations continue to compile unchanged.
+type MySQLBackupConfig = DatabaseBackupConfig
+type PostgresBackupConfig = DatabaseBackupConfig
 
 const (
 	mySQLBackupMinIncrementalMinutes = 5
 	mySQLBackupMaxIncrementalMinutes = 60
 	defaultMySQLBackupDir            = "run/backups/mysql"
+	defaultPostgresBackupDir         = "run/backups/postgres"
 )
 
-// WithDefaults returns backup settings with unset fields filled in.
-func (c MySQLBackupConfig) WithDefaults() MySQLBackupConfig {
+// WithDefaultsFor returns backup settings with unset fields filled in.
+func (c DatabaseBackupConfig) WithDefaultsFor(defaultDir string) DatabaseBackupConfig {
 	out := c
 	if strings.TrimSpace(out.BackupDir) == "" {
-		out.BackupDir = defaultMySQLBackupDir
+		out.BackupDir = defaultDir
 	}
 	if out.FullIntervalDays <= 0 {
 		out.FullIntervalDays = 7
@@ -213,8 +220,13 @@ func (c MySQLBackupConfig) WithDefaults() MySQLBackupConfig {
 	return out
 }
 
+// WithDefaults returns MySQL-compatible defaults.
+func (c DatabaseBackupConfig) WithDefaults() DatabaseBackupConfig {
+	return c.WithDefaultsFor(defaultMySQLBackupDir)
+}
+
 // Validate checks backup configuration before persisting or enabling schedules.
-func (c MySQLBackupConfig) Validate() error {
+func (c DatabaseBackupConfig) Validate() error {
 	normalized := c.WithDefaults()
 	if normalized.IncrementalIntervalMinutes < mySQLBackupMinIncrementalMinutes ||
 		normalized.IncrementalIntervalMinutes > mySQLBackupMaxIncrementalMinutes {
@@ -247,11 +259,11 @@ type DatabaseConfig struct {
 	Port string `yaml:"port"`
 	// InstallPath is the chroot rootfs prefix, DataPath the persistent cluster
 	// directory. Both live outside the JarMaster working directory.
-	InstallPath string            `yaml:"installPath"`
-	DataPath    string            `yaml:"dataPath"`
-	User        string            `yaml:"user"`
-	Password    string            `yaml:"password"`
-	Backup      MySQLBackupConfig `yaml:"backup"`
+	InstallPath string               `yaml:"installPath"`
+	DataPath    string               `yaml:"dataPath"`
+	User        string               `yaml:"user"`
+	Password    string               `yaml:"password"`
+	Backup      DatabaseBackupConfig `yaml:"backup"`
 }
 
 // HostOrDefault returns the configured host, falling back to loopback.
@@ -449,17 +461,44 @@ func GetRabbitMQConfig() RabbitMQConfig {
 
 // GetMySQLBackupConfig returns normalized MySQL backup settings.
 func GetMySQLBackupConfig() MySQLBackupConfig {
-	return GetMySQLConfig().Backup.WithDefaults()
+	return GetMySQLConfig().Backup.WithDefaultsFor(defaultMySQLBackupDir)
 }
 
 // UpdateMySQLBackupConfig persists MySQL backup settings.
 func UpdateMySQLBackupConfig(backup MySQLBackupConfig) error {
-	if err := backup.WithDefaults().Validate(); err != nil {
+	backup = backup.WithDefaultsFor(defaultMySQLBackupDir)
+	if err := backup.Validate(); err != nil {
 		return err
 	}
 	return UpdateCustomConfig(map[string]interface{}{
 		MySQLSection: map[string]interface{}{
-			"backup": mysqlBackupSectionMap(backup.WithDefaults()),
+			"backup": databaseBackupSectionMap(backup),
+		},
+	})
+}
+
+// GetPostgresBackupConfig returns normalized PostgreSQL backup settings.
+func GetPostgresBackupConfig() PostgresBackupConfig {
+	backup := GetPostgresConfig().Backup
+	// Older custom configuration files predate the PostgreSQL backup section.
+	// Seed the documented defaults only for that completely absent section;
+	// once the user saves it, false remains a valid explicit boolean choice.
+	if backup == (DatabaseBackupConfig{}) {
+		backup.FullAtHour = 2
+		backup.StopServiceOnRestore = true
+	}
+	return backup.WithDefaultsFor(defaultPostgresBackupDir)
+}
+
+// UpdatePostgresBackupConfig persists PostgreSQL backup settings.
+func UpdatePostgresBackupConfig(backup PostgresBackupConfig) error {
+	backup = backup.WithDefaultsFor(defaultPostgresBackupDir)
+	if err := backup.Validate(); err != nil {
+		return err
+	}
+	return UpdateCustomConfig(map[string]interface{}{
+		PostgresSection: map[string]interface{}{
+			"backup": postgresBackupSectionMap(backup),
 		},
 	})
 }
@@ -619,6 +658,10 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 	}
 	if db, ok := data[PostgresSection].(map[string]interface{}); ok {
 		applyDatabaseSection(&customConfig.Postgres, db)
+		// PostgreSQL physical backups are always plain directories; discard
+		// obsolete MySQL-only fields when the section is next rewritten.
+		customConfig.Postgres.Backup.Compress = false
+		customConfig.Postgres.Backup.LinuxThrottleMBps = 0
 	}
 	if ng, ok := data[NginxSection].(map[string]interface{}); ok {
 		applyNginxSection(&customConfig.Nginx, ng)
@@ -671,11 +714,11 @@ func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 		target.Password = v
 	}
 	if backup, ok := data["backup"].(map[string]interface{}); ok {
-		applyMySQLBackupSection(&target.Backup, backup)
+		applyDatabaseBackupSection(&target.Backup, backup)
 	}
 }
 
-func applyMySQLBackupSection(target *MySQLBackupConfig, data map[string]interface{}) {
+func applyDatabaseBackupSection(target *DatabaseBackupConfig, data map[string]interface{}) {
 	if v, ok := data["enabled"].(bool); ok {
 		target.Enabled = v
 	}
@@ -703,12 +746,9 @@ func applyMySQLBackupSection(target *MySQLBackupConfig, data map[string]interfac
 	if v, ok := data["stopServiceOnRestore"].(bool); ok {
 		target.StopServiceOnRestore = v
 	}
-	if v, ok := data["binlogSourceDir"].(string); ok {
-		target.BinlogSourceDir = v
-	}
 }
 
-func mysqlBackupSectionMap(cfg MySQLBackupConfig) map[string]interface{} {
+func databaseBackupSectionMap(cfg DatabaseBackupConfig) map[string]interface{} {
 	return map[string]interface{}{
 		"enabled":                    cfg.Enabled,
 		"backupDir":                  cfg.BackupDir,
@@ -719,11 +759,26 @@ func mysqlBackupSectionMap(cfg MySQLBackupConfig) map[string]interface{} {
 		"compress":                   cfg.Compress,
 		"linuxThrottleMBps":          cfg.LinuxThrottleMBps,
 		"stopServiceOnRestore":       cfg.StopServiceOnRestore,
-		"binlogSourceDir":            cfg.BinlogSourceDir,
+	}
+}
+
+func postgresBackupSectionMap(cfg DatabaseBackupConfig) map[string]interface{} {
+	return map[string]interface{}{
+		"enabled":                    cfg.Enabled,
+		"backupDir":                  cfg.BackupDir,
+		"fullIntervalDays":           cfg.FullIntervalDays,
+		"fullAtHour":                 cfg.FullAtHour,
+		"incrementalIntervalMinutes": cfg.IncrementalIntervalMinutes,
+		"retainFullSets":             cfg.RetainFullSets,
+		"stopServiceOnRestore":       cfg.StopServiceOnRestore,
 	}
 }
 
 func databaseSectionMap(cfg DatabaseConfig) map[string]interface{} {
+	return databaseSectionMapFor(MySQLSection, cfg)
+}
+
+func databaseSectionMapFor(section string, cfg DatabaseConfig) map[string]interface{} {
 	m := map[string]interface{}{
 		"open":        cfg.Open,
 		"host":        cfg.Host,
@@ -733,8 +788,12 @@ func databaseSectionMap(cfg DatabaseConfig) map[string]interface{} {
 		"user":        cfg.User,
 		"password":    cfg.Password,
 	}
-	if cfg.Backup != (MySQLBackupConfig{}) || cfg.Backup.Enabled {
-		m["backup"] = mysqlBackupSectionMap(cfg.Backup.WithDefaults())
+	if cfg.Backup != (DatabaseBackupConfig{}) || cfg.Backup.Enabled {
+		if section == PostgresSection {
+			m["backup"] = postgresBackupSectionMap(cfg.Backup)
+		} else {
+			m["backup"] = databaseBackupSectionMap(cfg.Backup)
+		}
 	}
 	return m
 }
@@ -784,14 +843,14 @@ func UpdateDatabaseInstall(section, installPath, dataPath, port string) error {
 	cfg.InstallPath = installPath
 	cfg.DataPath = dataPath
 	cfg.Port = port
-	return UpdateCustomConfig(map[string]interface{}{section: databaseSectionMap(cfg)})
+	return UpdateCustomConfig(map[string]interface{}{section: databaseSectionMapFor(section, cfg)})
 }
 
 // UpdateDatabaseConnection persists the full connection settings of a database
 // component, keeping the open flag of the current configuration.
 func UpdateDatabaseConnection(section string, cfg DatabaseConfig) error {
 	cfg.Open = GetDatabaseConfig(section).Open
-	return UpdateCustomConfig(map[string]interface{}{section: databaseSectionMap(cfg)})
+	return UpdateCustomConfig(map[string]interface{}{section: databaseSectionMapFor(section, cfg)})
 }
 
 // UpdateRabbitMQInstall persists the install location and credentials chosen
