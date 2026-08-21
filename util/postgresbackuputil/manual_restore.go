@@ -36,8 +36,8 @@ func EnsureRestoreInstructions(setRoot, setID, pointInTime string, tablespaceMap
 	} else {
 		mappings = append(mappings, manifest.TablespaceMappings...)
 	}
-	sh := renderRestoreShell(setID, inputs, mappings, targetTime)
-	ps1 := renderRestorePowerShell(setID, inputs, mappings, targetTime)
+	sh := renderRestoreShell(setID, inputs, mappings, targetTime, restoreWALDirExpr(manifest))
+	ps1 := renderRestorePowerShell(setID, inputs, mappings, targetTime, restoreWALDirExpr(manifest))
 	if err := os.WriteFile(filepath.Join(setRoot, "restore-instructions.sh"), []byte(sh), 0600); err != nil {
 		return err
 	}
@@ -57,11 +57,11 @@ func EnsureRestoreInstructions(setRoot, setID, pointInTime string, tablespaceMap
 	return nil
 }
 
-func renderRestoreShell(setID string, inputs, mappings []string, targetTime string) string {
+func renderRestoreShell(setID string, inputs, mappings []string, targetTime string, walDirExpr string) string {
 	var b strings.Builder
 	b.WriteString("#!/usr/bin/env bash\nset -euo pipefail\n\n")
 	b.WriteString("# Passwords are intentionally not accepted by this script. Prepare .pgpass on the target host.\n")
-	b.WriteString("BUNDLE_ROOT=${1:-.}\nSET_ROOT=\"$BUNDLE_ROOT/" + setID + "\"\nWAL_DIR=\"$BUNDLE_ROOT/wal\"\nPGDATA=${PGDATA:?set PGDATA to the target cluster directory}\nPG_BIN=${PG_BIN:-/usr/lib/postgresql/17/bin}\nSTAGE=\"${PGDATA}.jarmaster-restore\"\n\n")
+	b.WriteString("BUNDLE_ROOT=${1:-.}\nSET_ROOT=\"$BUNDLE_ROOT/" + setID + "\"\nWAL_DIR=" + walDirExpr + "\nPGDATA=${PGDATA:?set PGDATA to the target cluster directory}\nPG_BIN=${PG_BIN:-/usr/lib/postgresql/17/bin}\nSTAGE=\"${PGDATA}.jarmaster-restore\"\n\n")
 	b.WriteString("for input in ")
 	for _, input := range inputs {
 		b.WriteString("\"" + input + "\" ")
@@ -88,11 +88,24 @@ func renderRestoreShell(setID string, inputs, mappings []string, targetTime stri
 	return b.String()
 }
 
-func renderRestorePowerShell(setID string, inputs, mappings []string, targetTime string) string {
+func restoreWALDirExpr(manifest BackupManifest) string {
+	if manifest.Recovery.Manual || IsRemoteSource(manifest.Source) {
+		return "\"$SET_ROOT/wal\""
+	}
+	return "\"$BUNDLE_ROOT/wal\""
+}
+
+func renderRestorePowerShell(setID string, inputs, mappings []string, targetTime string, walDirExpr string) string {
 	var b strings.Builder
 	b.WriteString("$ErrorActionPreference = 'Stop'\n# Prepare a .pgpass/secure credential mechanism; no password is embedded here.\n")
 	b.WriteString("$BundleRoot = if ($args.Count -gt 0) { $args[0] } else { (Get-Location).Path }\n")
-	b.WriteString("$SetRoot = Join-Path $BundleRoot '" + setID + "'\n$WalDir = Join-Path $BundleRoot 'wal'\n$PgData = $env:PGDATA\nif ([string]::IsNullOrWhiteSpace($PgData)) { throw 'Set PGDATA before running this script' }\n$PgBin = if ($env:PG_BIN) { $env:PG_BIN } else { 'C:\\Program Files\\PostgreSQL\\17\\bin' }\n$Stage = \"$PgData.jarmaster-restore\"\n")
+	b.WriteString("$SetRoot = Join-Path $BundleRoot '" + setID + "'\n")
+	if walDirExpr == "\"$SET_ROOT/wal\"" {
+		b.WriteString("$WalDir = Join-Path $SetRoot 'wal'\n")
+	} else {
+		b.WriteString("$WalDir = Join-Path $BundleRoot 'wal'\n")
+	}
+	b.WriteString("$PgData = $env:PGDATA\nif ([string]::IsNullOrWhiteSpace($PgData)) { throw 'Set PGDATA before running this script' }\n$PgBin = if ($env:PG_BIN) { $env:PG_BIN } else { 'C:\\Program Files\\PostgreSQL\\17\\bin' }\n$Stage = \"$PgData.jarmaster-restore\"\n")
 	for _, input := range inputs {
 		p := strings.ReplaceAll(input, "$SET_ROOT", "$SetRoot")
 		b.WriteString("& \"$PgBin\\pg_verifybackup.exe\" --wal-directory=\"$WalDir\" \"" + p + "\"\n")

@@ -745,9 +745,17 @@ func StreamPostgresBackupBundle(w io.Writer, setID string) error {
 	if err := addTree(root, setID); err != nil {
 		return err
 	}
+	manifest, manifestErr := postgresbackuputil.ReadBackupManifest(root)
 	wal := filepath.Join(backupRoot, "wal")
+	if manifestErr == nil && postgresbackuputil.IsRemoteSource(manifest.Source) {
+		wal = filepath.Join(root, "wal")
+	}
 	if info, statErr := os.Stat(wal); statErr == nil && info.IsDir() {
-		if err := addTree(wal, "wal"); err != nil {
+		prefix := "wal"
+		if manifestErr == nil && postgresbackuputil.IsRemoteSource(manifest.Source) {
+			prefix = filepath.Join(setID, "wal")
+		}
+		if err := addTree(wal, prefix); err != nil {
 			return err
 		}
 	}

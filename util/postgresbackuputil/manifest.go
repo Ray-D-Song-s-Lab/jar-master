@@ -74,6 +74,16 @@ func ManifestRunFromResult(runID, runType, setRoot string, result BackupResult) 
 
 func ManifestPath(setRoot string) string { return filepath.Join(setRoot, "manifest.json") }
 
+func IsRemoteSource(source BackupSource) bool {
+	return IsRemoteTarget(dbutil.Target{
+		Engine:  dbutil.EnginePostgres,
+		Host:    source.Host,
+		Port:    source.Port,
+		User:    source.User,
+		TLSMode: source.TLSMode,
+	})
+}
+
 func NewBackupManifest(platform, mode string, target dbutil.Target, systemIdentifier, slot, serverVersion string) BackupManifest {
 	return BackupManifest{
 		Version: ManifestVersion, Format: "physical", Platform: platform, Mode: mode,

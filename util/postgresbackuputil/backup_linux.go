@@ -113,8 +113,9 @@ func syncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn fu
 	if err != nil {
 		return fmt.Errorf("读取当前 WAL LSN 失败: %w", err)
 	}
+	walDir := RemoteWALDir(backupDir, setID)
 	args := wrapperArgs(target, backupDir, setID)
-	args = append(args, "--slot", slot, "--endpos", endpos, "--wal-dir", WALDir(backupDir), "receive-wal")
+	args = append(args, "--slot", slot, "--endpos", endpos, "--wal-dir", walDir, "receive-wal")
 	if logFn != nil {
 		logFn("接收远程 PostgreSQL WAL 至 " + endpos + "…")
 	}
@@ -205,12 +206,16 @@ func CheckPrerequisites(target dbutil.Target) error {
 	return nil
 }
 
-func ensureBackupDir(backupDir, setID string) error {
+func ensureBackupDir(backupDir, setID string, remote bool) error {
 	if strings.TrimSpace(backupDir) == "" || !filepath.IsAbs(backupDir) {
 		return errors.New("PostgreSQL 备份目录必须是绝对路径")
 	}
 	setRoot := SetRoot(backupDir, setID)
-	for _, dir := range []string{backupDir, setRoot, MetadataDir(setRoot), WALDir(backupDir)} {
+	dirs := []string{backupDir, setRoot, MetadataDir(setRoot), WALDir(backupDir)}
+	if remote {
+		dirs = append(dirs, RemoteWALDir(backupDir, setID))
+	}
+	for _, dir := range dirs {
 		if err := os.MkdirAll(dir, 0750); err != nil {
 			return err
 		}
@@ -229,7 +234,7 @@ func RunFullBackup(target dbutil.Target, backupDir, setID string, mappings []str
 	if err := CheckPrerequisites(target); err != nil {
 		return BackupResult{}, err
 	}
-	if err := ensureBackupDir(backupDir, setID); err != nil {
+	if err := ensureBackupDir(backupDir, setID, IsRemoteTarget(target)); err != nil {
 		return BackupResult{}, err
 	}
 	output := FullDir(SetRoot(backupDir, setID))
@@ -293,7 +298,7 @@ func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseMan
 	if !IsWithin(SetRoot(backupDir, setID), baseManifest) {
 		return BackupResult{}, errors.New("前置 manifest 不属于当前备份集")
 	}
-	if err := ensureBackupDir(backupDir, setID); err != nil {
+	if err := ensureBackupDir(backupDir, setID, IsRemoteTarget(target)); err != nil {
 		return BackupResult{}, err
 	}
 	output := IncrementalDir(SetRoot(backupDir, setID), runID)
@@ -369,6 +374,9 @@ func readManifest(path string) (manifestInfo, error) {
 
 func verifyBackup(target dbutil.Target, backupDir, setID, path string, logFn func(string)) (cliResult, error) {
 	args := wrapperArgs(target, backupDir, setID)
+	if IsRemoteTarget(target) {
+		args = append(args, "--wal-dir", RemoteWALDir(backupDir, setID))
+	}
 	args = append(args, "--target", path, "verify")
 	result, err := runPGBackupCommand(logFn, args...)
 	if err != nil {

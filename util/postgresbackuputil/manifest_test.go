@@ -54,4 +54,11 @@ func TestRestoreInstructionsDoNotContainPassword(t *testing.T) {
 			t.Fatalf("%s contains a password", name)
 		}
 	}
+	sh, err := os.ReadFile(filepath.Join(setRoot, "restore-instructions.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sh), `WAL_DIR="$SET_ROOT/wal"`) {
+		t.Fatalf("remote restore script should use set-scoped WAL dir: %s", sh)
+	}
 }

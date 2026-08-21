@@ -186,7 +186,7 @@ func RunFullBackup(target dbutil.Target, backupDir, setID string, mappings []str
 	if err := os.MkdirAll(SetRoot(backupDir, setID), 0750); err != nil {
 		return BackupResult{}, err
 	}
-	if err := os.MkdirAll(WALDir(backupDir), 0750); err != nil {
+	if err := os.MkdirAll(RemoteWALDir(backupDir, setID), 0750); err != nil {
 		return BackupResult{}, err
 	}
 	passFile, cleanup, err := postgresDefaultsFile(target)
@@ -224,7 +224,7 @@ func RunFullBackup(target dbutil.Target, backupDir, setID string, mappings []str
 	if err := SyncRemoteWAL(target, backupDir, setID, slot, logFn); err != nil {
 		return BackupResult{}, err
 	}
-	if _, err := verifyWindowsBackup(target, backupDir, output, logFn); err != nil {
+	if _, err := verifyWindowsBackup(target, backupDir, setID, output, logFn); err != nil {
 		return BackupResult{}, err
 	}
 	result, err := windowsManifestResult(output)
@@ -254,6 +254,9 @@ func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseMan
 	if err := os.MkdirAll(filepath.Dir(output), 0750); err != nil {
 		return BackupResult{}, err
 	}
+	if err := os.MkdirAll(RemoteWALDir(backupDir, setID), 0750); err != nil {
+		return BackupResult{}, err
+	}
 	args := []string{"-w", "-h", target.Host, "-p", target.Port, "-U", target.User, "-D", output, "-Fp", "-X", "stream", "-c", "fast", "-P", "--incremental=" + baseManifest, "--manifest-checksums=SHA256"}
 	slot := ""
 	slot = ReplicationSlotName(setID)
@@ -267,7 +270,7 @@ func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseMan
 	if err := SyncRemoteWAL(target, backupDir, setID, slot, logFn); err != nil {
 		return BackupResult{}, err
 	}
-	if _, err := verifyWindowsBackup(target, backupDir, output, logFn); err != nil {
+	if _, err := verifyWindowsBackup(target, backupDir, setID, output, logFn); err != nil {
 		return BackupResult{}, err
 	}
 	result, err := windowsManifestResult(output)
@@ -376,14 +379,14 @@ func SyncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn fu
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(WALDir(backupDir), 0750); err != nil {
+	if err := os.MkdirAll(RemoteWALDir(backupDir, setID), 0750); err != nil {
 		return err
 	}
-	args := []string{"-w", "-D", WALDir(backupDir), "-h", target.Host, "-p", target.Port, "-U", target.User, "--slot=" + slot, "--endpos=" + endpos, "--no-loop", "--synchronous", "--status-interval=10"}
+	args := []string{"-w", "-D", RemoteWALDir(backupDir, setID), "-h", target.Host, "-p", target.Port, "-U", target.User, "--slot=" + slot, "--endpos=" + endpos, "--no-loop", "--synchronous", "--status-interval=10"}
 	return runPostgresCommand(logFn, receive, args, pgEnv(target, passFile))
 }
 
-func verifyWindowsBackup(target dbutil.Target, backupDir, path string, logFn func(string)) (BackupResult, error) {
+func verifyWindowsBackup(target dbutil.Target, backupDir, setID, path string, logFn func(string)) (BackupResult, error) {
 	if err := EnsurePostgresClientTools(logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -396,7 +399,7 @@ func verifyWindowsBackup(target dbutil.Target, backupDir, path string, logFn fun
 	if err != nil {
 		return BackupResult{}, err
 	}
-	if err := runPostgresCommand(logFn, verify, []string{"--wal-directory=" + WALDir(backupDir), path}, pgEnv(target, passFile)); err != nil {
+	if err := runPostgresCommand(logFn, verify, []string{"--wal-directory=" + RemoteWALDir(backupDir, setID), path}, pgEnv(target, passFile)); err != nil {
 		return BackupResult{}, err
 	}
 	return BackupResult{Path: path, ManifestPath: filepath.Join(path, "backup_manifest")}, nil
