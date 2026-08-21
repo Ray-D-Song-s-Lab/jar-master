@@ -19,6 +19,7 @@ import (
 
 type MySQLBackupConfigRequest struct {
 	Enabled                    bool
+	Mode                       string
 	BackupDir                  string
 	FullIntervalDays           int
 	FullAtHour                 int
@@ -31,6 +32,8 @@ type MySQLBackupConfigRequest struct {
 
 type MySQLBackupStatus struct {
 	Enabled                bool
+	Mode                   string
+	EffectiveMode          string
 	Platform               string
 	BackupDir              string
 	Busy                   bool
@@ -47,7 +50,7 @@ type MySQLBackupStatus struct {
 	LinuxThrottleMBps      int
 }
 
-const minWindowsBinlogRetentionSeconds int64 = 7 * 24 * 60 * 60
+const minMySQLBinlogRetentionSeconds int64 = 7 * 24 * 60 * 60
 
 func mysqlTarget() dbutil.Target {
 	return DatabaseTarget(chrootdb.MySQL)
@@ -56,6 +59,7 @@ func mysqlTarget() dbutil.Target {
 func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 	cfg := configutil.MySQLBackupConfig{
 		Enabled:                    req.Enabled,
+		Mode:                       req.Mode,
 		BackupDir:                  req.BackupDir,
 		FullIntervalDays:           req.FullIntervalDays,
 		FullAtHour:                 req.FullAtHour,
@@ -68,9 +72,16 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	if cfg.Enabled && mysqlbackuputil.PlatformName() == "windows" {
-		if err := mysqlbackuputil.RunBinlogHealthCheck(mysqlTarget(), minWindowsBinlogRetentionSeconds); err != nil {
-			return fmt.Errorf("无法启用 Windows 远程 binlog 备份: %w", err)
+	mode, err := mysqlbackuputil.ResolveMode(mysqlbackuputil.PlatformName(), mysqlTarget(), cfg.Mode)
+	if err != nil {
+		return err
+	}
+	if mysqlbackuputil.PlatformName() == "windows" && strings.TrimSpace(cfg.Mode) == "physical" {
+		return errors.New("Windows 仅支持 logical 备份模式")
+	}
+	if cfg.Enabled && mode == mysqlbackuputil.ModeLogical {
+		if err := mysqlbackuputil.RunBinlogHealthCheck(mysqlTarget(), minMySQLBinlogRetentionSeconds); err != nil {
+			return fmt.Errorf("无法启用 MySQL logical 备份: %w", err)
 		}
 	}
 	if err := configutil.UpdateMySQLBackupConfig(cfg); err != nil {
@@ -91,6 +102,8 @@ func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 	lastFullAt, lastIncAt := lastSuccessfulFinishedAtStrings()
 	status := MySQLBackupStatus{
 		Enabled:           backupCfg.Enabled,
+		Mode:              backupCfg.WithDefaults().Mode,
+		EffectiveMode:     "",
 		Platform:          mysqlbackuputil.PlatformName(),
 		BackupDir:         backupCfg.BackupDir,
 		Busy:              busy,
@@ -102,7 +115,10 @@ func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 		DirSizeBytes:      size,
 		LinuxThrottleMBps: backupCfg.LinuxThrottleMBps,
 	}
-	if status.Platform == "windows" {
+	if mode, err := mysqlbackuputil.ResolveMode(status.Platform, mysqlTarget(), backupCfg.Mode); err == nil {
+		status.EffectiveMode = string(mode)
+	}
+	if status.EffectiveMode == string(mysqlbackuputil.ModeLogical) {
 		health, err := dbutil.MySQLBinlogHealth(mysqlTarget())
 		if err != nil {
 			status.BinlogHealthMessage = "无法读取 MySQL binlog 保留策略: " + err.Error()
@@ -111,8 +127,8 @@ func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 			status.BinlogRetentionSeconds = health.RetentionSeconds
 			if !health.Enabled {
 				status.BinlogHealthMessage = "MySQL 未开启 binary log"
-			} else if health.AutoPurge && health.RetentionSeconds < minWindowsBinlogRetentionSeconds {
-				status.BinlogHealthMessage = "MySQL binlog 自动保留期不足 7 天，自动备份不可恢复"
+			} else if health.AutoPurge && health.RetentionSeconds < minMySQLBinlogRetentionSeconds {
+				status.BinlogHealthMessage = "MySQL binlog 自动保留期不足 7 天，logical 备份不可恢复"
 			} else {
 				status.BinlogHealthy = true
 			}
@@ -156,6 +172,13 @@ func RunMySQLBackup(runType string, manual bool) error {
 		return errors.New("MySQL 备份未启用")
 	}
 	target := mysqlTarget()
+	mode, err := mysqlbackuputil.ResolveMode(mysqlbackuputil.PlatformName(), target, backupCfg.Mode)
+	if err != nil {
+		return err
+	}
+	if mode == mysqlbackuputil.ModePhysical && !mysqlbackuputil.IsLocalTarget(target) {
+		return errors.New("physical 备份只支持本机 MySQL，请切换到 logical 模式")
+	}
 	if !dbutil.Available(target) {
 		return errors.New("MySQL 不可用，无法执行备份")
 	}
@@ -255,6 +278,13 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 	if setRoot == "" {
 		setRoot = mysqlbackuputil.SetRoot(backupCfg.BackupDir, set.SetID)
 	}
+	mode, err := mysqlbackuputil.ResolveMode(mysqlbackuputil.PlatformName(), target, backupCfg.Mode)
+	if err != nil {
+		return err
+	}
+	if err := validateBackupChainMode(setRoot, mode, target); err != nil {
+		return err
+	}
 	baseRun, err := mysqlbackup.LastSuccessfulRunAny(set.SetID)
 	if err != nil || baseRun == nil {
 		return errors.New("未找到成功的基线备份")
@@ -299,17 +329,48 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 	return nil
 }
 
-func RestoreMySQLBackup(setID, pointInTime, confirmPassword string) error {
+func validateBackupChainMode(setRoot string, mode mysqlbackuputil.BackupMode, target dbutil.Target) error {
+	manifest, err := mysqlbackuputil.ReadBackupManifest(setRoot)
+	if err != nil {
+		if os.IsNotExist(err) && mode == mysqlbackuputil.ModePhysical {
+			return nil
+		}
+		if mode == mysqlbackuputil.ModeLogical {
+			return errors.New("当前备份链不是 logical 格式，请先重新执行全量备份")
+		}
+		return errors.New("当前备份链格式无效，请先重新执行全量备份")
+	}
+	if mode != mysqlbackuputil.ModeLogical || manifest.Format != "logical" {
+		return errors.New("当前备份链格式与备份模式不一致，请先重新执行全量备份")
+	}
+	if mysqlbackuputil.CheckBackupTarget(setRoot, target) != nil {
+		return errors.New("当前 MySQL 目标与备份来源不一致，请先重新执行全量备份")
+	}
+	return nil
+}
+
+type BackupTarget struct {
+	Host string `json:"host"`
+	Port string `json:"port"`
+	User string `json:"user"`
+}
+
+type BackupTargetMismatch struct {
+	Source  BackupTarget
+	Current BackupTarget
+}
+
+func RestoreMySQLBackup(setID, pointInTime, confirmPassword string, targetMismatchConfirmed bool) (*BackupTargetMismatch, error) {
 	if !verifyAdminPassword(confirmPassword) {
-		return errors.New("管理员密码不正确")
+		return nil, errors.New("管理员密码不正确")
 	}
 	set, err := mysqlbackup.SelectSet(setID)
 	if err != nil || set == nil {
-		return errors.New("备份集不存在")
+		return nil, errors.New("备份集不存在")
 	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("restore") {
-		return errors.New("已有备份或恢复任务正在运行")
+		return nil, errors.New("已有备份或恢复任务正在运行")
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -326,17 +387,31 @@ func RestoreMySQLBackup(setID, pointInTime, confirmPassword string) error {
 		setRoot = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
 	}
 	backupCfg := configutil.GetMySQLBackupConfig()
+	if mysqlbackuputil.PlatformName() == "linux" {
+		if _, manifestErr := mysqlbackuputil.ReadBackupManifest(setRoot); manifestErr != nil && !mysqlbackuputil.IsLocalTarget(target) {
+			state.Finish(nil)
+			set.Status = mysqlbackup.SetStatusActive
+			mysqlbackup.UpdateSet(*set)
+			return nil, errors.New("Linux PXB 备份集只能恢复到本机 MySQL，请使用 logical 备份集")
+		}
+	}
+	if mismatch := mysqlbackuputil.CheckBackupTarget(setRoot, target); mismatch != nil && !targetMismatchConfirmed {
+		state.Finish(nil)
+		set.Status = mysqlbackup.SetStatusActive
+		mysqlbackup.UpdateSet(*set)
+		return &BackupTargetMismatch{Source: BackupTarget{Host: mismatch.Source.Host, Port: mismatch.Source.Port, User: mismatch.Source.User}, Current: BackupTarget{Host: target.Host, Port: target.Port, User: target.User}}, errors.New("备份来源与当前 MySQL 目标不一致，请确认后重试")
+	}
 	runErr := mysqlbackuputil.RestoreBackup(target, setRoot, pointInTime, backupCfg.StopServiceOnRestore, set.Compressed, logFn)
 	if runErr != nil {
 		set.Status = mysqlbackup.SetStatusFailed
 		mysqlbackup.UpdateSet(*set)
 		state.Finish(runErr)
-		return runErr
+		return nil, runErr
 	}
 	set.Status = mysqlbackup.SetStatusCompleted
 	mysqlbackup.UpdateSet(*set)
 	state.Finish(nil)
-	return nil
+	return nil, nil
 }
 
 func DeleteMySQLBackupSet(setID string) error {
@@ -354,20 +429,38 @@ func DeleteMySQLBackupSet(setID string) error {
 	return nil
 }
 
-func ListMySQLBackupSets() ([]mysqlbackup.Set, map[string][]mysqlbackup.Run, error) {
+type MySQLBackupSetView struct {
+	mysqlbackup.Set
+	Format      string
+	SourceKnown bool
+}
+
+func ListMySQLBackupSets() ([]MySQLBackupSetView, map[string][]mysqlbackup.Run, error) {
 	sets, err := mysqlbackup.SelectSetsOrdered("1=1", "StartedAt desc")
 	if err != nil {
 		return nil, nil, err
 	}
+	views := make([]MySQLBackupSetView, 0, len(sets))
 	runsMap := make(map[string][]mysqlbackup.Run, len(sets))
 	for _, set := range sets {
 		runs, err := mysqlbackup.SelectRuns(set.SetID)
 		if err != nil {
 			return nil, nil, err
 		}
+		format := "physical"
+		sourceKnown := false
+		setRoot := set.BackupDir
+		if setRoot == "" {
+			setRoot = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
+		}
+		if manifest, manifestErr := mysqlbackuputil.ReadBackupManifest(setRoot); manifestErr == nil {
+			format = manifest.Format
+			sourceKnown = strings.TrimSpace(manifest.Source.Host) != ""
+		}
+		views = append(views, MySQLBackupSetView{Set: set, Format: format, SourceKnown: sourceKnown})
 		runsMap[set.SetID] = runs
 	}
-	return sets, runsMap, nil
+	return views, runsMap, nil
 }
 
 func enforceRetention(backupCfg configutil.MySQLBackupConfig) error {

@@ -110,6 +110,22 @@ func TestDSNRequiresPort(t *testing.T) {
 	}
 }
 
+func TestDSNRequiredTLS(t *testing.T) {
+	_, dsn, err := (Target{Engine: EngineMySQL, Host: "db.example.com", Port: "3306", User: "root", TLSMode: "required"}).dsn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(dsn, "tls=skip-verify") {
+		t.Fatalf("dsn = %q, want required TLS", dsn)
+	}
+}
+
+func TestDSNRejectsMissingTLSCA(t *testing.T) {
+	if _, _, err := (Target{Engine: EngineMySQL, Host: "db.example.com", Port: "3306", TLSMode: "verify-ca"}).dsn(); err == nil {
+		t.Fatal("verify-ca without CA succeeded")
+	}
+}
+
 func TestPasswordStatements(t *testing.T) {
 	mysql := passwordStatements(Target{Engine: EngineMySQL, User: "root"}, "newpass1")
 	if len(mysql) != 3 {

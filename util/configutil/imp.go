@@ -172,11 +172,12 @@ func firstNonEmpty(value, fallback string) string {
 	return fallback
 }
 
-// DatabaseBackupConfig controls scheduled physical backup and restore
-// behavior. MySQL keeps the extra compression/throttle fields for backwards
-// compatibility; PostgreSQL ignores them and always uses plain directories.
+// DatabaseBackupConfig controls scheduled MySQL backup and restore behavior.
+// PostgreSQL ignores Mode, Compress and LinuxThrottleMBps and always uses plain
+// directories.
 type DatabaseBackupConfig struct {
 	Enabled                    bool   `yaml:"enabled"`
+	Mode                       string `yaml:"mode,omitempty"`
 	BackupDir                  string `yaml:"backupDir"`
 	FullIntervalDays           int    `yaml:"fullIntervalDays"`
 	FullAtHour                 int    `yaml:"fullAtHour"`
@@ -202,6 +203,9 @@ const (
 // WithDefaultsFor returns backup settings with unset fields filled in.
 func (c DatabaseBackupConfig) WithDefaultsFor(defaultDir string) DatabaseBackupConfig {
 	out := c
+	if strings.TrimSpace(out.Mode) == "" {
+		out.Mode = "auto"
+	}
 	if strings.TrimSpace(out.BackupDir) == "" {
 		out.BackupDir = defaultDir
 	}
@@ -228,6 +232,9 @@ func (c DatabaseBackupConfig) WithDefaults() DatabaseBackupConfig {
 // Validate checks backup configuration before persisting or enabling schedules.
 func (c DatabaseBackupConfig) Validate() error {
 	normalized := c.WithDefaults()
+	if normalized.Mode != "auto" && normalized.Mode != "physical" && normalized.Mode != "logical" {
+		return fmt.Errorf("MySQL 备份模式必须是 auto、physical 或 logical")
+	}
 	if normalized.IncrementalIntervalMinutes < mySQLBackupMinIncrementalMinutes ||
 		normalized.IncrementalIntervalMinutes > mySQLBackupMaxIncrementalMinutes {
 		return fmt.Errorf("增量备份间隔必须在 %d–%d 分钟之间", mySQLBackupMinIncrementalMinutes, mySQLBackupMaxIncrementalMinutes)
@@ -250,13 +257,29 @@ func (c DatabaseBackupConfig) Validate() error {
 	return nil
 }
 
+func ValidateMySQLTLS(mode, caFile string) error {
+	mode = strings.TrimSpace(mode)
+	if mode == "" {
+		mode = "disabled"
+	}
+	if mode != "disabled" && mode != "required" && mode != "verify-ca" && mode != "verify-identity" {
+		return fmt.Errorf("MySQL TLS 模式必须是 disabled、required、verify-ca 或 verify-identity")
+	}
+	if (mode == "verify-ca" || mode == "verify-identity") && strings.TrimSpace(caFile) == "" {
+		return fmt.Errorf("MySQL TLS 模式 %s 必须配置 CA 文件", mode)
+	}
+	return nil
+}
+
 // DatabaseConfig describes a chroot-packaged database component. MySQL and
 // PostgreSQL are installed by the same machinery and only differ in defaults,
 // so they share one shape.
 type DatabaseConfig struct {
-	Open bool   `yaml:"open"`
-	Host string `yaml:"host"`
-	Port string `yaml:"port"`
+	Open      bool   `yaml:"open"`
+	Host      string `yaml:"host"`
+	Port      string `yaml:"port"`
+	TLSMode   string `yaml:"tlsMode,omitempty"`
+	TLSCAFile string `yaml:"tlsCAFile,omitempty"`
 	// InstallPath is the chroot rootfs prefix, DataPath the persistent cluster
 	// directory. Both live outside the JarMaster working directory.
 	InstallPath string               `yaml:"installPath"`
@@ -701,6 +724,12 @@ func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 	if v, ok := data["port"].(string); ok {
 		target.Port = v
 	}
+	if v, ok := data["tlsMode"].(string); ok {
+		target.TLSMode = v
+	}
+	if v, ok := data["tlsCAFile"].(string); ok {
+		target.TLSCAFile = v
+	}
 	if v, ok := data["installPath"].(string); ok {
 		target.InstallPath = v
 	}
@@ -721,6 +750,9 @@ func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 func applyDatabaseBackupSection(target *DatabaseBackupConfig, data map[string]interface{}) {
 	if v, ok := data["enabled"].(bool); ok {
 		target.Enabled = v
+	}
+	if v, ok := data["mode"].(string); ok {
+		target.Mode = v
 	}
 	if v, ok := data["backupDir"].(string); ok {
 		target.BackupDir = v
@@ -751,6 +783,7 @@ func applyDatabaseBackupSection(target *DatabaseBackupConfig, data map[string]in
 func databaseBackupSectionMap(cfg DatabaseBackupConfig) map[string]interface{} {
 	return map[string]interface{}{
 		"enabled":                    cfg.Enabled,
+		"mode":                       cfg.Mode,
 		"backupDir":                  cfg.BackupDir,
 		"fullIntervalDays":           cfg.FullIntervalDays,
 		"fullAtHour":                 cfg.FullAtHour,
@@ -783,6 +816,8 @@ func databaseSectionMapFor(section string, cfg DatabaseConfig) map[string]interf
 		"open":        cfg.Open,
 		"host":        cfg.Host,
 		"port":        cfg.Port,
+		"tlsMode":     cfg.TLSMode,
+		"tlsCAFile":   cfg.TLSCAFile,
 		"installPath": cfg.InstallPath,
 		"dataPath":    cfg.DataPath,
 		"user":        cfg.User,

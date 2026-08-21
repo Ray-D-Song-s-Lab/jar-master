@@ -46,6 +46,8 @@ export interface DbStatus {
   host: string
   port: string
   user: string
+  tlsMode?: string
+  tlsCAFile?: string
   canInstall: boolean
   installed: boolean
   serviceActive: boolean
@@ -84,6 +86,8 @@ export interface DbConnection {
   user: string
   /** 留空表示沿用已保存的密码 */
   password: string
+  tlsMode?: string
+  tlsCAFile?: string
 }
 
 export const getDbStatus = (kind: DbKind) => post<DbStatus>(`api/${kind}/status`)

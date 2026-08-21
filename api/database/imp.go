@@ -33,6 +33,14 @@ func StatusHandler(k chrootdb.Kind) gin.HandlerFunc {
 		result.Add("host", cfg.HostOrDefault())
 		result.Add("port", cfg.PortOrDefault(k.DefaultPort))
 		result.Add("user", cfg.UserOrDefault(k.DefaultUser))
+		if k.Name == chrootdb.MySQL.Name {
+			tlsMode := cfg.TLSMode
+			if tlsMode == "" {
+				tlsMode = "disabled"
+			}
+			result.Add("tlsMode", tlsMode)
+			result.Add("tlsCAFile", cfg.TLSCAFile)
+		}
 		result.Add("canInstall", chrootdb.CanInstall())
 		result.Add("installed", k.IsInstalled())
 		result.Add("serviceActive", k.ServiceActive())
@@ -139,6 +147,8 @@ func ConnectionSaveHandler(k chrootdb.Kind) gin.HandlerFunc {
 		port := strings.TrimSpace(common.GetString(paramMap, "port"))
 		user := strings.TrimSpace(common.GetString(paramMap, "user"))
 		password := common.GetString(paramMap, "password")
+		tlsMode := strings.TrimSpace(common.GetString(paramMap, "tlsMode"))
+		tlsCAFile := strings.TrimSpace(common.GetString(paramMap, "tlsCAFile"))
 		if host == "" {
 			resultutil.ErrorResultWithMsg("请填写主机地址").WriteJSON(c)
 			return
@@ -152,6 +162,17 @@ func ConnectionSaveHandler(k chrootdb.Kind) gin.HandlerFunc {
 		updated.Host = host
 		updated.Port = port
 		updated.User = user
+		if k.Name == chrootdb.MySQL.Name {
+			if err := configutil.ValidateMySQLTLS(tlsMode, tlsCAFile); err != nil {
+				resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+				return
+			}
+			if tlsMode == "" {
+				tlsMode = "disabled"
+			}
+			updated.TLSMode = tlsMode
+			updated.TLSCAFile = tlsCAFile
+		}
 		// An empty password means "keep the stored one", so the form does not
 		// have to echo the secret back.
 		if password != "" {
@@ -196,4 +217,3 @@ func validPort(port string) bool {
 	value, err := strconv.Atoi(port)
 	return err == nil && value > 0 && value <= 65535
 }
-

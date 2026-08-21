@@ -2,6 +2,8 @@ import { post } from '../../api/client.ts'
 
 export interface MySQLBackupStatus {
   enabled: boolean
+  mode: 'auto' | 'physical' | 'logical'
+  effectiveMode: 'physical' | 'logical' | ''
   platform: string
   backupDir: string
   busy: boolean
@@ -34,6 +36,8 @@ export interface MySQLBackupSet {
   lastLSN: string
   binlogFile: string
   binlogPosition: string
+  format: 'physical' | 'logical' | string
+  sourceKnown: boolean
 }
 
 export interface MySQLBackupRun {
@@ -58,6 +62,7 @@ export interface MySQLBackupList {
 
 export interface MySQLBackupConfigInput {
   enabled: boolean
+  mode: 'auto' | 'physical' | 'logical'
   backupDir: string
   fullIntervalDays: number
   fullAtHour: number
@@ -78,8 +83,8 @@ export const listMySQLBackups = () => post<MySQLBackupList>('api/mysql/backup/li
 export const runMySQLBackup = (type: 'full' | 'incremental') =>
   post('api/mysql/backup/run', { type })
 
-export const restoreMySQLBackup = (setId: string, confirmPassword: string, pointInTime?: string) =>
-  post('api/mysql/backup/restore', { setId, confirmPassword, pointInTime: pointInTime ?? '' })
+export const restoreMySQLBackup = (setId: string, confirmPassword: string, pointInTime?: string, targetMismatchConfirmed = false) =>
+  post('api/mysql/backup/restore', { setId, confirmPassword, pointInTime: pointInTime ?? '', targetMismatchConfirmed })
 
 export const deleteMySQLBackupSet = (setId: string) =>
   post('api/mysql/backup/delete', { setId })

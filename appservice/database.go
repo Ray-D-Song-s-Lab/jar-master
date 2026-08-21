@@ -36,11 +36,13 @@ func engineOf(k chrootdb.Kind) dbutil.Engine {
 func DatabaseTarget(k chrootdb.Kind) dbutil.Target {
 	cfg := configutil.GetDatabaseConfig(k.Section)
 	return dbutil.Target{
-		Engine:   engineOf(k),
-		Host:     cfg.HostOrDefault(),
-		Port:     cfg.PortOrDefault(k.DefaultPort),
-		User:     cfg.UserOrDefault(k.DefaultUser),
-		Password: cfg.Password,
+		Engine:    engineOf(k),
+		Host:      cfg.HostOrDefault(),
+		Port:      cfg.PortOrDefault(k.DefaultPort),
+		User:      cfg.UserOrDefault(k.DefaultUser),
+		Password:  cfg.Password,
+		TLSMode:   cfg.TLSMode,
+		TLSCAFile: cfg.TLSCAFile,
 	}
 }
 

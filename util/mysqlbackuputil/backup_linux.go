@@ -93,9 +93,14 @@ func runPXBCommand(logFn func(string), args ...string) (pxbCLIResult, error) {
 	return result, nil
 }
 
-func RunBinlogHealthCheck(_ dbutil.Target, _ int64) error { return nil }
-
 func RunFullBackup(target dbutil.Target, setRoot string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
+	mode, err := ResolveMode(PlatformName(), target, configutil.GetMySQLBackupConfig().Mode)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	if mode == ModeLogical {
+		return RunLogicalFullBackup(target, setRoot, compress, throttleMBps, logFn)
+	}
 	args := append(pxbCommonArgs(target, setRoot), "--throttle-mbps", fmt.Sprint(throttleMBps))
 	if compress {
 		args = append(args, "--compress")
@@ -108,6 +113,13 @@ func RunFullBackup(target dbutil.Target, setRoot string, compress bool, throttle
 }
 
 func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
+	mode, err := ResolveMode(PlatformName(), target, configutil.GetMySQLBackupConfig().Mode)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	if mode == ModeLogical {
+		return RunLogicalIncrementalBackup(target, setRoot, logFn)
+	}
 	baseRunID := "full"
 	if filepath.Clean(baseDir) != filepath.Clean(FullDir(setRoot)) {
 		baseRunID = filepath.Base(baseDir)
@@ -170,6 +182,14 @@ func mysqlBinlogDirectory(target dbutil.Target) (string, error) {
 }
 
 func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, stopService bool, compressed bool, logFn func(string)) error {
+	manifestPath := ManifestPath(setRoot)
+	if manifest, err := ReadBackupManifest(setRoot); err == nil {
+		if manifest.Format == "logical" {
+			return RestoreLogicalBackup(target, setRoot, pointInTime, logFn)
+		}
+	} else if _, statErr := os.Stat(manifestPath); statErr == nil {
+		return fmt.Errorf("备份清单无效，无法判断恢复格式: %w", err)
+	}
 	args := pxbCommonArgs(target, setRoot)
 	if compressed {
 		if _, err := pxbCommandRunner(logFn, append(args, "decompress")...); err != nil {
@@ -234,6 +254,11 @@ func applyBinlogPITR(target dbutil.Target, setRoot, pointInTime string, logFn fu
 	if err != nil {
 		return err
 	}
+	defaults, cleanup, err := logicalClientDefaultsFile(target)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	entries, err := os.ReadDir(BinlogDir(setRoot))
 	if err != nil {
 		return err
@@ -246,9 +271,15 @@ func applyBinlogPITR(target dbutil.Target, setRoot, pointInTime string, logFn fu
 		if logFn != nil {
 			logFn("应用 binlog PITR: " + entry.Name())
 		}
-		shell := fmt.Sprintf("%s --stop-datetime=%s %s | %s -h%s -P%s -u%s -p%s", mysqlbinlog, pointInTime, path, mysqlBin, target.Host, target.Port, target.User, target.Password)
-		if err := runCommand(logFn, "bash", "-c", shell); err != nil {
+		inputPath, inputCleanup, err := stageToolInput(mysqlbinlog, path)
+		if err != nil {
 			return err
+		}
+		args := []string{"--stop-datetime=" + mysqlbinlogStopDatetime(pointInTime), inputPath}
+		pipeErr := pipeCommand(mysqlbinlog, args, mysqlBin, []string{defaultsArg(defaults)})
+		inputCleanup()
+		if pipeErr != nil {
+			return pipeErr
 		}
 	}
 	return nil
@@ -272,18 +303,52 @@ func clearDirContents(dir string) error {
 	return nil
 }
 
-func mysqlClientBin() (string, error) {
-	candidate := filepath.Join(chrootdb.MySQL.InstallPath(), "rootfs", "usr", "bin", "mysql")
-	if _, err := os.Stat(candidate); err == nil {
-		return candidate, nil
-	}
-	return execLookPathImpl("mysql")
+func mysqlRootfsPath() string {
+	return filepath.Join(chrootdb.MySQL.InstallPath(), "rootfs")
 }
 
-func mysqlbinlogBin() (string, error) {
-	candidate := filepath.Join(chrootdb.MySQL.InstallPath(), "rootfs", "usr", "bin", "mysqlbinlog")
-	if _, err := os.Stat(candidate); err == nil {
-		return candidate, nil
+func mysqlToolCommand(name string) ([]string, error) {
+	rootfs := mysqlRootfsPath()
+	if mysqlUseChroot() {
+		chroot, lookupErr := execLookPathImpl("chroot")
+		if lookupErr != nil {
+			return nil, fmt.Errorf("找不到 chroot，无法执行 MySQL 客户端工具 %s", name)
+		}
+		return []string{chroot, rootfs, "/usr/bin/env", "LD_LIBRARY_PATH=/usr/lib/private", filepath.ToSlash(filepath.Join("/usr/bin", name))}, nil
 	}
-	return execLookPathImpl("mysqlbinlog")
+	path, err := execLookPathImpl(name)
+	if err != nil {
+		return nil, fmt.Errorf("缺少 MySQL logical 客户端工具 %s", name)
+	}
+	return []string{path}, nil
 }
+
+func mysqlUseChroot() bool {
+	if info, err := os.Stat(mysqlRootfsPath()); err != nil || !info.IsDir() {
+		return false
+	}
+	for _, name := range []string{"mysqldump", "mysql", "mysqlbinlog"} {
+		if _, err := os.Stat(filepath.Join(mysqlRootfsPath(), "usr", "bin", name)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func logicalEnsureTools(_ func(string)) error {
+	for _, name := range []string{"mysqldump", "mysql", "mysqlbinlog"} {
+		if _, err := mysqlToolCommand(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func logicalMysqldumpBin() ([]string, error) { return mysqlToolCommand("mysqldump") }
+
+func logicalMysqlBin() ([]string, error) { return mysqlToolCommand("mysql") }
+
+func logicalMysqlbinlogBin() ([]string, error) { return mysqlToolCommand("mysqlbinlog") }
+
+func mysqlClientBin() ([]string, error) { return mysqlToolCommand("mysql") }
+func mysqlbinlogBin() ([]string, error) { return mysqlToolCommand("mysqlbinlog") }

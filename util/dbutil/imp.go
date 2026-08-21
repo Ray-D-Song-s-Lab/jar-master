@@ -5,11 +5,15 @@ package dbutil
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -32,11 +36,13 @@ const Timeout = 5 * time.Second
 
 // Target is a connection to one instance.
 type Target struct {
-	Engine   Engine
-	Host     string
-	Port     string
-	User     string
-	Password string
+	Engine    Engine
+	Host      string
+	Port      string
+	User      string
+	Password  string
+	TLSMode   string
+	TLSCAFile string
 	// Database is optional; PostgreSQL falls back to the "postgres" maintenance
 	// database, MySQL connects without selecting one.
 	Database string
@@ -142,6 +148,13 @@ func (t Target) dsn() (driver string, dsn string, err error) {
 		config.ReadTimeout = Timeout
 		config.WriteTimeout = Timeout
 		config.AllowNativePasswords = true
+		if strings.TrimSpace(t.TLSMode) != "" && t.TLSMode != "disabled" {
+			tlsName, err := mysqlTLSConfigName(t)
+			if err != nil {
+				return "", "", err
+			}
+			config.TLSConfig = tlsName
+		}
 		return "mysql", config.FormatDSN(), nil
 	case EnginePostgres:
 		database := t.Database
@@ -161,6 +174,35 @@ func (t Target) dsn() (driver string, dsn string, err error) {
 		return "pgx", endpoint.String(), nil
 	}
 	return "", "", fmt.Errorf("不支持的数据库类型: %s", t.Engine)
+}
+
+func mysqlTLSConfigName(target Target) (string, error) {
+	mode := strings.TrimSpace(target.TLSMode)
+	if mode == "required" {
+		return "skip-verify", nil
+	}
+	if mode != "verify-ca" && mode != "verify-identity" {
+		return "", fmt.Errorf("不支持的 MySQL TLS 模式: %s", mode)
+	}
+	caPEM, err := os.ReadFile(strings.TrimSpace(target.TLSCAFile))
+	if err != nil {
+		return "", fmt.Errorf("读取 MySQL TLS CA 文件失败: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return "", errors.New("MySQL TLS CA 文件不包含有效证书")
+	}
+	tlsConfig := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	if mode == "verify-identity" {
+		tlsConfig.ServerName = strings.TrimSpace(target.Host)
+	} else {
+		tlsConfig.InsecureSkipVerify = true // verify-ca validates the chain, not the hostname.
+	}
+	key := fmt.Sprintf("jarmaster-%x", sha256.Sum256([]byte(mode+"\x00"+target.TLSCAFile+"\x00"+target.Host)))
+	if err := mysqldriver.RegisterTLSConfig(key, tlsConfig); err != nil {
+		return "", err
+	}
+	return key, nil
 }
 
 // open returns a single-connection handle. The console issues a couple of

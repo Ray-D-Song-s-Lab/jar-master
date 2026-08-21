@@ -10,6 +10,8 @@ interface ConnectionValues {
   port: number
   user: string
   password: string
+  tlsMode: string
+  tlsCAFile: string
 }
 
 export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatus }) {
@@ -21,6 +23,8 @@ export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatu
       port: Number(status.port) || Number(meta.defaultPort),
       user: status.user || meta.defaultUser,
       password: '',
+      tlsMode: status.tlsMode || 'disabled',
+      tlsCAFile: status.tlsCAFile || '',
     },
   })
 
@@ -31,6 +35,8 @@ export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatu
         port: String(values.port),
         user: values.user.trim(),
         password: values.password,
+        tlsMode: values.tlsMode,
+        tlsCAFile: values.tlsCAFile.trim(),
       }),
     onSuccess: async result => {
       await queryClient.invalidateQueries({ queryKey: ['db-status', meta.kind] })
@@ -76,6 +82,30 @@ export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatu
           </Form.Group>
         </Col>
       </Row>
+      {meta.kind === 'mysql' && (
+        <Row>
+          <Col xs={6}>
+            <Form.Group className="mb-3">
+              <Form.Label>TLS</Form.Label>
+              <Form.Select {...register('tlsMode')}>
+                <option value="disabled">禁用（兼容现有配置）</option>
+                <option value="required">启用 TLS（不校验证书）</option>
+                <option value="verify-ca">校验 CA</option>
+                <option value="verify-identity">校验 CA 和主机名</option>
+              </Form.Select>
+            </Form.Group>
+          </Col>
+          <Col xs={6}>
+            <Form.Group className="mb-3">
+              <Form.Label>CA 文件路径</Form.Label>
+              <Form.Control
+                placeholder="verify-ca/verify-identity 必填"
+                {...register('tlsCAFile')}
+              />
+            </Form.Group>
+          </Col>
+        </Row>
+      )}
       <Row>
         <Col xs={6}>
           <Form.Group className="mb-3">

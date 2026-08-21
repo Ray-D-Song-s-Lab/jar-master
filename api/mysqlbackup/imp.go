@@ -21,6 +21,8 @@ func StatusHandler(c *gin.Context) {
 	cfg := configutil.GetMySQLBackupConfig()
 	result := resultutil.OkResult()
 	result.Add("enabled", status.Enabled)
+	result.Add("mode", status.Mode)
+	result.Add("effectiveMode", status.EffectiveMode)
 	result.Add("platform", status.Platform)
 	result.Add("backupDir", status.BackupDir)
 	result.Add("busy", status.Busy)
@@ -49,6 +51,7 @@ func ConfigSaveHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)
 	req := appservice.MySQLBackupConfigRequest{
 		Enabled:                    converutil.Convert2Boolean(paramMap["enabled"]),
+		Mode:                       converutil.Convert2String(paramMap["mode"]),
 		BackupDir:                  converutil.Convert2String(paramMap["backupDir"]),
 		FullIntervalDays:           converutil.Convert2Int(paramMap["fullIntervalDays"]),
 		FullAtHour:                 converutil.Convert2Int(paramMap["fullAtHour"]),
@@ -98,8 +101,15 @@ func RestoreHandler(c *gin.Context) {
 	setID := converutil.Convert2String(paramMap["setId"])
 	pointInTime := converutil.Convert2String(paramMap["pointInTime"])
 	confirmPassword := converutil.Convert2String(paramMap["confirmPassword"])
-	if err := appservice.RestoreMySQLBackup(setID, pointInTime, confirmPassword); err != nil {
-		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+	targetMismatchConfirmed := converutil.Convert2Boolean(paramMap["targetMismatchConfirmed"])
+	if mismatch, err := appservice.RestoreMySQLBackup(setID, pointInTime, confirmPassword, targetMismatchConfirmed); err != nil {
+		result := resultutil.ErrorResultWithMsg(err.Error())
+		if mismatch != nil {
+			result.Add("code", "backup_target_mismatch")
+			result.Add("source", mismatch.Source)
+			result.Add("current", mismatch.Current)
+		}
+		result.WriteJSON(c)
 		return
 	}
 	resultutil.OkResult().WriteJSON(c)

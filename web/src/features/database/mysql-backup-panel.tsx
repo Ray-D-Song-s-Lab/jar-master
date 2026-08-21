@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Badge, Button, Card, Col, Form, Modal, Row, Stack, Table } from 'react-bootstrap'
+import { ApiError } from '../../api/error.ts'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import {
@@ -41,6 +42,7 @@ function StatusBadge({ status }: { status: string }) {
 function configFromStatus(status: Awaited<ReturnType<typeof getMySQLBackupStatus>>): MySQLBackupConfigInput {
   return {
     enabled: status.enabled,
+    mode: status.mode,
     backupDir: status.backupDir,
     fullIntervalDays: status.fullIntervalDays,
     fullAtHour: status.fullAtHour,
@@ -48,7 +50,7 @@ function configFromStatus(status: Awaited<ReturnType<typeof getMySQLBackupStatus
     retainFullSets: status.retainFullSets,
     compress: status.compress,
     linuxThrottleMBps: status.linuxThrottleMBps,
-    stopServiceOnRestore: status.stopServiceOnRestore,
+    stopServiceOnRestore: status.effectiveMode === 'logical' ? false : status.stopServiceOnRestore,
   }
 }
 
@@ -92,6 +94,22 @@ function BackupConfigForm({
             onChange={e => setForm(f => ({ ...f, enabled: e.target.checked }))}
           />
         </Col>
+        {platform === 'linux' && (
+          <Col md={6}>
+            <Form.Group>
+              <Form.Label>Linux 备份模式</Form.Label>
+              <Form.Select
+                value={form.mode}
+                onChange={e => setForm(f => ({ ...f, mode: e.target.value as MySQLBackupConfigInput['mode'] }))}
+              >
+                <option value="auto">自动：本机 PXB，远程 logical</option>
+                <option value="physical">仅本机 PXB 物理备份</option>
+                <option value="logical">logical：mysqldump + binlog</option>
+              </Form.Select>
+              <Form.Text>远程目标必须使用 logical 模式；切换模式后请重新执行全量备份。</Form.Text>
+            </Form.Group>
+          </Col>
+        )}
         <Col md={6}>
           <Form.Group>
             <Form.Label>备份目录</Form.Label>
@@ -181,8 +199,10 @@ function BackupConfigForm({
             type="checkbox"
             label="恢复前停止 MySQL 服务"
             checked={form.stopServiceOnRestore}
+            disabled={platform === 'linux' && form.mode === 'logical'}
             onChange={e => setForm(f => ({ ...f, stopServiceOnRestore: e.target.checked }))}
           />
+          {platform === 'linux' && form.mode === 'logical' && <Form.Text>logical 恢复直接连接目标，不操作本机服务。</Form.Text>}
         </Col>
       </Row>
       <div className="mt-3">
@@ -224,16 +244,25 @@ function RestoreModalBody({
 }) {
   const [password, setPassword] = useState('')
   const [pointInTime, setPointInTime] = useState('')
+  const [targetMismatch, setTargetMismatch] = useState<Record<string, unknown> | null>(null)
+  const [targetMismatchConfirmed, setTargetMismatchConfirmed] = useState(false)
 
   const restoreMutation = useMutation({
     mutationFn: () =>
-      restoreMySQLBackup(set!.setID, password, pointInTime.trim() || undefined),
+      restoreMySQLBackup(set!.setID, password, pointInTime.trim() || undefined, targetMismatchConfirmed),
     onSuccess: () => {
       toast.success('恢复已完成')
       onDone()
       onClose()
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      if (e instanceof ApiError && e.data?.code === 'backup_target_mismatch') {
+        setTargetMismatch(e.data)
+        setTargetMismatchConfirmed(false)
+        return
+      }
+      toast.error(e.message)
+    },
   })
 
   if (!set) return null
@@ -250,9 +279,30 @@ function RestoreModalBody({
           <Modal.Title as="h5">恢复备份集 {set.setID}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          <Alert variant="danger" className="small">
-            将覆盖当前 MySQL 数据，请确认已停止依赖该库的应用。
-          </Alert>
+          {set.format === 'logical' ? (
+            <Alert variant="info" className="small">
+              logical 备份将通过当前目标连接导入，不会清空本机数据目录或操作本机 MySQL 服务。
+              {!set.sourceKnown && <div className="mt-1">旧 logical 清单没有来源信息，无法自动校验目标，请确认当前连接。</div>}
+            </Alert>
+          ) : (
+            <Alert variant="danger" className="small">
+              将覆盖当前 MySQL 数据，请确认已停止依赖该库的应用。
+            </Alert>
+          )}
+          {targetMismatch && (
+            <Alert variant="warning" className="small">
+              <div>备份来源与当前目标不一致：</div>
+              <div>来源：{String((targetMismatch.source as Record<string, unknown>)?.host)}:{String((targetMismatch.source as Record<string, unknown>)?.port)}</div>
+              <div>当前：{String((targetMismatch.current as Record<string, unknown>)?.host)}:{String((targetMismatch.current as Record<string, unknown>)?.port)}</div>
+              <Form.Check
+                className="mt-2"
+                type="checkbox"
+                label="我确认仍要恢复到当前目标"
+                checked={targetMismatchConfirmed}
+                onChange={e => setTargetMismatchConfirmed(e.target.checked)}
+              />
+            </Alert>
+          )}
           <Form.Group className="mb-3">
             <Form.Label>管理员密码</Form.Label>
             <Form.Control
@@ -274,7 +324,7 @@ function RestoreModalBody({
         </Modal.Body>
         <Modal.Footer>
           <Button variant="outline-secondary" onClick={onClose}>取消</Button>
-          <Button type="submit" variant="danger" disabled={restoreMutation.isPending}>
+          <Button type="submit" variant="danger" disabled={restoreMutation.isPending || (targetMismatch !== null && !targetMismatchConfirmed)}>
             {restoreMutation.isPending ? '恢复中…' : '确认恢复'}
           </Button>
         </Modal.Footer>
@@ -347,17 +397,20 @@ export function MySQLBackupPanel() {
           <div>
             目录占用：{formatBytes(status.dirSizeBytes)} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}
           </div>
-		  {status.platform === 'windows' && (
-			<Alert variant={status.binlogHealthy ? 'success' : 'danger'} className="mb-0 py-2">
-			  {status.binlogHealthy
-			    ? `远程 binlog 归档可用 · ${status.binlogAutoPurge ? `服务端保留 ${Math.floor(status.binlogRetentionSeconds / 86400)} 天` : '服务端已关闭自动清理'}`
-			    : status.binlogHealthMessage || '无法确认 MySQL binlog 保留策略'}
-			</Alert>
-		  )}
+          <Alert variant="info" className="mb-0 py-2">
+            备份模式：{status.mode} · 当前生效：{status.effectiveMode || '不可判定'}
+          </Alert>
+          {status.effectiveMode === 'logical' && (
+            <Alert variant={status.binlogHealthy ? 'success' : 'danger'} className="mb-0 py-2">
+              {status.binlogHealthy
+                ? `binlog 归档可用 · ${status.binlogAutoPurge ? `服务端保留 ${Math.floor(status.binlogRetentionSeconds / 86400)} 天` : '服务端已关闭自动清理'}`
+                : status.binlogHealthMessage || '无法确认 MySQL binlog 保留策略'}
+            </Alert>
+          )}
         </Stack>
 
         <BackupConfigForm
-          formKey={`${status.backupDir}-${status.enabled}-${status.incrementalIntervalMinutes}`}
+          formKey={`${status.backupDir}-${status.enabled}-${status.mode}-${status.effectiveMode}-${status.incrementalIntervalMinutes}`}
           initial={configFromStatus(status)}
           platform={status.platform}
           onSaved={() => void queryClient.invalidateQueries({ queryKey: ['mysql-backup-status'] })}

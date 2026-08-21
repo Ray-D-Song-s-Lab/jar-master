@@ -306,6 +306,33 @@ api_expect_ok 'mysql/backup/delete' "$(jq -nc --arg set_id "$SET_ID" '{setId:$se
 [[ ! -e "$SET_ROOT" ]] || { echo 'backup directory was not deleted' >&2; exit 1; }
 api_expect_ok 'mysql/backup/list' | jq -e --arg set_id "$SET_ID" 'all(.data.sets[]; .setID != $set_id)' >/dev/null
 
+echo '==> verify Linux logical MySQL backup, PITR, and target mismatch confirmation'
+api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "${MYSQL_USER:-root}" '{host:"127.0.0.1",port:$port,user:$user,password:$password,tlsMode:"disabled"}')" >/dev/null
+api_expect_ok 'mysql/backup/config/save' "$(jq -nc --arg backupDir "$MYSQL_BACKUP_DIR" '{enabled:true,mode:"logical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,compress:true,linuxThrottleMBps:0,stopServiceOnRestore:true}')" >/dev/null
+mysql_exec 'CREATE DATABASE ci_logical; CREATE TABLE ci_logical.records (id INT PRIMARY KEY, value_text VARCHAR(64)); INSERT INTO ci_logical.records VALUES (1, "baseline");'
+api_expect_ok 'mysql/backup/run' '{"type":"full"}' >/dev/null
+LOGICAL_LIST="$(api_expect_ok 'mysql/backup/list')"
+LOGICAL_SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$LOGICAL_LIST")"
+LOGICAL_SET_ROOT="$(jq -er --arg set_id "$LOGICAL_SET_ID" '.data.sets | map(select(.setID == $set_id)) | .[0].backupDir' <<<"$LOGICAL_LIST")"
+jq -e '.version == 2 and .format == "logical" and .source.host == "127.0.0.1"' "$LOGICAL_SET_ROOT/manifest.json" >/dev/null
+[[ -f "$LOGICAL_SET_ROOT/full/dump.sql.gz" ]] || { echo 'logical full dump is missing' >&2; exit 1; }
+
+mysql_exec 'INSERT INTO ci_logical.records VALUES (2, "incremental"); FLUSH LOGS;'
+api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+PITR_TARGET="$(mysql_exec 'SELECT DATE_FORMAT(NOW(), "%Y-%m-%d %H:%i:%s")')"
+sleep 2
+mysql_exec 'INSERT INTO ci_logical.records VALUES (3, "pitr-after"); FLUSH LOGS;'
+api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+
+api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "${MYSQL_USER:-root}" '{host:"localhost",port:$port,user:$user,password:$password,tlsMode:"disabled"}')" >/dev/null
+MISMATCH_RESPONSE="$(api_expect_error 'mysql/backup/restore' "$(jq -nc --arg set_id "$LOGICAL_SET_ID" --arg password "$ADMIN_PASSWORD" --arg pointInTime "$PITR_TARGET" '{setId:$set_id,confirmPassword:$password,pointInTime:$pointInTime}')")"
+jq -e '.data.code == "backup_target_mismatch" and .data.source.host == "127.0.0.1" and .data.current.host == "localhost"' <<<"$MISMATCH_RESPONSE" >/dev/null
+api_expect_ok 'mysql/backup/restore' "$(jq -nc --arg set_id "$LOGICAL_SET_ID" --arg password "$ADMIN_PASSWORD" --arg pointInTime "$PITR_TARGET" '{setId:$set_id,confirmPassword:$password,pointInTime:$pointInTime,targetMismatchConfirmed:true}')" >/dev/null
+LOGICAL_ROWS="$(mysql_exec 'SELECT GROUP_CONCAT(CONCAT(id, ":", value_text) ORDER BY id SEPARATOR ",") FROM ci_logical.records;')"
+[[ "$LOGICAL_ROWS" == '1:baseline,2:incremental' ]] || { echo "unexpected logical PITR rows: $LOGICAL_ROWS" >&2; exit 1; }
+api_expect_ok 'mysql/backup/delete' "$(jq -nc --arg set_id "$LOGICAL_SET_ID" '{setId:$set_id}')" >/dev/null
+[[ ! -e "$LOGICAL_SET_ROOT" ]] || { echo 'logical backup directory was not deleted' >&2; exit 1; }
+
 PG_PORT="$(random_port)"
 PG_DATA_ROOT="/var/lib/chroot-pg-test-$TEST_ID"
 PG_BACKUP_DIR="/var/lib/jarmaster-pg-backups-$TEST_ID"

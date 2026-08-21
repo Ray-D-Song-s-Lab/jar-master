@@ -87,11 +87,24 @@ func clientDefaultsFile(target dbutil.Target) (string, func(), error) {
 	if err != nil {
 		return "", nil, err
 	}
+	if err := file.Chmod(0600); err != nil {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+		return "", nil, err
+	}
 	host := target.Host
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	_, err = fmt.Fprintf(file, "[client]\nhost=%s\nport=%s\nuser=%s\npassword=%s\n", host, target.Port, target.User, target.Password)
+	mode := strings.ToLower(strings.TrimSpace(target.TLSMode))
+	if mode == "" {
+		mode = "disabled"
+	}
+	contents := fmt.Sprintf("[client]\nhost=%s\nport=%s\nuser=%s\npassword=%s\nssl-mode=%s\n", optionValue(host), optionValue(target.Port), optionValue(target.User), optionValue(target.Password), strings.ToUpper(mode))
+	if strings.TrimSpace(target.TLSCAFile) != "" && mode != "disabled" {
+		contents += "ssl-ca=" + optionValue(target.TLSCAFile) + "\n"
+	}
+	_, err = file.WriteString(contents)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
@@ -104,7 +117,11 @@ func clientDefaultsFile(target dbutil.Target) (string, func(), error) {
 
 func defaultsArg(path string) string { return "--defaults-extra-file=" + path }
 
-func RunFullBackup(target dbutil.Target, setRoot string, compress bool, _throttleMBps int, logFn func(string)) (BackupResult, error) {
+func RunFullBackup(target dbutil.Target, setRoot string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
+	return RunLogicalFullBackup(target, setRoot, compress, throttleMBps, logFn)
+}
+
+func RunLogicalFullBackup(target dbutil.Target, setRoot string, compress bool, _throttleMBps int, logFn func(string)) (BackupResult, error) {
 	if err := EnsureMySQLClientTools(logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -136,7 +153,8 @@ func RunFullBackup(target dbutil.Target, setRoot string, compress bool, _throttl
 	if err != nil {
 		return BackupResult{}, err
 	}
-	manifest := NewBackupManifest(PlatformName(), filepath.ToSlash(filepath.Join("full", filepath.Base(dumpPath))), compress, baseline)
+	manifest := NewLogicalBackupManifest(PlatformName(), target, filepath.ToSlash(filepath.Join("full", filepath.Base(dumpPath))), compress, baseline)
+	PopulateBackupSourceVersion(&manifest, target)
 	manifest.Dump.SHA256 = checksum
 	if err := WriteBackupManifest(setRoot, manifest); err != nil {
 		return BackupResult{}, err
@@ -144,7 +162,15 @@ func RunFullBackup(target dbutil.Target, setRoot string, compress bool, _throttl
 	return BackupResult{Path: dumpPath, SizeBytes: size, BinlogFile: baseline.File, BinlogPosition: baseline.Position, BinlogStartFile: baseline.File, BinlogStartPosition: baseline.Position, ManifestPath: ManifestPath(setRoot), Checksum: checksum}, nil
 }
 
-func RunIncrementalBackup(target dbutil.Target, setRoot, _baseDir, _runID string, _compress bool, _throttleMBps int, logFn func(string)) (BackupResult, error) {
+func RunIncrementalBackup(target dbutil.Target, setRoot, baseDir, runID string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {
+	return runWindowsLogicalIncrementalBackup(target, setRoot, baseDir, runID, compress, throttleMBps, logFn)
+}
+
+func RunLogicalIncrementalBackup(target dbutil.Target, setRoot string, logFn func(string)) (BackupResult, error) {
+	return runWindowsLogicalIncrementalBackup(target, setRoot, "", "", false, 0, logFn)
+}
+
+func runWindowsLogicalIncrementalBackup(target dbutil.Target, setRoot, _baseDir, _runID string, _compress bool, _throttleMBps int, logFn func(string)) (BackupResult, error) {
 	if err := EnsureMySQLClientTools(logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -264,6 +290,10 @@ func RunBinlogHealthCheck(target dbutil.Target, minRetentionSeconds int64) error
 }
 
 func RestoreBackup(target dbutil.Target, setRoot string, pointInTime string, _stopService bool, _compressed bool, logFn func(string)) error {
+	return RestoreLogicalBackup(target, setRoot, pointInTime, logFn)
+}
+
+func RestoreLogicalBackup(target dbutil.Target, setRoot string, pointInTime string, logFn func(string)) error {
 	if err := EnsureMySQLClientTools(logFn); err != nil {
 		return err
 	}
@@ -445,7 +475,7 @@ func applyManifestBinlogs(setRoot string, manifest BackupManifest, pointInTime, 
 			args = append(args, "--start-position="+manifest.Baseline.Position)
 		}
 		if strings.TrimSpace(pointInTime) != "" {
-			args = append(args, "--stop-datetime="+pointInTime)
+			args = append(args, "--stop-datetime="+mysqlbinlogStopDatetime(pointInTime))
 		}
 		args = append(args, filepath.Join(BinlogDir(setRoot), item.Name))
 		if err := pipeCommand(bin, args, client, []string{defaults}); err != nil {
