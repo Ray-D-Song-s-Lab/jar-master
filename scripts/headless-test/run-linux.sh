@@ -74,6 +74,7 @@ cleanup() {
     systemctl stop "$svc" 2>/dev/null || true
     systemctl disable "$svc" 2>/dev/null || true
   done
+  umount "$PG_PREFIX/rootfs/var/lib/jarmaster-pg-tablespace-$TEST_ID" 2>/dev/null || true
   for prefix in "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX" "$NGINX_PREFIX" "${RABBITMQ_PREFIX:-}"; do
     [[ -n "$prefix" ]] || continue
     unmount_chroot_prefix "$prefix"
@@ -387,7 +388,8 @@ done
 
 echo '==> verify PostgreSQL backup API prerequisites and disabled incremental'
 api_expect_error 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
-install -d -o chroot-pg -g chroot-pg -m 0700 "$PG_TABLESPACE_DIR"
+install -d -o chroot-pg -g chroot-pg -m 0700 "$PG_TABLESPACE_DIR" "$PG_PREFIX/rootfs$PG_TABLESPACE_DIR"
+mount --bind "$PG_TABLESPACE_DIR" "$PG_PREFIX/rootfs$PG_TABLESPACE_DIR"
 pg_exec -c "CREATE TABLESPACE ci_tablespace LOCATION '$PG_TABLESPACE_DIR'" \
   -c 'CREATE TABLE ci_backup_records (id integer primary key, note text not null) TABLESPACE ci_tablespace' \
   -c "INSERT INTO ci_backup_records VALUES (1, 'baseline')"
