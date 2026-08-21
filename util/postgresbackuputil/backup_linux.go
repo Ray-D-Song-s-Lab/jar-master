@@ -481,7 +481,7 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 			return statErr
 		}
 	}
-	if err := restoreTablespaces(output, restoreRoot, latestTablespaces); err != nil {
+	if err := restoreTablespaces(dataCluster, restoreRoot, latestTablespaces); err != nil {
 		return err
 	}
 	if err := chownPostgresTree(dataCluster); err != nil {
