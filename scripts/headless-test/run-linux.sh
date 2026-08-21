@@ -449,7 +449,7 @@ PG_ROWS="$(pg_query "select string_agg(note, ',' order by id) from ci_backup_rec
 
 echo '==> verify PostgreSQL PITR through management API'
 pg_exec -c "INSERT INTO ci_backup_records VALUES (3, 'pitr-before')"
-PITR_TARGET="$(pg_query 'select clock_timestamp()::text')"
+PITR_TARGET="$(pg_query "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')")"
 sleep 2
 pg_exec -c "INSERT INTO ci_backup_records VALUES (4, 'pitr-after')"
 switch_wal_and_wait_for_pg_archive
