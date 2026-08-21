@@ -412,7 +412,11 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	for _, item := range chain {
 		args = append(args, "--input", item)
 	}
-	for _, space := range tablespaces {
+	// pg_combinebackup expects the source path as it appears in the final
+	// backup in the chain. Each run uses a unique destination for its plain
+	// tablespace backup, so keep the newest record for each OID.
+	latestTablespaces := latestTablespaceRecords(tablespaces)
+	for _, space := range latestTablespaces {
 		if space.OID == "" || strings.Trim(space.OID, "0123456789") != "" {
 			return fmt.Errorf("tablespace %s OID 非法", space.Name)
 		}
@@ -477,7 +481,7 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 			return statErr
 		}
 	}
-	if err := restoreTablespaces(output, restoreRoot, tablespaces); err != nil {
+	if err := restoreTablespaces(output, restoreRoot, latestTablespaces); err != nil {
 		return err
 	}
 	if err := chownPostgresTree(dataCluster); err != nil {
@@ -530,6 +534,22 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 		return errors.New("PostgreSQL 恢复后未能重新连接，保留恢复目录和错误现场")
 	}
 	return nil
+}
+
+func latestTablespaceRecords(records []dbutil.PostgresTablespace) []dbutil.PostgresTablespace {
+	order := make([]string, 0, len(records))
+	latest := make(map[string]dbutil.PostgresTablespace, len(records))
+	for _, record := range records {
+		if _, exists := latest[record.OID]; !exists {
+			order = append(order, record.OID)
+		}
+		latest[record.OID] = record
+	}
+	result := make([]dbutil.PostgresTablespace, 0, len(order))
+	for _, oid := range order {
+		result = append(result, latest[oid])
+	}
+	return result
 }
 
 func recoveryConfPath(dataCluster string) string {
