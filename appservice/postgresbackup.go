@@ -575,8 +575,8 @@ func DeletePostgresBackupSet(setID string) error {
 	if err != nil || set == nil {
 		return errors.New("备份集不存在")
 	}
-	if set.Status == postgresbackup.SetStatusActive || set.Status == postgresbackup.SetStatusRestoring {
-		return errors.New("当前备份集正在使用，无法删除")
+	if set.Status == postgresbackup.SetStatusRestoring {
+		return errors.New("备份集正在恢复中，无法删除")
 	}
 	backupRoot := filepath.Join(absoluteBackupDir(configutil.GetPostgresBackupConfig().BackupDir), "sets")
 	if !postgresbackuputil.IsWithin(backupRoot, set.BackupDir) {
