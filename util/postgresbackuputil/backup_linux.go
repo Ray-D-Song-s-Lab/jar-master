@@ -490,6 +490,9 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	if err := os.WriteFile(recovery, nil, 0600); err != nil {
 		return err
 	}
+	if err := chownPostgresTree(recovery); err != nil {
+		return fmt.Errorf("设置 recovery.signal 权限失败: %w", err)
+	}
 	restoreCommand := "/var/lib/postgresql/wal-archive/%f"
 	conf := fmt.Sprintf("restore_command = 'cp %s %%p'\nrecovery_target_action = 'promote'\n", restoreCommand)
 	if pointInTime == "" {
@@ -499,6 +502,9 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	}
 	if err := os.WriteFile(recoveryConf, []byte(conf), 0600); err != nil {
 		return err
+	}
+	if err := chownPostgresTree(recoveryConf); err != nil {
+		return fmt.Errorf("设置恢复配置权限失败: %w", err)
 	}
 	if stopService {
 		if _, err := chrootdb.Postgres.ControlService("start"); err != nil {
@@ -512,6 +518,7 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 					_ = os.Remove(recovery)
 					if oldAutoConfErr == nil {
 						_ = os.WriteFile(recoveryConf, oldAutoConf, 0600)
+						_ = chownPostgresTree(recoveryConf)
 					} else {
 						_ = os.Remove(recoveryConf)
 					}
@@ -574,7 +581,11 @@ func copyFolderPreserve(source, destination string) error {
 	if err := os.MkdirAll(destination, 0700); err != nil {
 		return err
 	}
-	command := exec.Command("cp", "-a", filepath.Join(source, "."), destination)
+	// filepath.Join(source, ".") cleans the trailing `/.` away, so cp would
+	// copy the source directory itself below destination instead of its content.
+	// Keep the literal suffix to make PG_VERSION land directly in the target.
+	sourceContents := strings.TrimRight(source, string(os.PathSeparator)) + string(os.PathSeparator) + "."
+	command := exec.Command("cp", "-a", sourceContents, destination)
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("复制 PostgreSQL 备份目录失败: %w: %s", err, strings.TrimSpace(string(output)))
 	}
