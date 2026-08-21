@@ -81,11 +81,18 @@ func runWrapperCommand(logFn func(string), args ...string) (cliResult, error) {
 	if err := cmd.Start(); err != nil {
 		return cliResult{}, err
 	}
+	var stderrLines []string
 	scanner := bufio.NewScanner(stderr)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		if line := strings.TrimSpace(scanner.Text()); line != "" && logFn != nil {
-			logFn(line)
+		if line := strings.TrimSpace(scanner.Text()); line != "" {
+			stderrLines = append(stderrLines, line)
+			if len(stderrLines) > 20 {
+				stderrLines = stderrLines[len(stderrLines)-20:]
+			}
+			if logFn != nil {
+				logFn(line)
+			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -93,6 +100,9 @@ func runWrapperCommand(logFn func(string), args ...string) (cliResult, error) {
 		return cliResult{}, err
 	}
 	if err := cmd.Wait(); err != nil {
+		if len(stderrLines) > 0 {
+			return cliResult{}, fmt.Errorf("chroot-pg-backup 失败: %s: %w", strings.Join(stderrLines, " | "), err)
+		}
 		return cliResult{}, fmt.Errorf("chroot-pg-backup 失败: %w", err)
 	}
 	var result cliResult
