@@ -426,8 +426,15 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 		if IsWithin(backupDir, original) || IsWithin(chrootdb.Postgres.DataPath(), original) {
 			return fmt.Errorf("tablespace %s 路径不能位于备份目录或 PostgreSQL 数据目录内", space.Name)
 		}
+		mappingSource := original
+		if space.BackupPath != "" {
+			mappingSource, err = filepath.Abs(space.BackupPath)
+			if err != nil || !IsWithin(backupDir, mappingSource) {
+				return fmt.Errorf("tablespace %s 备份路径不安全", space.Name)
+			}
+		}
 		destination := filepath.Join(restoreRoot, "tablespaces", space.OID)
-		args = append(args, "--tablespace-mapping", original+"="+destination)
+		args = append(args, "--tablespace-mapping", mappingSource+"="+destination)
 	}
 	if _, err := runPGBackupCommand(logFn, append(args, "combine")...); err != nil {
 		return fmt.Errorf("pg_combinebackup 失败: %w", err)

@@ -73,9 +73,10 @@ type PostgresBackupHealth struct {
 }
 
 type PostgresTablespace struct {
-	OID      string
-	Name     string
-	Location string
+	OID        string
+	Name       string
+	Location   string
+	BackupPath string
 }
 
 func PostgreSQLSystemIdentifier(target Target) (string, error) {

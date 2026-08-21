@@ -339,11 +339,9 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string) error {
 	}
 	chainRuns, chainErr := postgresRestoreChain(runs)
 	var chain []string
-	var lastRunID string
 	if chainErr == nil {
 		for _, run := range chainRuns {
 			chain = append(chain, run.Path)
-			lastRunID = run.RunID
 		}
 	}
 	if chainErr != nil {
@@ -351,14 +349,18 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string) error {
 	} else if len(chain) == 0 {
 		err = errors.New("备份集没有完整成功链")
 	} else {
-		tablespaces, tableErr := postgresbackup.SelectTablespaces(lastRunID)
-		if tableErr != nil {
-			err = tableErr
-		} else {
-			mapped := make([]dbutil.PostgresTablespace, 0, len(tablespaces))
-			for _, table := range tablespaces {
-				mapped = append(mapped, dbutil.PostgresTablespace{OID: table.OID, Name: table.Name, Location: table.OriginalPath})
+		mapped := make([]dbutil.PostgresTablespace, 0)
+		for _, chainRun := range chainRuns {
+			tablespaces, tableErr := postgresbackup.SelectTablespaces(chainRun.RunID)
+			if tableErr != nil {
+				err = tableErr
+				break
 			}
+			for _, table := range tablespaces {
+				mapped = append(mapped, dbutil.PostgresTablespace{OID: table.OID, Name: table.Name, Location: table.OriginalPath, BackupPath: table.BackupPath})
+			}
+		}
+		if err == nil {
 			err = postgresbackuputil.RestoreBackup(postgresTarget(), absoluteBackupDir(configutil.GetPostgresBackupConfig().BackupDir), setID, chain, mapped, pointInTime, configutil.GetPostgresBackupConfig().StopServiceOnRestore, func(line string) { state.SetMessage(line) })
 		}
 	}
