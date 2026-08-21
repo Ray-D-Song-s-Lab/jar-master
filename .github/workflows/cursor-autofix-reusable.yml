@@ -1,0 +1,96 @@
+name: Cursor autofix (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      failed_job_context:
+        description: Human-readable description of the failed jobs
+        required: true
+        type: string
+    secrets:
+      CURSOR_API_KEY:
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  cursor-autofix:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cursor-autofix-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: go-task/setup-task@v1
+        with:
+          version: 3.x
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+
+      - name: Configure git
+        run: |
+          git config user.name "cursor-autofix[bot]"
+          git config user.email "cursor-autofix[bot]@users.noreply.github.com"
+
+      - name: Install Cursor CLI
+        run: |
+          curl https://cursor.com/install -fsS | bash
+          echo "$HOME/.cursor/bin" >> $GITHUB_PATH
+
+      - name: Fix CI failure (pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          agent -p --force " \
+            CI failed on pull request #${{ github.event.pull_request.number }}. \
+            Failed context: ${{ inputs.failed_job_context }}. \
+            Failed workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. \
+            Read the failing job logs, identify the root cause, and apply the smallest safe fix. \
+            Verify with: pnpm --dir web build, pnpm --dir web check, task fetch-runtime-resources, go test ./... \
+            Do not modify .github/workflows or CI configuration to bypass failures. \
+            If you cannot confidently fix the issue, post a PR comment with gh pr comment instead of pushing speculative changes. \
+            Otherwise commit and push the fix to the current branch (${{ github.head_ref }}). \
+          "
+
+      - name: Fix CI failure (push to main)
+        if: github.event_name == 'push'
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          FIX_BRANCH: cursor/ci-fix-${{ github.sha }}
+        run: |
+          git checkout -B "$FIX_BRANCH"
+          agent -p --force " \
+            CI failed after push to ${{ github.ref_name }} (${{ github.sha }}). \
+            Failed context: ${{ inputs.failed_job_context }}. \
+            Failed workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. \
+            Read the failing job logs, identify the root cause, and apply the smallest safe fix. \
+            Verify with: pnpm --dir web build, pnpm --dir web check, task fetch-runtime-resources, go test ./... \
+            Do not modify .github/workflows or CI configuration to bypass failures. \
+            Do not push directly to ${{ github.ref_name }}. \
+            You are already on branch $FIX_BRANCH. Commit the fix here, then run: \
+            git push -u origin $FIX_BRANCH && \
+            gh pr create --base ${{ github.ref_name }} --head $FIX_BRANCH \
+              --title 'fix: resolve CI failure on ${{ github.ref_name }}' \
+              --body 'Automated fix for failed workflow run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.' \
+            If you cannot confidently fix the issue, do not commit; instead explain why in the job log output. \
+          "
