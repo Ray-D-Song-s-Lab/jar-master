@@ -47,20 +47,3 @@ jobs:
       - name: Run Windows headless test
         shell: pwsh
         run: ./scripts/headless-test/run-windows.ps1 -Binary build/jarmaster-windows-amd64.exe
-
-  cursor-autofix:
-    needs: [headless-linux-ubuntu, headless-linux-centos7, headless-windows]
-    if: >
-      always() && !cancelled() &&
-      (needs.headless-linux-ubuntu.result == 'failure' ||
-       needs.headless-linux-centos7.result == 'failure' ||
-       needs.headless-windows.result == 'failure') &&
-      (github.event_name == 'pull_request' || github.event_name == 'push')
-    permissions:
-      contents: write
-      pull-requests: write
-    uses: ./.github/workflows/cursor-autofix-reusable.yml
-    secrets:
-      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
-    with:
-      failed_job_context: Headless integration test (Linux Ubuntu/CentOS, Windows)

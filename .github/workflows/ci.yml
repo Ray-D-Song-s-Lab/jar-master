@@ -34,15 +34,3 @@ jobs:
       - name: Fetch runtime resources required by Go tests
         run: task fetch-runtime-resources
       - run: go test ./...
-
-  cursor-autofix:
-    needs: [check]
-    if: failure() && (github.event_name == 'pull_request' || github.event_name == 'push')
-    permissions:
-      contents: write
-      pull-requests: write
-    uses: ./.github/workflows/cursor-autofix-reusable.yml
-    secrets:
-      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
-    with:
-      failed_job_context: CI check (pnpm build/check, go test)
