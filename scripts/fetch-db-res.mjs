@@ -1,16 +1,21 @@
 #!/usr/bin/env node
+import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const resourcesRoot = join(scriptDir, '..', 'resources')
+const POSTGRES_HOSTS_PATCH_MARKER = 'mounted_hosts'
+const POSTGRES_BACKUP_OVERLAY = join(scriptDir, 'overlays', 'chroot-pg', 'bin', 'chroot-pg-backup')
+const POSTGRES_PATCH_SCRIPT = join(scriptDir, 'patch-postgres-bundle.py')
 
 // 升级上游发行包时只改这里的 tag。资产名里的版本段就是 tag（带 v 前缀）。
 const COMPONENTS = [
   { name: 'mysql', repo: 'Ray-D-Song/chroot-mysql', tag: 'v0.1.16', label: 'MySQL' },
-  { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.10', label: 'PostgreSQL' },
+  { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.9', label: 'PostgreSQL' },
   { name: 'redis', repo: 'Ray-D-Song/chroot-redis', tag: 'v0.1.5', label: 'Redis' },
   { name: 'nginx', repo: 'Ray-D-Song/chroot-nginx', tag: 'v0.1.0', label: 'Nginx' },
   { name: 'rabbitmq', repo: 'Ray-D-Song/chroot-rabbitmq', tag: 'v0.1.2', label: 'RabbitMQ' },
@@ -115,6 +120,41 @@ async function alreadyValid(destination, digest) {
   }
 }
 
+function backupScriptMember(bundlePath) {
+  const listing = execSync(`tar -tzf ${JSON.stringify(bundlePath)}`, { encoding: 'utf8' })
+  const member = listing.split('\n').find(line => line.endsWith('/bin/chroot-pg-backup'))
+  if (!member) throw new Error('PostgreSQL 安装包缺少 bin/chroot-pg-backup')
+  return member.replace(/\/$/, '')
+}
+
+async function postgresBundleHasHostsPatch(destination) {
+  try {
+    const member = backupScriptMember(destination)
+    const script = execSync(`tar -xOf ${JSON.stringify(destination)} ${JSON.stringify(member)}`, {
+      encoding: 'utf8',
+    })
+    return script.includes(POSTGRES_HOSTS_PATCH_MARKER)
+  } catch {
+    return false
+  }
+}
+
+async function patchPostgresBundle(data) {
+  const workDir = await mkdtemp(join(tmpdir(), 'chroot-pg-patch-'))
+  const inputPath = join(workDir, 'input.tar.gz')
+  const outputPath = join(workDir, 'output.tar.gz')
+  try {
+    await writeFile(inputPath, data)
+    execSync(
+      `python3 ${JSON.stringify(POSTGRES_PATCH_SCRIPT)} ${JSON.stringify(inputPath)} ${JSON.stringify(outputPath)} ${JSON.stringify(POSTGRES_BACKUP_OVERLAY)}`,
+      { stdio: 'pipe' },
+    )
+    return readFile(outputPath)
+  } finally {
+    await rm(workDir, { recursive: true, force: true })
+  }
+}
+
 async function fetchComponent(component, options) {
   const tag = options.tags[component.name] ?? component.tag
   const release = await githubJson(`https://api.github.com/repos/${component.repo}/releases/tags/${tag}`)
@@ -125,20 +165,30 @@ async function fetchComponent(component, options) {
 
   const digest = expectedDigest((await download(checksum.browser_download_url)).toString('utf8'), bundle.name)
   const destination = join(resourcesRoot, component.name, 'linux-amd64.tar.gz')
-  if (!options.force && (await alreadyValid(destination, digest))) {
-    console.log(`${component.label}: ${destination} 已是 ${tag} 且校验通过，跳过下载。`)
+  const needsPostgresHostsPatch = component.name === 'postgres'
+  if (
+    !options.force &&
+    (!needsPostgresHostsPatch
+      ? await alreadyValid(destination, digest)
+      : await postgresBundleHasHostsPatch(destination))
+  ) {
+    console.log(`${component.label}: ${destination} 已是 ${tag} 且${needsPostgresHostsPatch ? '包含远程 hosts 补丁' : '校验通过'}，跳过下载。`)
     return
   }
 
   console.log(`${component.label}: 下载 ${bundle.name}（${(bundle.size / 1024 / 1024).toFixed(0)} MB）...`)
-  const data = await download(bundle.browser_download_url)
+  let data = await download(bundle.browser_download_url)
   const actual = sha256(data)
   if (actual !== digest) {
     throw new Error(`${bundle.name} 校验失败：期望 ${digest}，实际 ${actual}`)
   }
+  if (needsPostgresHostsPatch) {
+    console.log(`${component.label}: 应用远程备份 /etc/hosts bind-mount 补丁...`)
+    data = await patchPostgresBundle(data)
+  }
   await mkdir(dirname(destination), { recursive: true })
   await writeFile(destination, data)
-  console.log(`${component.label}: 已写入 ${destination}（${tag}，sha256 校验通过）`)
+  console.log(`${component.label}: 已写入 ${destination}（${tag}${needsPostgresHostsPatch ? '，含 hosts 补丁' : ''}）`)
 }
 
 async function fetchWindowsBundle(bundle, options) {
