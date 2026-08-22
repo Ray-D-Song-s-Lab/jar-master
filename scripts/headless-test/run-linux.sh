@@ -532,7 +532,7 @@ pg_exec -c "INSERT INTO ci_backup_records VALUES (5, 'remote-incremental')"
 api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
 PG_REMOTE_LIST="$(api_expect_ok 'postgres/backup/list')"
 PG_REMOTE_INC_PATH="$(jq -er --arg set_id "$PG_REMOTE_SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success"))[-1].path' <<<"$PG_REMOTE_LIST")"
-[[ -f "$PG_REMOTE_INC_PATH/backup_manifest" && -n "$(find "$PG_BACKUP_DIR/wal" -type f -print -quit)" ]] || { echo 'remote PostgreSQL WAL/incremental artifacts are missing' >&2; exit 1; }
+[[ -f "$PG_REMOTE_INC_PATH/backup_manifest" && -n "$(find "$PG_REMOTE_SET_ROOT/wal" -type f -print -quit)" ]] || { echo 'remote PostgreSQL WAL/incremental artifacts are missing' >&2; exit 1; }
 api_expect_ok 'postgres/connection/save' "$(jq -nc --arg port "$PG_PORT" --arg password "$POSTGRES_PASSWORD" '{host:"127.0.0.1",port:$port,user:"postgres",password:$password,tlsMode:"disabled"}')" >/dev/null
 PG_REMOTE_MISMATCH="$(api_expect_error 'postgres/backup/restore' "$(jq -nc --arg setId "$PG_REMOTE_SET_ID" --arg password "$ADMIN_PASSWORD" '{setId:$setId,confirmPassword:$password,pointInTime:""}')")"
 jq -e '.data.code == "backup_target_mismatch"' <<<"$PG_REMOTE_MISMATCH" >/dev/null

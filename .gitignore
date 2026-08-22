@@ -9,6 +9,7 @@ run/
 .idea/
 .vscode/
 *.iml
+chroot-repos
 
 # OS
 .DS_Store
