@@ -12,12 +12,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"jarmaster-go/util/dbutil"
 	"jarmaster-go/util/fileutil"
 )
 
 const postgresClientToolName = "postgres-client"
+
+const windowsReplicationSlotReleaseTimeout = 30 * time.Second
 
 func PlatformName() string { return "windows" }
 
@@ -234,6 +237,9 @@ func RunFullBackup(target dbutil.Target, backupDir, setID string, mappings []str
 	if err := runPostgresCommand(logFn, base, args, pgEnv(target, passFile)); err != nil {
 		return BackupResult{}, err
 	}
+	if err := waitWindowsReplicationSlotInactive(target, slot, "pg_basebackup", logFn); err != nil {
+		return BackupResult{}, err
+	}
 	if err := SyncRemoteWAL(target, backupDir, setID, slot, logFn); err != nil {
 		return BackupResult{}, err
 	}
@@ -273,11 +279,17 @@ func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseMan
 	args := []string{"-w", "-h", target.Host, "-p", target.Port, "-U", target.User, "-D", output, "-Fp", "-X", "stream", "-c", "fast", "-P", "--incremental=" + baseManifest, "--manifest-checksums=SHA256"}
 	slot := ""
 	slot = ReplicationSlotName(setID)
+	if err := waitWindowsReplicationSlotInactive(target, slot, "增量备份开始前", logFn); err != nil {
+		return BackupResult{}, err
+	}
 	args = append(args, "--slot="+slot)
 	for _, mapping := range mappings {
 		args = append(args, "--tablespace-mapping="+mapping)
 	}
 	if err := runPostgresCommand(logFn, base, args, pgEnv(target, passFile)); err != nil {
+		return BackupResult{}, err
+	}
+	if err := waitWindowsReplicationSlotInactive(target, slot, "pg_basebackup", logFn); err != nil {
 		return BackupResult{}, err
 	}
 	if err := SyncRemoteWAL(target, backupDir, setID, slot, logFn); err != nil {
@@ -396,7 +408,49 @@ func SyncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn fu
 		return err
 	}
 	args := []string{"-w", "-D", RemoteWALDir(backupDir, setID), "-h", target.Host, "-p", target.Port, "-U", target.User, "--slot=" + slot, "--endpos=" + endpos, "--no-loop", "--synchronous", "--status-interval=10"}
-	return runPostgresCommand(logFn, receive, args, pgEnv(target, passFile))
+	if err := waitWindowsReplicationSlotInactive(target, slot, "WAL 同步开始前", logFn); err != nil {
+		return err
+	}
+	if err := runPostgresCommand(logFn, receive, args, pgEnv(target, passFile)); err != nil {
+		return err
+	}
+	return waitWindowsReplicationSlotInactive(target, slot, "pg_receivewal", logFn)
+}
+
+func waitWindowsReplicationSlotInactive(target dbutil.Target, slot, stage string, logFn func(string)) error {
+	deadline := time.Now().Add(windowsReplicationSlotReleaseTimeout)
+	lastPID := int64(0)
+	for {
+		status, err := dbutil.PostgreSQLReplicationSlotStatus(target, slot)
+		if err != nil {
+			return fmt.Errorf("检查 PostgreSQL replication slot %s 状态失败（%s）: %w", slot, stage, err)
+		}
+		if !status.Exists {
+			return fmt.Errorf("PostgreSQL replication slot %s 不存在（%s）", slot, stage)
+		}
+		if !status.Active {
+			return nil
+		}
+		if logFn != nil && status.ActivePID != lastPID {
+			if status.ActivePID > 0 {
+				logFn(fmt.Sprintf("等待 PostgreSQL replication slot %s 释放（阶段：%s，PID：%d）…", slot, stage, status.ActivePID))
+			} else {
+				logFn(fmt.Sprintf("等待 PostgreSQL replication slot %s 释放（阶段：%s）…", slot, stage))
+			}
+			lastPID = status.ActivePID
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			if status.ActivePID > 0 {
+				return fmt.Errorf("PostgreSQL replication slot %s 在 %s 完成后仍被 PID %d 占用", slot, stage, status.ActivePID)
+			}
+			return fmt.Errorf("PostgreSQL replication slot %s 在 %s 完成后仍处于 active 状态", slot, stage)
+		}
+		if remaining > 250*time.Millisecond {
+			remaining = 250 * time.Millisecond
+		}
+		time.Sleep(remaining)
+	}
 }
 
 func verifyWindowsBackup(target dbutil.Target, backupDir, setID, path string, logFn func(string)) (BackupResult, error) {

@@ -96,6 +96,52 @@ func PostgreSQLCurrentWALLSN(target Target) (string, error) {
 	return lsn, nil
 }
 
+// PostgresReplicationSlotStatus describes the server-side state of a physical
+// replication slot. active_pid is the WAL sender that currently owns the
+// slot, when one exists.
+type PostgresReplicationSlotStatus struct {
+	Exists    bool
+	Active    bool
+	ActivePID int64
+}
+
+// PostgreSQLReplicationSlotStatus reads the state of a replication slot
+// without changing it. A missing slot is returned as Exists=false and a nil
+// error so callers can distinguish it from a connection/query failure.
+func PostgreSQLReplicationSlotStatus(target Target, slot string) (PostgresReplicationSlotStatus, error) {
+	if target.Engine != EnginePostgres {
+		return PostgresReplicationSlotStatus{}, errors.New("目标不是 PostgreSQL")
+	}
+	if strings.TrimSpace(slot) == "" {
+		return PostgresReplicationSlotStatus{}, errors.New("缺少 PostgreSQL replication slot 名称")
+	}
+	db, err := target.open()
+	if err != nil {
+		return PostgresReplicationSlotStatus{}, err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+
+	var status PostgresReplicationSlotStatus
+	var activePID sql.NullInt64
+	err = db.QueryRowContext(ctx, `
+		SELECT active, active_pid::bigint
+		FROM pg_replication_slots
+		WHERE slot_name = $1`, slot).Scan(&status.Active, &activePID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PostgresReplicationSlotStatus{}, nil
+	}
+	if err != nil {
+		return PostgresReplicationSlotStatus{}, err
+	}
+	status.Exists = true
+	if activePID.Valid {
+		status.ActivePID = activePID.Int64
+	}
+	return status, nil
+}
+
 func PostgreSQLServerVersion(target Target) (string, error) {
 	if target.Engine != EnginePostgres {
 		return "", errors.New("目标不是 PostgreSQL")
