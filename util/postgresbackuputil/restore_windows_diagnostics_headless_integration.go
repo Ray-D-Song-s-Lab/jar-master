@@ -29,17 +29,19 @@ func windowsRestoreCommand(dataPath, walDir string) (string, error) {
 	content := "@echo off\r\n" +
 		"setlocal EnableExtensions\r\n" +
 		"set \"log=" + logPathForBatch + "\"\r\n" +
-		">>\"%log%\" echo [%date% %time%] restore_command source=%~1 destination=%~2\r\n" +
+		"set \"wal_dir=" + walDirForBatch + "\"\r\n" +
+		"set \"source=%wal_dir%/%~1\"\r\n" +
+		">>\"%log%\" echo [%date% %time%] restore_command source=%source% destination=%~2\r\n" +
 		">>\"%log%\" echo expected_wal_directory=" + walDirForBatch + "\r\n" +
 		"whoami /all >>\"%log%\" 2>&1\r\n" +
-		">>\"%log%\" echo source=%~1\r\n" +
-		"if exist \"%~1\" (\r\n" +
+		">>\"%log%\" echo source=%source%\r\n" +
+		"if exist \"%source%\" (\r\n" +
 		"  >>\"%log%\" echo source_present=true\r\n" +
-		"  icacls \"%~1\" >>\"%log%\" 2>&1\r\n" +
+		"  icacls \"%source%\" >>\"%log%\" 2>&1\r\n" +
 		") else (\r\n" +
 		"  >>\"%log%\" echo source_present=false\r\n" +
 		")\r\n" +
-		"copy /Y \"%~1\" \"%~2\" >>\"%log%\" 2>&1\r\n" +
+		"copy /Y \"%source%\" \"%~2\" >>\"%log%\" 2>&1\r\n" +
 		"set \"rc=%errorlevel%\"\r\n" +
 		">>\"%log%\" echo copy_exit_code=%rc%\r\n" +
 		"exit /b %rc%\r\n"
