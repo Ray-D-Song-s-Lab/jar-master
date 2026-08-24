@@ -27,7 +27,8 @@ $MySQLSha256 = 'a492371d687d2bab088b0062581144a0044b8964baefdf4faa579292b423d25c
 $MySQLUser = 'jarmaster_ci'
 $MySQLProcess = $null
 $ApiSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-$PostgresTestRoot = "C:\jarmaster-postgres-headless-$TestId"
+$PostgresScratchRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { 'C:\' }
+$PostgresTestRoot = Join-Path $PostgresScratchRoot "jarmaster-postgres-headless-$TestId"
 $PostgresNewStartMarker = Join-Path $PostgresTestRoot 'fail-new-start.once'
 $PostgresRollbackStartMarker = Join-Path $PostgresTestRoot 'fail-rollback-start.once'
 
@@ -299,19 +300,11 @@ Wait-Http 'http://127.0.0.1:18555/'
 Login-Api
 
 Write-Host '==> verify PostgreSQL Windows full/incremental/PITR/rollback integration'
-$WindowsHeadlessArtifactDir = if ($env:JARMASTER_HEADLESS_ARTIFACT_DIR) {
-  $env:JARMASTER_HEADLESS_ARTIFACT_DIR
-} elseif ($env:RUNNER_TEMP) {
-  Join-Path $env:RUNNER_TEMP 'jarmaster-headless-artifacts'
-} else {
-  Join-Path $Root 'build\headless-artifacts'
-}
 & (Join-Path $Root 'scripts/headless-test/run-windows-postgres.ps1') `
   -Root $Root `
   -TestId $TestId `
   -ApiBase $ApiBase `
   -AdminPassword $AdminPassword `
-  -ArtifactDir $WindowsHeadlessArtifactDir `
   -JarDir $JarDir `
   -InstallDir $InstallDir
 if ($LASTEXITCODE -ne 0) { throw 'Windows PostgreSQL headless integration test failed' }

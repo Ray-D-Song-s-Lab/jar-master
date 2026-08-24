@@ -7,19 +7,18 @@ param(
   [string]$ApiBase,
   [Parameter(Mandatory = $true)]
   [string]$AdminPassword,
-  [Parameter(Mandatory = $true)]
-  [string]$ArtifactDir,
   [string]$JarDir = '',
   [string]$InstallDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
-$PostgresRoot = "C:\jarmaster-postgres-headless-$TestId"
+$PostgresScratchRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { 'C:\' }
+$PostgresRoot = Join-Path $PostgresScratchRoot "jarmaster-postgres-headless-$TestId"
 $PostgresClientRoot = Join-Path $PostgresRoot 'client'
 $PostgresData = Join-Path $PostgresRoot 'data'
 $PostgresTablespace = Join-Path $PostgresRoot 'tablespace'
-$PostgresBackupDir = "C:\jarmaster-postgres-backups-$TestId"
+$PostgresBackupDir = Join-Path $PostgresScratchRoot "jarmaster-postgres-backups-$TestId"
 $PostgresService = "jarmaster-pg-headless-$TestId"
 $PostgresPort = Get-Random -Minimum 20000 -Maximum 40000
 $PostgresPassword = 'HeadlessPass1'
@@ -171,7 +170,10 @@ function Stop-Postgres {
 }
 
 function Initialize-Postgres {
-  New-Item -ItemType Directory -Force -Path $PostgresRoot, $PostgresData, $PostgresTablespace | Out-Null
+  New-Item -ItemType Directory -Force -Path $PostgresRoot, $PostgresTablespace | Out-Null
+  $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+  & icacls.exe $PostgresRoot /grant "${currentUser}:(OI)(CI)F" /T /C /Q | Out-Null
+  if ($LASTEXITCODE -gt 1) { throw 'failed to grant the runner user access to PostgreSQL test data' }
   $passwordFile = Join-Path $PostgresRoot 'postgres-password.txt'
   Set-Content -Path $passwordFile -Value $PostgresPassword -NoNewline
   & $script:InitDb -D $PostgresData -U postgres --pwfile=$passwordFile --auth-host=scram-sha-256 --auth-local=scram-sha-256 --no-locale --encoding=UTF8 2>&1 | ForEach-Object { Write-Host $_ }
@@ -314,40 +316,59 @@ function Add-HostsAlias {
   Add-Content -Path $HostsPath -Value "`n127.0.0.1 $RemoteHost`n"
 }
 
-function Save-FailureArtifacts {
-  if ([string]::IsNullOrWhiteSpace($ArtifactDir)) { return }
-  New-Item -ItemType Directory -Force -Path $ArtifactDir | Out-Null
-  $stateFile = Join-Path $ArtifactDir 'service-state.txt'
-  @(
-    "service: $PostgresService"
-    "data: $PostgresData"
-    "backup: $PostgresBackupDir"
-    (Get-Service -Name $PostgresService -ErrorAction SilentlyContinue | Format-List * | Out-String)
-  ) | Set-Content -Path $stateFile
-  & sc.exe queryex $PostgresService *>> $stateFile
-  & sc.exe qc $PostgresService *>> $stateFile
-  if (Test-Path $PostgresData) {
-    New-Item -ItemType Directory -Force -Path (Join-Path $ArtifactDir 'postgres-data') | Out-Null
-    & robocopy.exe $PostgresData (Join-Path $ArtifactDir 'postgres-data') /E /XJ /R:0 /W:0 /NFL /NDL /NP | Out-Null
+function Write-PathListing([string]$Label, [string]$Path, [int]$Limit = 200) {
+  Write-Host "--- $Label ($Path) ---"
+  if (-not (Test-Path -LiteralPath $Path)) {
+    Write-Host 'missing'
+    return
   }
-  if (Test-Path $PostgresBackupDir) {
-    New-Item -ItemType Directory -Force -Path (Join-Path $ArtifactDir 'postgres-backups') | Out-Null
-    & robocopy.exe $PostgresBackupDir (Join-Path $ArtifactDir 'postgres-backups') /E /XJ /R:0 /W:0 /NFL /NDL /NP | Out-Null
+  $items = @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First $Limit)
+  foreach ($item in $items) {
+    Write-Host ("{0} {1}" -f $item.FullName, $item.Length)
   }
-  if ($JarDir -and (Test-Path (Join-Path $JarDir 'deploylog'))) {
-    & robocopy.exe (Join-Path $JarDir 'deploylog') (Join-Path $ArtifactDir 'deploylog') /E /XJ /R:0 /W:0 /NFL /NDL /NP | Out-Null
+  if ($items.Count -ge $Limit) { Write-Host "listing truncated at $Limit entries" }
+}
+
+function Write-FileTail([string]$Label, [string]$Path, [int]$Lines = 200) {
+  if (-not (Test-Path -LiteralPath $Path)) { return }
+  Write-Host "--- $Label ($Path, last $Lines lines) ---"
+  Get-Content -LiteralPath $Path -Tail $Lines -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+}
+
+function Write-FailureDiagnostics {
+  Write-Host '==> Windows PostgreSQL failure diagnostics'
+  Write-Host "service: $PostgresService"
+  Write-Host "data: $PostgresData"
+  Write-Host "backup: $PostgresBackupDir"
+  Write-Host "scratch: $PostgresRoot"
+  $service = Get-Service -Name $PostgresService -ErrorAction SilentlyContinue
+  if ($service) { $service | Format-List * | Out-String | Write-Host }
+  Write-Host '--- sc.exe queryex ---'
+  & sc.exe queryex $PostgresService 2>&1 | ForEach-Object { Write-Host $_ }
+  Write-Host '--- sc.exe qc ---'
+  & sc.exe qc $PostgresService 2>&1 | ForEach-Object { Write-Host $_ }
+  Write-PathListing 'PostgreSQL PGDATA' $PostgresData 250
+  Write-PathListing 'PostgreSQL backup tree' $PostgresBackupDir 500
+  foreach ($sibling in @(Get-ChildItem -LiteralPath $PostgresRoot -Directory -Filter 'data.jarmaster-*' -ErrorAction SilentlyContinue)) {
+    Write-PathListing "PostgreSQL restore sibling $($sibling.Name)" $sibling.FullName 250
   }
-  if ($InstallDir) {
-    $jarLogDir = Join-Path $InstallDir 'run\logs'
-    if (Test-Path $jarLogDir) {
-      & robocopy.exe $jarLogDir (Join-Path $ArtifactDir 'jarmaster-logs') /E /XJ /R:0 /W:0 /NFL /NDL /NP | Out-Null
+  foreach ($sibling in @(Get-ChildItem -LiteralPath $PostgresRoot -Directory -Filter 'tablespace.jarmaster-*' -ErrorAction SilentlyContinue)) {
+    Write-PathListing "PostgreSQL tablespace sibling $($sibling.Name)" $sibling.FullName 250
+  }
+  $states = @(Get-ChildItem -LiteralPath $PostgresBackupDir -Filter 'restore-state.json' -Recurse -Force -ErrorAction SilentlyContinue)
+  foreach ($state in $states) { Write-FileTail 'restore-state.json' $state.FullName 200 }
+  foreach ($log in @(Get-ChildItem -LiteralPath $PostgresData -Filter '*.log' -Recurse -Force -ErrorAction SilentlyContinue)) {
+    Write-FileTail 'PostgreSQL log' $log.FullName 200
+  }
+  if ($JarDir) {
+    foreach ($log in @(Get-ChildItem -LiteralPath (Join-Path $JarDir 'deploylog') -File -Force -ErrorAction SilentlyContinue)) {
+      Write-FileTail 'JAR deploy log' $log.FullName 200
     }
   }
-  foreach ($sibling in @(Get-ChildItem -Path $PostgresRoot -Directory -Filter 'data.jarmaster-*' -ErrorAction SilentlyContinue)) {
-    & robocopy.exe $sibling.FullName (Join-Path $ArtifactDir (Join-Path 'postgres-restore-siblings' $sibling.Name)) /E /XJ /R:0 /W:0 /NFL /NDL /NP | Out-Null
-  }
-  foreach ($sibling in @(Get-ChildItem -Path $PostgresRoot -Directory -Filter 'tablespace.jarmaster-*' -ErrorAction SilentlyContinue)) {
-    & robocopy.exe $sibling.FullName (Join-Path $ArtifactDir (Join-Path 'tablespace-restore-siblings' $sibling.Name)) /E /XJ /R:0 /W:0 /NFL /NDL /NP | Out-Null
+  if ($InstallDir) {
+    foreach ($log in @(Get-ChildItem -LiteralPath (Join-Path $InstallDir 'run\logs') -File -Force -ErrorAction SilentlyContinue)) {
+      Write-FileTail 'JarMaster log' $log.FullName 200
+    }
   }
 }
 
@@ -659,7 +680,7 @@ function Test-Rollback([string]$SetId, [string]$SetRoot) {
   Assert-True ((Get-ChildItem -Path $PostgresRoot -Directory -Filter 'data.jarmaster-failed-*' -ErrorAction SilentlyContinue).Count -gt 0) 'failed restore directory was not retained after rollback failure'
   $service = Get-Service -Name $PostgresService -ErrorAction Stop
   Assert-True ($service.Status -eq 'Stopped') "service was not left stopped after rollback failure: $($service.Status)"
-  Save-FailureArtifacts
+  Write-FailureDiagnostics
   Start-Postgres
   Assert-LiveData 'baseline,incremental,pitr-before'
 }
@@ -676,7 +697,7 @@ try {
   $script:Failure = $true
   Write-Host '==> Windows PostgreSQL failure diagnostics'
   Write-Host $_
-  try { Save-FailureArtifacts } catch { Write-Host ('failed to save diagnostics: ' + $_) }
+  try { Write-FailureDiagnostics } catch { Write-Host ('failed to print diagnostics: ' + $_) }
   throw
 } finally {
   Cleanup

@@ -22,7 +22,7 @@ jobs:
 
   headless-linux-centos7:
     name: Headless test on CentOS 7.6 (self-hosted)
-    needs: headless-linux-ubuntu
+    needs: [headless-linux-ubuntu, headless-windows]
     runs-on: [self-hosted, linux, x64, centos7-kernel310-jarmaster]
     timeout-minutes: 90
     env:
@@ -47,10 +47,3 @@ jobs:
       - name: Run Windows headless test
         shell: pwsh
         run: ./scripts/headless-test/run-windows.ps1 -Binary build/jarmaster-windows-headless-amd64.exe
-      - name: Upload Windows headless diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-headless-diagnostics-${{ github.run_id }}
-          path: ${{ runner.temp }}/jarmaster-headless-artifacts
-          if-no-files-found: ignore
