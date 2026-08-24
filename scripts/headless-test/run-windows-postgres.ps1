@@ -409,10 +409,25 @@ function Stop-PitrWalCapture([string]$SetRoot, [bool]$SyncToBackup = $true) {
   if ($SyncToBackup) {
     $walFiles = @(Get-ChildItem -LiteralPath $script:PitrWalDir -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[0-9A-Fa-f]{24}$' })
     Assert-True ($walFiles.Count -gt 0) 'PITR WAL capture did not produce any complete WAL segments'
+    # The PITR source may already be on a new timeline after an earlier
+    # restore. Keep the timeline history file together with the streamed WAL;
+    # without it recovery cannot follow the source from the base backup
+    # timeline to the timeline that contains the PITR rows.
+    $historyFiles = @(
+      @(
+        Get-ChildItem -LiteralPath $script:PitrWalDir -File -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath (Join-Path $PostgresData 'pg_wal') -File -Force -ErrorAction SilentlyContinue
+      ) | Where-Object { $_.Name -match '^[0-9A-Fa-f]{8}\.history$' } | Sort-Object Name -Unique
+    )
+    Assert-True ($historyFiles.Count -gt 0) 'PITR WAL capture did not produce a timeline history file'
     $backupWal = Join-Path $SetRoot 'wal'
     New-Item -ItemType Directory -Force -Path $backupWal | Out-Null
     foreach ($walFile in $walFiles) {
       Copy-Item -LiteralPath $walFile.FullName -Destination (Join-Path $backupWal $walFile.Name) -Force
+    }
+    foreach ($historyFile in $historyFiles) {
+      Write-Host ("Copying PITR timeline history: {0}" -f $historyFile.Name)
+      Copy-Item -LiteralPath $historyFile.FullName -Destination (Join-Path $backupWal $historyFile.Name) -Force
     }
   }
 
