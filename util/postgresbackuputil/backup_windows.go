@@ -71,10 +71,14 @@ func EnsurePostgresClientTools(logFn func(string)) error {
 }
 
 func postgresDefaultsFile(target dbutil.Target) (string, func(), error) {
-	if err := os.MkdirAll(filepath.Join("run", "tmp"), 0700); err != nil {
+	tmpDir, err := filepath.Abs(filepath.Join("run", "tmp"))
+	if err != nil {
 		return "", nil, err
 	}
-	file, err := os.CreateTemp(filepath.Join("run", "tmp"), "postgres-backup-*.pgpass")
+	if err := os.MkdirAll(tmpDir, 0700); err != nil {
+		return "", nil, err
+	}
+	file, err := os.CreateTemp(tmpDir, "postgres-backup-*.pgpass")
 	if err != nil {
 		return "", nil, err
 	}
@@ -83,7 +87,12 @@ func postgresDefaultsFile(target dbutil.Target) (string, func(), error) {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	contents := fmt.Sprintf("%s:%s:*:%s:%s\n", pgpassEscape(host), pgpassEscape(target.Port), pgpassEscape(target.User), pgpassEscape(target.Password))
+	// Replication clients identify the database as "replication". Keep the
+	// wildcard entry as well for pg_basebackup/client versions that use a
+	// regular maintenance database while opening the replication connection.
+	contents := fmt.Sprintf("%s:%s:replication:%s:%s\n%s:%s:*:%s:%s\n",
+		pgpassEscape(host), pgpassEscape(target.Port), pgpassEscape(target.User), pgpassEscape(target.Password),
+		pgpassEscape(host), pgpassEscape(target.Port), pgpassEscape(target.User), pgpassEscape(target.Password))
 	if _, err := file.WriteString(contents); err != nil {
 		file.Close()
 		_ = os.Remove(file.Name())
@@ -114,7 +123,11 @@ func pgEnv(target dbutil.Target, passFile string) []string {
 	} else if mode == "verify-identity" {
 		mode = "verify-full"
 	}
-	env := []string{"PGPASSFILE=" + passFile, "PGSSLMODE=" + mode}
+	// Keep PGPASSFILE for normal libpq behavior, but also pass the password to
+	// the Windows client process. pg_receivewal can be launched from a Windows
+	// service context where password-file resolution differs from psql's
+	// interactive environment. The value is scoped to this short-lived child.
+	env := []string{"PGPASSFILE=" + passFile, "PGPASSWORD=" + target.Password, "PGSSLMODE=" + mode}
 	if mode == "verify-ca" || mode == "verify-full" {
 		env = append(env, "PGSSLROOTCERT="+target.TLSCAFile)
 	}
