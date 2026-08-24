@@ -34,6 +34,7 @@ $InitDb = $null
 $PgCtl = $null
 $Psql = $null
 $PgIsReady = $null
+$script:PgControlData = $null
 $script:PgReceiveWal = $null
 $script:PitrWalProcess = $null
 $script:PitrWalSlot = $null
@@ -100,8 +101,9 @@ function Expand-PostgresClient {
   $script:PgCtl = Join-Path $script:PostgresBin 'pg_ctl.exe'
   $script:Psql = Join-Path $script:PostgresBin 'psql.exe'
   $script:PgIsReady = Join-Path $script:PostgresBin 'pg_isready.exe'
+  $script:PgControlData = Join-Path $script:PostgresBin 'pg_controldata.exe'
   $script:PgReceiveWal = Join-Path $script:PostgresBin 'pg_receivewal.exe'
-  foreach ($tool in @($script:PgCtl, $script:Psql, $script:PgIsReady, $script:PgReceiveWal, (Join-Path $script:PostgresBin 'postgres.exe'))) {
+  foreach ($tool in @($script:PgCtl, $script:Psql, $script:PgIsReady, $script:PgControlData, $script:PgReceiveWal, (Join-Path $script:PostgresBin 'postgres.exe'))) {
     Assert-True (Test-Path $tool) "PostgreSQL client bundle is missing $tool"
   }
 }
@@ -470,6 +472,45 @@ function Write-FileTail([string]$Label, [string]$Path, [int]$Lines = 200) {
   Get-Content -LiteralPath $Path -Tail $Lines -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
 }
 
+function Write-FailedClusterDiagnostics([string]$Path) {
+  Write-Host "--- failed PostgreSQL cluster diagnostics ($Path) ---"
+  foreach ($name in @('postgresql.auto.conf', 'postmaster.opts', 'recovery.signal', 'backup_label.old', 'current_logfiles')) {
+    $file = Join-Path $Path $name
+    if (Test-Path -LiteralPath $file) {
+      Write-FileTail "failed cluster $name" $file 300
+    } else {
+      Write-Host "failed cluster file missing: $file"
+    }
+  }
+  $logDir = Join-Path $Path 'log'
+  foreach ($log in @(Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File -Force -ErrorAction SilentlyContinue)) {
+    Write-FileTail 'failed PostgreSQL log' $log.FullName 300
+  }
+  $postgres = Join-Path $script:PostgresBin 'postgres.exe'
+  if (Test-Path -LiteralPath $postgres) {
+    Write-Host '--- failed cluster effective recovery settings ---'
+    foreach ($setting in @('recovery_target_action', 'recovery_target_time', 'restore_command', 'port')) {
+      $value = & $postgres -D $Path -C $setting 2>&1
+      Write-Host ("{0}: {1}" -f $setting, (($value | Out-String).Trim()))
+    }
+  }
+  if (Test-Path -LiteralPath $script:PgCtl) {
+    Write-Host '--- failed cluster pg_ctl status ---'
+    & $script:PgCtl status -D $Path 2>&1 | ForEach-Object { Write-Host $_ }
+  }
+  if (Test-Path -LiteralPath $script:PgControlData) {
+    Write-Host '--- failed cluster pg_controldata ---'
+    & $script:PgControlData $Path 2>&1 | ForEach-Object { Write-Host $_ }
+  }
+  $slotDir = Join-Path $Path 'pg_replslot'
+  if (Test-Path -LiteralPath $slotDir) {
+    Write-Host '--- failed cluster replication slot files ---'
+    Get-ChildItem -LiteralPath $slotDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+      Write-Host ("{0} {1}" -f $_.FullName, $_.Length)
+    }
+  }
+}
+
 function Write-FailureDiagnostics {
   Write-Host '==> Windows PostgreSQL failure diagnostics'
   Write-Host "service: $PostgresService"
@@ -486,12 +527,19 @@ function Write-FailureDiagnostics {
   Write-PathListing 'PostgreSQL backup tree' $PostgresBackupDir 500
   foreach ($sibling in @(Get-ChildItem -LiteralPath $PostgresRoot -Directory -Filter 'data.jarmaster-*' -ErrorAction SilentlyContinue)) {
     Write-PathListing "PostgreSQL restore sibling $($sibling.Name)" $sibling.FullName 250
+    if ($sibling.Name -like 'data.jarmaster-failed-*') {
+      Write-FailedClusterDiagnostics $sibling.FullName
+    }
   }
   foreach ($sibling in @(Get-ChildItem -LiteralPath $PostgresRoot -Directory -Filter 'tablespace.jarmaster-*' -ErrorAction SilentlyContinue)) {
     Write-PathListing "PostgreSQL tablespace sibling $($sibling.Name)" $sibling.FullName 250
   }
   $states = @(Get-ChildItem -LiteralPath $PostgresBackupDir -Filter 'restore-state.json' -Recurse -Force -ErrorAction SilentlyContinue)
   foreach ($state in $states) { Write-FileTail 'restore-state.json' $state.FullName 200 }
+  Write-Host '--- pg_receivewal processes ---'
+  Get-CimInstance Win32_Process -Filter "Name = 'pg_receivewal.exe'" -ErrorAction SilentlyContinue |
+    Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
+    Format-List | Out-String | Write-Host
   foreach ($log in @(Get-ChildItem -LiteralPath $PostgresData -Filter '*.log' -Recurse -Force -ErrorAction SilentlyContinue)) {
     Write-FileTail 'PostgreSQL log' $log.FullName 200
   }
