@@ -481,12 +481,10 @@ func createWindowsJunction(link, target string) error {
 	if strings.ContainsAny(link+target, "\"\r\n\x00") {
 		return errors.New("tablespace 路径包含非法字符")
 	}
-	// %q is Go string quoting and escapes Windows backslashes as \\, which
-	// makes cmd.exe receive invalid filesystem paths. cmd.exe only needs the
-	// paths wrapped in literal double quotes here; embedded quotes are rejected
-	// above because they cannot be valid Windows path characters.
-	command := fmt.Sprintf("mklink /J \"%s\" \"%s\"", link, target)
-	output, err := exec.Command("cmd.exe", "/d", "/c", command).CombinedOutput()
+	// Pass the command and paths as separate process arguments. This lets the
+	// Windows process launcher quote paths once, avoiding nested quote parsing
+	// when cmd.exe evaluates the /c command line.
+	output, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("mklink 失败: %w: %s", err, strings.TrimSpace(string(output)))
 	}
