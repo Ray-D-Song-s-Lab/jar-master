@@ -31,6 +31,8 @@ $PostgresScratchRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { 'C:\' }
 $PostgresTestRoot = Join-Path $PostgresScratchRoot "jarmaster-postgres-headless-$TestId"
 $PostgresNewStartMarker = Join-Path $PostgresTestRoot 'fail-new-start.once'
 $PostgresRollbackStartMarker = Join-Path $PostgresTestRoot 'fail-rollback-start.once'
+$JarMasterService = 'jarmaster'
+$JarMasterServiceRegistryPath = "HKLM:\SYSTEM\CurrentControlSet\Services\$JarMasterService"
 
 function Require-Admin {
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -50,6 +52,39 @@ function Wait-Http([string]$Url, [int]$Attempts = 120) {
   }
   Show-DeployLogs
   throw "HTTP not ready: $Url"
+}
+
+function Set-JarMasterHeadlessServiceEnvironment {
+  Write-Host '==> configure JarMaster Windows service test environment'
+  if (-not (Test-Path -LiteralPath $JarMasterServiceRegistryPath)) {
+    throw "JarMaster service registry key is missing: $JarMasterServiceRegistryPath"
+  }
+  $serviceEnvironment = [string[]]@(
+    "JARMASTER_HEADLESS_FAIL_RESTORE_NEW_START_ONCE=$PostgresNewStartMarker",
+    "JARMASTER_HEADLESS_FAIL_RESTORE_ROLLBACK_START_ONCE=$PostgresRollbackStartMarker"
+  )
+  New-ItemProperty `
+    -LiteralPath $JarMasterServiceRegistryPath `
+    -Name Environment `
+    -PropertyType MultiString `
+    -Value $serviceEnvironment `
+    -Force | Out-Null
+
+  $configuredEnvironment = @(
+    Get-ItemPropertyValue -LiteralPath $JarMasterServiceRegistryPath -Name Environment -ErrorAction Stop
+  )
+  foreach ($entry in $serviceEnvironment) {
+    if ($configuredEnvironment -notcontains $entry) {
+      throw "JarMaster service environment was not persisted: $entry"
+    }
+  }
+
+  Stop-Service -Name $JarMasterService -Force -ErrorAction Stop
+  (Get-Service -Name $JarMasterService -ErrorAction Stop).WaitForStatus(
+    [System.ServiceProcess.ServiceControllerStatus]::Stopped,
+    [TimeSpan]::FromSeconds(30)
+  )
+  Start-Service -Name $JarMasterService -ErrorAction Stop
 }
 
 function Get-HttpBody([string]$Url, [int]$Attempts = 10) {
@@ -253,6 +288,9 @@ function Cleanup {
   if ($MySQLProcess -and -not $MySQLProcess.HasExited) {
     Stop-Process -Id $MySQLProcess.Id -Force -ErrorAction SilentlyContinue
   }
+  if (Test-Path -LiteralPath $JarMasterServiceRegistryPath) {
+    Remove-ItemProperty -LiteralPath $JarMasterServiceRegistryPath -Name Environment -ErrorAction SilentlyContinue
+  }
   if (Test-Path (Join-Path $InstallDir 'jarmaster.exe')) {
     Push-Location $InstallDir
     try { & .\jarmaster.exe stop 2>$null } catch {}
@@ -281,9 +319,9 @@ function Cleanup {
 Require-Admin
 Register-EngineEvent PowerShell.Exiting -Action { Cleanup } | Out-Null
 
-# The JarMaster process is started below and cannot observe environment
-# changes made by the child PostgreSQL test script later. Publish stable
-# marker paths before launching it; the child only creates/removes the files.
+# Publish stable marker paths before launching JarMaster. The same values are
+# also written to the Windows service's Environment value after registration,
+# because SCM services do not inherit this PowerShell process environment.
 Remove-Item $PostgresNewStartMarker, $PostgresRollbackStartMarker -Force -ErrorAction SilentlyContinue
 $env:JARMASTER_HEADLESS_FAIL_RESTORE_NEW_START_ONCE = $PostgresNewStartMarker
 $env:JARMASTER_HEADLESS_FAIL_RESTORE_ROLLBACK_START_ONCE = $PostgresRollbackStartMarker
@@ -296,6 +334,7 @@ Copy-Item $Binary (Join-Path $InstallDir 'jarmaster.exe') -Force
 Push-Location $InstallDir
 & .\jarmaster.exe init
 Pop-Location
+Set-JarMasterHeadlessServiceEnvironment
 Wait-Http 'http://127.0.0.1:18555/'
 Login-Api
 
