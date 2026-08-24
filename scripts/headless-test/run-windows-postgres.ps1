@@ -446,7 +446,9 @@ function Test-CapabilityAndService {
 function Test-BackupsAndRestore {
   Write-Host '==> create PostgreSQL tablespace and backup fixture'
   $tablespaceSqlPath = $PostgresTablespace.Replace("'", "''")
-  Invoke-Pg "CREATE TABLESPACE ci_tablespace LOCATION '$tablespaceSqlPath'; CREATE TABLE ci_backup_records (id integer primary key, note text not null) TABLESPACE ci_tablespace; INSERT INTO ci_backup_records VALUES (1, 'baseline');" | Out-Null
+  Invoke-Pg "CREATE TABLESPACE ci_tablespace LOCATION '$tablespaceSqlPath'" | Out-Null
+  Invoke-Pg "CREATE TABLE ci_backup_records (id integer primary key, note text not null) TABLESPACE ci_tablespace" | Out-Null
+  Invoke-Pg "INSERT INTO ci_backup_records VALUES (1, 'baseline')" | Out-Null
   Save-BackupConfig
   $status = (Invoke-Api 'postgres/backup/status').data
   Assert-True ([bool]$status.walHealthy) ('PostgreSQL WAL health is false: ' + $status.walHealthMessage)
