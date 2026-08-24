@@ -199,6 +199,10 @@ max_replication_slots = 10
 logging_collector = on
 log_directory = 'log'
 log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'
+log_connections = on
+log_disconnections = on
+log_replication_commands = on
+log_line_prefix = '%m [%p] %u@%d app=%a client=%h '
 "@ | Add-Content -Path $configPath
   Add-Content -Path $configPath -Value $ConfigMarker
   Set-Content -Path (Join-Path $PostgresData 'postgresql.auto.conf') -Value $ConfigMarker
@@ -320,7 +324,9 @@ function Start-PitrWalCapture([string]$SetId) {
   )
   $argumentLine = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
   $previous = $env:PGPASSWORD
+  $previousApplicationName = $env:PGAPPNAME
   $env:PGPASSWORD = $PostgresPassword
+  $env:PGAPPNAME = "jarmaster-pitr-receive-$TestId"
   try {
     $script:PitrWalProcess = Start-Process -FilePath $script:PgReceiveWal -ArgumentList $argumentLine -WorkingDirectory $script:PostgresBin -RedirectStandardError $script:PitrWalErrorLog -WindowStyle Hidden -PassThru
   } finally {
@@ -328,6 +334,11 @@ function Start-PitrWalCapture([string]$SetId) {
       Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
     } else {
       $env:PGPASSWORD = $previous
+    }
+    if ($null -eq $previousApplicationName) {
+      Remove-Item Env:PGAPPNAME -ErrorAction SilentlyContinue
+    } else {
+      $env:PGAPPNAME = $previousApplicationName
     }
   }
   Start-Sleep -Seconds 2
@@ -487,6 +498,53 @@ function Write-FileTail([string]$Label, [string]$Path, [int]$Lines = 200) {
   Get-Content -LiteralPath $Path -Tail $Lines -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
 }
 
+function Write-PostgresReplicationDiagnostics {
+  Write-Host '--- PostgreSQL replication slots ---'
+  $slotSql = @'
+SELECT format('slot=%s active=%s active_pid=%s restart_lsn=%s confirmed_flush_lsn=%s',
+              slot_name,
+              active,
+              coalesce(active_pid::text, 'NULL'),
+              coalesce(restart_lsn::text, 'NULL'),
+              coalesce(confirmed_flush_lsn::text, 'NULL'))
+FROM pg_replication_slots
+ORDER BY slot_name
+'@
+  try {
+    $slots = @(Invoke-Pg $slotSql -Raw)
+    if ($slots.Count -eq 0) { Write-Host 'no replication slots' }
+    foreach ($slot in $slots) { Write-Host $slot }
+  } catch {
+    Write-Host ("replication slot query failed: {0}" -f $_)
+  }
+
+  Write-Host '--- PostgreSQL replication activity ---'
+  $activitySql = @'
+SELECT format('pid=%s backend_type=%s app=%s user=%s client=%s state=%s backend_start=%s query_start=%s query=%s',
+              pid,
+              coalesce(backend_type, 'NULL'),
+              coalesce(application_name, 'NULL'),
+              coalesce(usename, 'NULL'),
+              coalesce(client_addr::text, 'NULL'),
+              coalesce(state, 'NULL'),
+              coalesce(backend_start::text, 'NULL'),
+              coalesce(query_start::text, 'NULL'),
+              replace(coalesce(query, 'NULL'), E'\n', ' '))
+FROM pg_stat_activity
+WHERE backend_type = 'walsender'
+   OR query ILIKE '%START_REPLICATION%'
+   OR query ILIKE '%BASE_BACKUP%'
+ORDER BY pid
+'@
+  try {
+    $activities = @(Invoke-Pg $activitySql -Raw)
+    if ($activities.Count -eq 0) { Write-Host 'no replication activity' }
+    foreach ($activity in $activities) { Write-Host $activity }
+  } catch {
+    Write-Host ("replication activity query failed: {0}" -f $_)
+  }
+}
+
 function Write-FailedClusterDiagnostics([string]$Path) {
   Write-Host "--- failed PostgreSQL cluster diagnostics ($Path) ---"
   foreach ($name in @('postgresql.auto.conf', 'postmaster.opts', 'recovery.signal', 'backup_label.old', 'current_logfiles')) {
@@ -552,9 +610,11 @@ function Write-FailureDiagnostics {
   $states = @(Get-ChildItem -LiteralPath $PostgresBackupDir -Filter 'restore-state.json' -Recurse -Force -ErrorAction SilentlyContinue)
   foreach ($state in $states) { Write-FileTail 'restore-state.json' $state.FullName 200 }
   Write-Host '--- pg_receivewal processes ---'
-  Get-CimInstance Win32_Process -Filter "Name = 'pg_receivewal.exe'" -ErrorAction SilentlyContinue |
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -in @('pg_basebackup.exe', 'pg_receivewal.exe') } |
     Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
     Format-List | Out-String | Write-Host
+  Write-PostgresReplicationDiagnostics
   foreach ($log in @(Get-ChildItem -LiteralPath $PostgresData -Filter '*.log' -Recurse -Force -ErrorAction SilentlyContinue)) {
     Write-FileTail 'PostgreSQL log' $log.FullName 200
   }

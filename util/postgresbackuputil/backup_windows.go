@@ -137,6 +137,14 @@ func pgEnv(target dbutil.Target, passFile string) []string {
 	return env
 }
 
+func pgEnvWithApplicationName(target dbutil.Target, passFile, applicationName string) []string {
+	env := pgEnv(target, passFile)
+	if strings.TrimSpace(applicationName) != "" {
+		env = append(env, "PGAPPNAME="+applicationName)
+	}
+	return env
+}
+
 func runPostgresCommand(logFn func(string), name string, args []string, env []string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Env = append(os.Environ(), env...)
@@ -234,7 +242,7 @@ func RunFullBackup(target dbutil.Target, backupDir, setID string, mappings []str
 	for _, mapping := range mappings {
 		args = append(args, "--tablespace-mapping="+mapping)
 	}
-	if err := runPostgresCommand(logFn, base, args, pgEnv(target, passFile)); err != nil {
+	if err := runPostgresCommand(logFn, base, args, pgEnvWithApplicationName(target, passFile, "jarmaster-basebackup-"+setID)); err != nil {
 		return BackupResult{}, err
 	}
 	if err := waitWindowsReplicationSlotInactive(target, slot, "pg_basebackup", logFn); err != nil {
@@ -286,7 +294,7 @@ func RunIncrementalBackup(target dbutil.Target, backupDir, setID, runID, baseMan
 	for _, mapping := range mappings {
 		args = append(args, "--tablespace-mapping="+mapping)
 	}
-	if err := runPostgresCommand(logFn, base, args, pgEnv(target, passFile)); err != nil {
+	if err := runPostgresCommand(logFn, base, args, pgEnvWithApplicationName(target, passFile, "jarmaster-basebackup-"+setID)); err != nil {
 		return BackupResult{}, err
 	}
 	if err := waitWindowsReplicationSlotInactive(target, slot, "pg_basebackup", logFn); err != nil {
@@ -351,7 +359,7 @@ func readManifest(path string) (manifestInfo, error) {
 }
 
 func createWindowsReplicationSlot(target dbutil.Target, backupDir, setID, slot string, logFn func(string)) error {
-	return runWindowsSlotCommand(target, backupDir, setID, slot, "--create-slot", logFn)
+	return runWindowsSlotCommand(target, backupDir, setID, slot, "--create-slot", "jarmaster-slot-create-"+setID, logFn)
 }
 
 func ReplicationSlotName(setID string) string {
@@ -362,10 +370,10 @@ func DropReplicationSlot(target dbutil.Target, backupDir, setID, slot string, lo
 	if slot == "" {
 		return nil
 	}
-	return runWindowsSlotCommand(target, backupDir, setID, slot, "--drop-slot", logFn)
+	return runWindowsSlotCommand(target, backupDir, setID, slot, "--drop-slot", "jarmaster-slot-drop-"+setID, logFn)
 }
 
-func runWindowsSlotCommand(target dbutil.Target, backupDir, setID, slot, action string, logFn func(string)) error {
+func runWindowsSlotCommand(target dbutil.Target, backupDir, setID, slot, action, applicationName string, logFn func(string)) error {
 	if err := EnsurePostgresClientTools(logFn); err != nil {
 		return err
 	}
@@ -384,7 +392,7 @@ func runWindowsSlotCommand(target dbutil.Target, backupDir, setID, slot, action 
 	}
 	defer os.RemoveAll(slotDir)
 	args := []string{"-w", "-D", slotDir, "-h", target.Host, "-p", target.Port, "-U", target.User, "--slot=" + slot, action}
-	return runPostgresCommand(logFn, receive, args, pgEnv(target, passFile))
+	return runPostgresCommand(logFn, receive, args, pgEnvWithApplicationName(target, passFile, applicationName))
 }
 
 func SyncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn func(string)) error {
@@ -411,7 +419,7 @@ func SyncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn fu
 	if err := waitWindowsReplicationSlotInactive(target, slot, "WAL 同步开始前", logFn); err != nil {
 		return err
 	}
-	if err := runPostgresCommand(logFn, receive, args, pgEnv(target, passFile)); err != nil {
+	if err := runPostgresCommand(logFn, receive, args, pgEnvWithApplicationName(target, passFile, "jarmaster-wal-sync-"+setID)); err != nil {
 		return err
 	}
 	return waitWindowsReplicationSlotInactive(target, slot, "pg_receivewal", logFn)
