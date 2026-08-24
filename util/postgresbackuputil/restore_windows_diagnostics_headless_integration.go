@@ -26,20 +26,40 @@ func windowsRestoreCommand(dataPath, walDir string) (string, error) {
 	commandPathForConfig := filepath.ToSlash(commandPath)
 	logPathForBatch := filepath.ToSlash(logPath)
 	walDirForBatch := filepath.ToSlash(walDir)
+	walDirNativeForBatch := filepath.Clean(walDir)
 	content := "@echo off\r\n" +
 		"setlocal EnableExtensions\r\n" +
 		"set \"log=" + logPathForBatch + "\"\r\n" +
 		"set \"wal_dir=" + walDirForBatch + "\"\r\n" +
+		"set \"wal_dir_native=" + walDirNativeForBatch + "\"\r\n" +
 		"set \"source=%wal_dir%/%~1\"\r\n" +
+		"set \"source_native=%wal_dir_native%\\%~1\"\r\n" +
+		"for %%I in (\"%~2\") do set \"destination_absolute=%%~fI\"\r\n" +
+		"for %%I in (\"%~2\") do set \"destination_parent=%%~dpI\"\r\n" +
 		">>\"%log%\" echo [%date% %time%] restore_command source=%source% destination=%~2\r\n" +
 		">>\"%log%\" echo expected_wal_directory=" + walDirForBatch + "\r\n" +
 		"whoami /all >>\"%log%\" 2>&1\r\n" +
+		">>\"%log%\" echo cwd=%CD%\r\n" +
 		">>\"%log%\" echo source=%source%\r\n" +
+		">>\"%log%\" echo source_native=%source_native%\r\n" +
+		">>\"%log%\" echo destination=%~2\r\n" +
+		">>\"%log%\" echo destination_absolute=%destination_absolute%\r\n" +
+		">>\"%log%\" echo destination_parent=%destination_parent%\r\n" +
 		"if exist \"%source%\" (\r\n" +
 		"  >>\"%log%\" echo source_present=true\r\n" +
 		"  icacls \"%source%\" >>\"%log%\" 2>&1\r\n" +
 		") else (\r\n" +
 		"  >>\"%log%\" echo source_present=false\r\n" +
+		")\r\n" +
+		"if exist \"%source_native%\" (\r\n" +
+		"  >>\"%log%\" echo source_native_present=true\r\n" +
+		") else (\r\n" +
+		"  >>\"%log%\" echo source_native_present=false\r\n" +
+		")\r\n" +
+		"if exist \"%destination_parent%\" (\r\n" +
+		"  >>\"%log%\" echo destination_parent_present=true\r\n" +
+		") else (\r\n" +
+		"  >>\"%log%\" echo destination_parent_present=false\r\n" +
 		")\r\n" +
 		"copy /Y \"%source%\" \"%~2\" >>\"%log%\" 2>&1\r\n" +
 		"set \"rc=%errorlevel%\"\r\n" +
