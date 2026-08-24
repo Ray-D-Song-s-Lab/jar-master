@@ -79,6 +79,38 @@ func (k Kind) ControlService(action string) (string, error) {
 	return "Windows PostgreSQL 服务已启动", nil
 }
 
+// StartServiceNoWait starts the configured PostgreSQL Windows service without
+// waiting for the SCM state to become Running. A physical PITR can keep the
+// pg_ctl service wrapper in StartPending while PostgreSQL is replaying WAL;
+// the restore engine performs the stronger database-level readiness check.
+func (k Kind) StartServiceNoWait() (string, error) {
+	if k.Name != Postgres.Name {
+		return "", fmt.Errorf("仅 PostgreSQL 支持 Windows 原生服务控制")
+	}
+	manager, service, err := openWindowsService(k.EffectiveServiceName())
+	if err != nil {
+		return "", err
+	}
+	defer manager.Disconnect()
+	defer service.Close()
+
+	status, err := service.Query()
+	if err != nil {
+		return "", err
+	}
+	if status.State == svc.Running || status.State == svc.StartPending {
+		return "Windows PostgreSQL 服务启动请求已提交", nil
+	}
+	if err := service.Start(); err != nil {
+		status, queryErr := service.Query()
+		if queryErr == nil && (status.State == svc.Running || status.State == svc.StartPending) {
+			return "Windows PostgreSQL 服务启动请求已提交", nil
+		}
+		return "", err
+	}
+	return "Windows PostgreSQL 服务启动请求已提交", nil
+}
+
 func controlWindowsService(service *mgr.Service, command svc.Cmd, desired svc.State) error {
 	status, err := service.Query()
 	if err != nil {

@@ -335,6 +335,22 @@ function Start-PitrWalCapture([string]$SetId) {
   }
 }
 
+function Get-PitrWalReceiverProcesses {
+  if (-not $script:PgReceiveWal) { return @() }
+  $expectedPath = [System.IO.Path]::GetFullPath($script:PgReceiveWal)
+  return @(Get-CimInstance Win32_Process -Filter "Name = 'pg_receivewal.exe'" -ErrorAction SilentlyContinue | Where-Object {
+    $commandLine = [string]$_.CommandLine
+    $imagePath = [string]$_.ExecutablePath
+    $pathMatches = $false
+    if ($imagePath) {
+      try { $pathMatches = ([System.IO.Path]::GetFullPath($imagePath) -ieq $expectedPath) } catch {}
+    }
+    $slotMatches = $script:PitrWalSlot -and $commandLine.IndexOf($script:PitrWalSlot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+    $directoryMatches = $script:PitrWalDir -and $commandLine.IndexOf($script:PitrWalDir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+    $pathMatches -and ($slotMatches -or $directoryMatches)
+  })
+}
+
 function Wait-PitrWalSegment([string]$WalFile) {
   $path = Join-Path $script:PitrWalDir $WalFile
   for ($i = 0; $i -lt 60; $i++) {
@@ -352,6 +368,7 @@ function Stop-PitrWalCapture([string]$SetRoot, [bool]$SyncToBackup = $true) {
   $process = $script:PitrWalProcess
   if ($null -ne $process) {
     if (-not $process.HasExited) {
+      & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null
       Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
       [void]$process.WaitForExit(30000)
     }
@@ -360,26 +377,31 @@ function Stop-PitrWalCapture([string]$SetRoot, [bool]$SyncToBackup = $true) {
 
   if ($script:PitrWalDir -or $script:PitrWalSlot) {
     # A Windows process may outlive the Process object returned by
-    # Start-Process. Match only this capture's directory or slot and make sure
-    # no receiver can reconnect to the replacement PostgreSQL cluster.
+    # Start-Process. Kill the exact receiver process tree and make sure no
+    # receiver can reconnect to the replacement PostgreSQL cluster.
     for ($i = 0; $i -lt 60; $i++) {
-      $remaining = @(Get-CimInstance Win32_Process -Filter "Name = 'pg_receivewal.exe'" -ErrorAction SilentlyContinue | Where-Object {
-        $commandLine = [string]$_.CommandLine
-        $commandLine.IndexOf($script:PitrWalDir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-          $commandLine.IndexOf($script:PitrWalSlot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-      })
+      $remaining = @(Get-PitrWalReceiverProcesses)
       if ($remaining.Count -eq 0) { break }
       foreach ($receiver in $remaining) {
+        & taskkill.exe /PID $receiver.ProcessId /T /F 2>$null | Out-Null
         Stop-Process -Id $receiver.ProcessId -Force -ErrorAction SilentlyContinue
       }
       Start-Sleep -Milliseconds 500
     }
-    $remaining = @(Get-CimInstance Win32_Process -Filter "Name = 'pg_receivewal.exe'" -ErrorAction SilentlyContinue | Where-Object {
-      $commandLine = [string]$_.CommandLine
-      $commandLine.IndexOf($script:PitrWalDir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-        $commandLine.IndexOf($script:PitrWalSlot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-    })
+    $remaining = @(Get-PitrWalReceiverProcesses)
     Assert-True ($remaining.Count -eq 0) 'PITR WAL receiver did not stop before PostgreSQL restore'
+  }
+
+  if ($script:PitrWalSlot) {
+    $slotInactive = $false
+    for ($i = 0; $i -lt 60; $i++) {
+      try {
+        $slotInactive = (Get-PgQuery "select coalesce((select not active from pg_replication_slots where slot_name = '$($script:PitrWalSlot)'), true)") -eq 't'
+        if ($slotInactive) { break }
+      } catch {}
+      Start-Sleep -Milliseconds 500
+    }
+    Assert-True $slotInactive "PITR WAL replication slot remained active: $($script:PitrWalSlot)"
   }
 
   if ($SyncToBackup) {

@@ -231,7 +231,7 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	if err := windowsRestoreStartFault("new"); err != nil {
 		return windowsRestoreFailure(target, &journal, statePath, spaces, err)
 	}
-	if _, err := chrootdb.Postgres.ControlService("start"); err != nil {
+	if _, err := chrootdb.Postgres.StartServiceNoWait(); err != nil {
 		return windowsRestoreFailure(target, &journal, statePath, spaces, err)
 	}
 	if err := waitWindowsPostgres(target, 90*time.Second); err != nil {
