@@ -338,7 +338,7 @@ function Wait-PitrWalSegment([string]$WalFile) {
     if (Test-Path -LiteralPath $path) { return }
     if ($script:PitrWalProcess.HasExited) {
       $details = if (Test-Path $script:PitrWalErrorLog) { Get-Content -Raw $script:PitrWalErrorLog } else { 'no pg_receivewal output' }
-      throw "pg_receivewal exited before receiving $WalFile: $details"
+      throw "pg_receivewal exited before receiving ${WalFile}: $details"
     }
     Start-Sleep -Seconds 1
   }
