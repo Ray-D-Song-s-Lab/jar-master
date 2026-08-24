@@ -564,7 +564,7 @@ ORDER BY pid
 
 function Write-FailedClusterDiagnostics([string]$Path) {
   Write-Host "--- failed PostgreSQL cluster diagnostics ($Path) ---"
-  foreach ($name in @('postgresql.auto.conf', 'postmaster.opts', 'recovery.signal', 'backup_label.old', 'current_logfiles')) {
+  foreach ($name in @('postgresql.auto.conf', 'jarmaster-restore-command.cmd', 'jarmaster-restore-command.log', 'postmaster.opts', 'recovery.signal', 'backup_label.old', 'current_logfiles')) {
     $file = Join-Path $Path $name
     if (Test-Path -LiteralPath $file) {
       Write-FileTail "failed cluster $name" $file 300
@@ -609,12 +609,36 @@ function Write-FailureDiagnostics {
   Write-Host "scratch: $PostgresRoot"
   $service = Get-Service -Name $PostgresService -ErrorAction SilentlyContinue
   if ($service) { $service | Format-List * | Out-String | Write-Host }
+  Write-Host '--- Windows service account and executable ---'
+  $serviceConfig = Get-CimInstance Win32_Service -Filter "Name='$PostgresService'" -ErrorAction SilentlyContinue
+  if ($serviceConfig) {
+    $serviceConfig | Select-Object Name, State, StartName, ProcessId, PathName | Format-List | Out-String | Write-Host
+  } else {
+    Write-Host "Win32_Service entry not found: $PostgresService"
+  }
   Write-Host '--- sc.exe queryex ---'
   & sc.exe queryex $PostgresService 2>&1 | ForEach-Object { Write-Host $_ }
   Write-Host '--- sc.exe qc ---'
   & sc.exe qc $PostgresService 2>&1 | ForEach-Object { Write-Host $_ }
   Write-PathListing 'PostgreSQL PGDATA' $PostgresData 250
   Write-PathListing 'PostgreSQL backup tree' $PostgresBackupDir 500
+  Write-Host '--- PostgreSQL backup and WAL ACL diagnostics ---'
+  foreach ($path in @($PostgresBackupDir, (Join-Path $PostgresBackupDir 'sets'))) {
+    if (Test-Path -LiteralPath $path) {
+      Write-Host "icacls $path"
+      & icacls.exe $path 2>&1 | ForEach-Object { Write-Host $_ }
+    } else {
+      Write-Host "missing ACL path: $path"
+    }
+  }
+  foreach ($walDir in @(Get-ChildItem -LiteralPath (Join-Path $PostgresBackupDir 'sets') -Directory -Filter 'wal' -Recurse -Force -ErrorAction SilentlyContinue)) {
+    Write-Host "--- WAL directory $($walDir.FullName) ---"
+    & icacls.exe $walDir.FullName 2>&1 | ForEach-Object { Write-Host $_ }
+    foreach ($walFile in @(Get-ChildItem -LiteralPath $walDir.FullName -File -Force -ErrorAction SilentlyContinue)) {
+      Write-Host ("WAL file {0} size={1}" -f $walFile.FullName, $walFile.Length)
+      & icacls.exe $walFile.FullName 2>&1 | ForEach-Object { Write-Host $_ }
+    }
+  }
   foreach ($sibling in @(Get-ChildItem -LiteralPath $PostgresRoot -Directory -Filter 'data.jarmaster-*' -ErrorAction SilentlyContinue)) {
     Write-PathListing "PostgreSQL restore sibling $($sibling.Name)" $sibling.FullName 250
     if ($sibling.Name -like 'data.jarmaster-failed-*') {

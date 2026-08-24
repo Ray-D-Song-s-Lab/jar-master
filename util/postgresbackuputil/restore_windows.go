@@ -33,6 +33,7 @@ type windowsRestoreJournal struct {
 	SetID       string `json:"setId"`
 	RestoreRoot string `json:"restoreRoot"`
 	DataPath    string `json:"dataPath"`
+	WalDir      string `json:"walDir,omitempty"`
 	OldDataPath string `json:"oldDataPath"`
 	FailedPath  string `json:"failedPath"`
 	DataMoved   bool   `json:"dataMoved"`
@@ -91,6 +92,7 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	}
 	journal := windowsRestoreJournal{
 		SetID: setID, RestoreRoot: restoreRoot, DataPath: capability.DataPath,
+		WalDir:      walDir,
 		OldDataPath: capability.DataPath + ".jarmaster-old-" + restoreID,
 		FailedPath:  capability.DataPath + ".jarmaster-failed-" + restoreID,
 		Phase:       "prepare",
@@ -220,6 +222,7 @@ func RestoreBackup(target dbutil.Target, backupDir, setID string, chain []string
 	if err := os.WriteFile(filepath.Join(capability.DataPath, "recovery.signal"), nil, 0600); err != nil {
 		return windowsRestoreFailure(target, &journal, statePath, spaces, err)
 	}
+	windowsRestoreDiagnostics(capability.ServiceName, capability.DataPath, walDir)
 	journal.Phase = "new-data-installed"
 	if err := writeWindowsRestoreJournal(statePath, journal); err != nil {
 		return windowsRestoreFailure(target, &journal, statePath, spaces, err)
@@ -301,6 +304,7 @@ func prepareWindowsTablespaces(records []dbutil.PostgresTablespace, setRoot, bac
 }
 
 func windowsRestoreFailure(target dbutil.Target, journal *windowsRestoreJournal, statePath string, spaces []windowsRestoreTablespace, cause error) error {
+	windowsRestoreFailureDiagnostics(journal.DataPath, journal.WalDir, cause)
 	journal.Phase = "rollback"
 	journal.Error = cause.Error()
 	_ = writeWindowsRestoreJournal(statePath, *journal)
@@ -362,8 +366,11 @@ func rollbackWindowsRestore(target dbutil.Target, journal *windowsRestoreJournal
 }
 
 func writeWindowsRecoveryConfig(dataPath, walDir, targetTime string) error {
-	walPattern := filepath.Join(walDir, "%f")
-	content := "restore_command = 'copy /Y \"" + walPattern + "\" \"%p\"'\nrecovery_target_action = 'promote'\n"
+	restoreCommand, err := windowsRestoreCommand(dataPath, walDir)
+	if err != nil {
+		return err
+	}
+	content := "restore_command = '" + restoreCommand + "'\nrecovery_target_action = 'promote'\n"
 	if targetTime == "" {
 		content += "recovery_target = 'immediate'\n"
 	} else {
