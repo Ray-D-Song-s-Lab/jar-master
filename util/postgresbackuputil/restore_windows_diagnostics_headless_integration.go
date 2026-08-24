@@ -23,11 +23,14 @@ const windowsRestoreDiagnosticLog = "jarmaster-restore-command.log"
 func windowsRestoreCommand(dataPath, walDir string) (string, error) {
 	commandPath := filepath.Join(dataPath, "jarmaster-restore-command.cmd")
 	logPath := filepath.Join(dataPath, windowsRestoreDiagnosticLog)
+	commandPathForConfig := filepath.ToSlash(commandPath)
+	logPathForBatch := filepath.ToSlash(logPath)
+	walDirForBatch := filepath.ToSlash(walDir)
 	content := "@echo off\r\n" +
 		"setlocal EnableExtensions\r\n" +
-		"set \"log=" + logPath + "\"\r\n" +
+		"set \"log=" + logPathForBatch + "\"\r\n" +
 		">>\"%log%\" echo [%date% %time%] restore_command source=%~1 destination=%~2\r\n" +
-		">>\"%log%\" echo expected_wal_directory=" + walDir + "\r\n" +
+		">>\"%log%\" echo expected_wal_directory=" + walDirForBatch + "\r\n" +
 		"whoami /all >>\"%log%\" 2>&1\r\n" +
 		">>\"%log%\" echo source=%~1\r\n" +
 		"if exist \"%~1\" (\r\n" +
@@ -45,7 +48,7 @@ func windowsRestoreCommand(dataPath, walDir string) (string, error) {
 	}
 	// CALL is a cmd.exe builtin. PostgreSQL still receives the same source and
 	// destination substitutions as with the direct COPY command.
-	return "call \"" + commandPath + "\" \"%f\" \"%p\"", nil
+	return "call \"" + commandPathForConfig + "\" \"%f\" \"%p\"", nil
 }
 
 func windowsRestoreDiagnostics(serviceName, dataPath, walDir string) {

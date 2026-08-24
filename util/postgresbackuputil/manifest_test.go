@@ -61,4 +61,11 @@ func TestRestoreInstructionsDoNotContainPassword(t *testing.T) {
 	if !strings.Contains(string(sh), `WAL_DIR="$SET_ROOT/wal"`) {
 		t.Fatalf("remote restore script should use set-scoped WAL dir: %s", sh)
 	}
+	ps1, err := os.ReadFile(filepath.Join(setRoot, "restore-instructions.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ps1), `$RestoreWalDir = $WalDir -replace '\\', '/'`) {
+		t.Fatalf("Windows PowerShell restore script should normalize WAL path separators: %s", ps1)
+	}
 }

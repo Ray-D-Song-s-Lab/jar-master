@@ -120,7 +120,11 @@ func renderRestorePowerShell(setID string, inputs, mappings []string, targetTime
 		b.WriteString("$combine += '" + strings.ReplaceAll(p, "'", "''") + "'\n")
 	}
 	b.WriteString("& \"$PgBin\\pg_combinebackup.exe\" @combine\n$ServiceName = $env:PG_SERVICE_NAME\nif ([string]::IsNullOrWhiteSpace($ServiceName)) { throw 'Set PG_SERVICE_NAME before running this script' }\nStop-Service -Name $ServiceName -ErrorAction Stop\nif (Test-Path \"$PgData.old\") { Remove-Item -Recurse -Force \"$PgData.old\" }\nMove-Item $PgData \"$PgData.old\"\nNew-Item -ItemType Directory -Force $PgData | Out-Null\nCopy-Item -Recurse -Force (Join-Path $Stage '*') $PgData\n")
-	b.WriteString("Add-Content (Join-Path $PgData 'postgresql.auto.conf') \"restore_command = 'copy `\"$WalDir\\%f`\" `\"%p`\"'\"\n")
+	// PostgreSQL treats backslashes as escapes inside single-quoted config
+	// values. Normalize the Windows archive path before writing the recovery
+	// command so the manual PowerShell fallback can also read WAL files.
+	b.WriteString("$RestoreWalDir = $WalDir -replace '\\\\', '/'\n")
+	b.WriteString("Add-Content (Join-Path $PgData 'postgresql.auto.conf') \"restore_command = 'copy `\"$RestoreWalDir/%f`\" `\"%p`\"'\"\n")
 	if targetTime == "" {
 		b.WriteString("Add-Content (Join-Path $PgData 'postgresql.auto.conf') \"recovery_target = 'immediate'\"\n")
 	} else {
