@@ -34,6 +34,11 @@ $InitDb = $null
 $PgCtl = $null
 $Psql = $null
 $PgIsReady = $null
+$script:PgReceiveWal = $null
+$script:PitrWalProcess = $null
+$script:PitrWalSlot = $null
+$script:PitrWalDir = $null
+$script:PitrWalErrorLog = $null
 $ConfigMarker = "# jarmaster-headless-config-marker-$TestId"
 $HbaMarker = "# jarmaster-headless-hba-marker-$TestId"
 
@@ -95,7 +100,8 @@ function Expand-PostgresClient {
   $script:PgCtl = Join-Path $script:PostgresBin 'pg_ctl.exe'
   $script:Psql = Join-Path $script:PostgresBin 'psql.exe'
   $script:PgIsReady = Join-Path $script:PostgresBin 'pg_isready.exe'
-  foreach ($tool in @($script:PgCtl, $script:Psql, $script:PgIsReady, (Join-Path $script:PostgresBin 'postgres.exe'))) {
+  $script:PgReceiveWal = Join-Path $script:PostgresBin 'pg_receivewal.exe'
+  foreach ($tool in @($script:PgCtl, $script:Psql, $script:PgIsReady, $script:PgReceiveWal, (Join-Path $script:PostgresBin 'postgres.exe'))) {
     Assert-True (Test-Path $tool) "PostgreSQL client bundle is missing $tool"
   }
 }
@@ -280,9 +286,89 @@ function Wait-PostgresRecoveryComplete {
   throw 'PostgreSQL did not leave recovery in time'
 }
 
-function Switch-WalAndWait {
+function Switch-WalAndWait([switch]$ReturnWalFile) {
   Invoke-Pg 'select pg_switch_wal()' | Out-Null
   Start-Sleep -Seconds 3
+  if ($ReturnWalFile) {
+    return Get-PgQuery "select pg_walfile_name(pg_current_wal_lsn() - 1)"
+  }
+}
+
+function Start-PitrWalCapture([string]$SetId) {
+  Assert-True ($null -eq $script:PitrWalProcess) 'PITR WAL capture is already running'
+  $script:PitrWalDir = Join-Path $PostgresRoot 'pitr-wal'
+  $script:PitrWalErrorLog = Join-Path $PostgresRoot 'pitr-wal-receive.log'
+  New-Item -ItemType Directory -Force -Path $script:PitrWalDir | Out-Null
+  Remove-Item $script:PitrWalErrorLog -Force -ErrorAction SilentlyContinue
+
+  $script:PitrWalSlot = "jarmaster_pitr_$($SetId -replace '-', '_')"
+  Invoke-Pg "select pg_create_physical_replication_slot('$($script:PitrWalSlot)')" | Out-Null
+
+  $arguments = @(
+    '-w',
+    '-D', $script:PitrWalDir,
+    '-h', '127.0.0.1',
+    '-p', "$PostgresPort",
+    '-U', 'postgres',
+    "--slot=$($script:PitrWalSlot)",
+    '--synchronous'
+  )
+  $argumentLine = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+  $previous = $env:PGPASSWORD
+  $env:PGPASSWORD = $PostgresPassword
+  try {
+    $script:PitrWalProcess = Start-Process -FilePath $script:PgReceiveWal -ArgumentList $argumentLine -WorkingDirectory $script:PostgresBin -RedirectStandardError $script:PitrWalErrorLog -WindowStyle Hidden -PassThru
+  } finally {
+    if ($null -eq $previous) {
+      Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+    } else {
+      $env:PGPASSWORD = $previous
+    }
+  }
+  Start-Sleep -Seconds 2
+  if ($script:PitrWalProcess.HasExited) {
+    $details = if (Test-Path $script:PitrWalErrorLog) { Get-Content -Raw $script:PitrWalErrorLog } else { 'no pg_receivewal output' }
+    throw "pg_receivewal failed to start: $details"
+  }
+}
+
+function Wait-PitrWalSegment([string]$WalFile) {
+  $path = Join-Path $script:PitrWalDir $WalFile
+  for ($i = 0; $i -lt 60; $i++) {
+    if (Test-Path -LiteralPath $path) { return }
+    if ($script:PitrWalProcess.HasExited) {
+      $details = if (Test-Path $script:PitrWalErrorLog) { Get-Content -Raw $script:PitrWalErrorLog } else { 'no pg_receivewal output' }
+      throw "pg_receivewal exited before receiving $WalFile: $details"
+    }
+    Start-Sleep -Seconds 1
+  }
+  throw "pg_receivewal did not receive WAL segment $WalFile"
+}
+
+function Stop-PitrWalCapture([string]$SetRoot, [bool]$SyncToBackup = $true) {
+  $process = $script:PitrWalProcess
+  if ($null -ne $process) {
+    if (-not $process.HasExited) {
+      Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+      [void]$process.WaitForExit(30000)
+    }
+    $script:PitrWalProcess = $null
+  }
+
+  if ($SyncToBackup) {
+    $walFiles = @(Get-ChildItem -LiteralPath $script:PitrWalDir -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[0-9A-Fa-f]{24}$' })
+    Assert-True ($walFiles.Count -gt 0) 'PITR WAL capture did not produce any complete WAL segments'
+    $backupWal = Join-Path $SetRoot 'wal'
+    New-Item -ItemType Directory -Force -Path $backupWal | Out-Null
+    foreach ($walFile in $walFiles) {
+      Copy-Item -LiteralPath $walFile.FullName -Destination (Join-Path $backupWal $walFile.Name) -Force
+    }
+  }
+
+  if ($script:PitrWalSlot) {
+    try { Invoke-Pg "select pg_drop_replication_slot('$($script:PitrWalSlot)')" | Out-Null } catch {}
+    $script:PitrWalSlot = $null
+  }
 }
 
 function Assert-LiveData([string]$Expected = 'baseline') {
@@ -370,12 +456,16 @@ function Write-FailureDiagnostics {
       Write-FileTail 'JarMaster log' $log.FullName 200
     }
   }
+  if ($script:PitrWalErrorLog) {
+    Write-FileTail 'PITR WAL receiver log' $script:PitrWalErrorLog 200
+  }
 }
 
 function Cleanup {
   if ($HostsOriginal -ne $null) {
     try { [System.IO.File]::WriteAllText($HostsPath, $HostsOriginal) } catch {}
   }
+  try { Stop-PitrWalCapture (Join-Path $PostgresRoot 'unused') $false } catch {}
   try { Stop-Postgres } catch {}
   if ($ServiceRegistered) {
     try { & $script:PgCtl unregister -N $PostgresService 2>$null } catch {}
@@ -516,11 +606,22 @@ function Test-BackupsAndRestore {
   Test-LegacyLocalManifest $setAId $setARoot
 
   Write-Host '==> verify PostgreSQL PITR'
-  Invoke-Pg "INSERT INTO ci_backup_records VALUES (3, 'pitr-before')" | Out-Null
-  $pitrTarget = Get-PgQuery 'select to_char(clock_timestamp() at time zone ''UTC'', ''YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'')'
-  Start-Sleep -Seconds 2
-  Invoke-Pg "INSERT INTO ci_backup_records VALUES (4, 'pitr-after')" | Out-Null
-  Switch-WalAndWait
+  $pitrWalCaptureStarted = $false
+  try {
+    Start-PitrWalCapture $setAId
+    $pitrWalCaptureStarted = $true
+    Invoke-Pg "INSERT INTO ci_backup_records VALUES (3, 'pitr-before')" | Out-Null
+    $pitrTarget = Get-PgQuery 'select to_char(clock_timestamp() at time zone ''UTC'', ''YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'')'
+    Start-Sleep -Seconds 2
+    Invoke-Pg "INSERT INTO ci_backup_records VALUES (4, 'pitr-after')" | Out-Null
+    $pitrWalFile = Switch-WalAndWait -ReturnWalFile
+    Wait-PitrWalSegment $pitrWalFile
+  } finally {
+    if ($null -ne $script:PitrWalProcess -or $null -ne $script:PitrWalSlot) {
+      Stop-PitrWalCapture $setARoot $pitrWalCaptureStarted
+    }
+  }
+  Assert-True (Test-Path (Join-Path $setARoot "wal\$pitrWalFile")) "PITR WAL segment was not copied into the backup set: $pitrWalFile"
   Invoke-Restore $setAId $pitrTarget | Out-Null
   Wait-PostgresRecoveryComplete
   Assert-LiveData 'baseline,incremental,pitr-before'
