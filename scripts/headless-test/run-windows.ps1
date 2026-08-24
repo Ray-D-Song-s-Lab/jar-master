@@ -27,6 +27,9 @@ $MySQLSha256 = 'a492371d687d2bab088b0062581144a0044b8964baefdf4faa579292b423d25c
 $MySQLUser = 'jarmaster_ci'
 $MySQLProcess = $null
 $ApiSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$PostgresTestRoot = "C:\jarmaster-postgres-headless-$TestId"
+$PostgresNewStartMarker = Join-Path $PostgresTestRoot 'fail-new-start.once'
+$PostgresRollbackStartMarker = Join-Path $PostgresTestRoot 'fail-rollback-start.once'
 
 function Require-Admin {
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -270,10 +273,19 @@ function Cleanup {
     }
   }
   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $InstallDir, $JarDir, $RedisInstall, $NginxInstall, $MySQLRoot, $MySQLBackupDir
+  Remove-Item Env:JARMASTER_HEADLESS_FAIL_RESTORE_NEW_START_ONCE -ErrorAction SilentlyContinue
+  Remove-Item Env:JARMASTER_HEADLESS_FAIL_RESTORE_ROLLBACK_START_ONCE -ErrorAction SilentlyContinue
 }
 
 Require-Admin
 Register-EngineEvent PowerShell.Exiting -Action { Cleanup } | Out-Null
+
+# The JarMaster process is started below and cannot observe environment
+# changes made by the child PostgreSQL test script later. Publish stable
+# marker paths before launching it; the child only creates/removes the files.
+Remove-Item $PostgresNewStartMarker, $PostgresRollbackStartMarker -Force -ErrorAction SilentlyContinue
+$env:JARMASTER_HEADLESS_FAIL_RESTORE_NEW_START_ONCE = $PostgresNewStartMarker
+$env:JARMASTER_HEADLESS_FAIL_RESTORE_ROLLBACK_START_ONCE = $PostgresRollbackStartMarker
 
 if (-not (Test-Path $Binary)) { throw "missing binary: $Binary" }
 
@@ -285,6 +297,24 @@ Push-Location $InstallDir
 Pop-Location
 Wait-Http 'http://127.0.0.1:18555/'
 Login-Api
+
+Write-Host '==> verify PostgreSQL Windows full/incremental/PITR/rollback integration'
+$WindowsHeadlessArtifactDir = if ($env:JARMASTER_HEADLESS_ARTIFACT_DIR) {
+  $env:JARMASTER_HEADLESS_ARTIFACT_DIR
+} elseif ($env:RUNNER_TEMP) {
+  Join-Path $env:RUNNER_TEMP 'jarmaster-headless-artifacts'
+} else {
+  Join-Path $Root 'build\headless-artifacts'
+}
+& (Join-Path $Root 'scripts/headless-test/run-windows-postgres.ps1') `
+  -Root $Root `
+  -TestId $TestId `
+  -ApiBase $ApiBase `
+  -AdminPassword $AdminPassword `
+  -ArtifactDir $WindowsHeadlessArtifactDir `
+  -JarDir $JarDir `
+  -InstallDir $InstallDir
+if ($LASTEXITCODE -ne 0) { throw 'Windows PostgreSQL headless integration test failed' }
 
 Start-TemporaryMySQL
 Write-Host '==> verify MySQL backup API rejects disabled and unbased incremental runs'

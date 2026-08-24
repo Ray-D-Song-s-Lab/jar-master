@@ -90,7 +90,7 @@ func NewBackupManifest(platform, mode string, target dbutil.Target, systemIdenti
 		CreatedAt:        time.Now().Format(time.RFC3339),
 		Source:           BackupSource{Host: target.Host, Port: target.Port, User: target.User, TLSMode: normalizedTLSMode(target.TLSMode), ServerVersion: serverVersion},
 		SystemIdentifier: systemIdentifier, ReplicationSlot: slot, WALDir: "wal",
-		Runs: []BackupManifestRun{}, Recovery: BackupRecoveryMetadata{Manual: IsRemoteTarget(target) || platform == "windows", InstructionsSh: "restore-instructions.sh", InstructionsPS1: "restore-instructions.ps1"},
+		Runs: []BackupManifestRun{}, Recovery: BackupRecoveryMetadata{Manual: IsRemoteTarget(target), InstructionsSh: "restore-instructions.sh", InstructionsPS1: "restore-instructions.ps1"},
 	}
 }
 

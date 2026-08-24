@@ -26,3 +26,10 @@ func TestManifestAndBackupChainPaths(t *testing.T) {
 		t.Fatal("backup path containment check failed")
 	}
 }
+
+func TestWindowsManifestUsesSetScopedWALForInstructions(t *testing.T) {
+	manifest := BackupManifest{Platform: "windows", Recovery: BackupRecoveryMetadata{Manual: false}}
+	if got := restoreWALDirExpr(manifest); got != `"$SET_ROOT/wal"` {
+		t.Fatalf("Windows restore WAL expression = %q", got)
+	}
+}

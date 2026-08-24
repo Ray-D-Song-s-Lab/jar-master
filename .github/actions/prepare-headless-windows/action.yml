@@ -28,9 +28,15 @@ runs:
     - name: Fetch build resources
       shell: bash
       run: task fetch-build-resources
+    - name: Fetch PostgreSQL Windows integration-test binaries
+      shell: bash
+      run: node scripts/fetch-db-res.mjs --only=postgres-client
     - name: Build Windows amd64 binary
       shell: bash
       run: task build:windows
+    - name: Build Windows headless integration binary
+      shell: bash
+      run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags=headless_integration -o build/jarmaster-windows-headless-amd64.exe .
     - name: Build Windows headless seed helper
       shell: bash
       run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o build/headless-seed-project.exe ./scripts/headless-test/seed-project

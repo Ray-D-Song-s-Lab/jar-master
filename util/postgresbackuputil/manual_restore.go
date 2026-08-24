@@ -89,7 +89,7 @@ func renderRestoreShell(setID string, inputs, mappings []string, targetTime stri
 }
 
 func restoreWALDirExpr(manifest BackupManifest) string {
-	if manifest.Recovery.Manual || IsRemoteSource(manifest.Source) {
+	if manifest.Recovery.Manual || IsRemoteSource(manifest.Source) || manifest.Platform == "windows" {
 		return "\"$SET_ROOT/wal\""
 	}
 	return "\"$BUNDLE_ROOT/wal\""
@@ -119,14 +119,13 @@ func renderRestorePowerShell(setID string, inputs, mappings []string, targetTime
 		p := strings.ReplaceAll(input, "$SET_ROOT", "$SetRoot")
 		b.WriteString("$combine += '" + strings.ReplaceAll(p, "'", "''") + "'\n")
 	}
-	b.WriteString("& \"$PgBin\\pg_combinebackup.exe\" @combine\n")
-	b.WriteString("Stop-Service postgresql* -ErrorAction SilentlyContinue\nif (Test-Path \"$PgData.old\") { Remove-Item -Recurse -Force \"$PgData.old\" }\nMove-Item $PgData \"$PgData.old\"\nNew-Item -ItemType Directory -Force $PgData | Out-Null\nCopy-Item -Recurse -Force (Join-Path $Stage '*') $PgData\n")
+	b.WriteString("& \"$PgBin\\pg_combinebackup.exe\" @combine\n$ServiceName = $env:PG_SERVICE_NAME\nif ([string]::IsNullOrWhiteSpace($ServiceName)) { throw 'Set PG_SERVICE_NAME before running this script' }\nStop-Service -Name $ServiceName -ErrorAction Stop\nif (Test-Path \"$PgData.old\") { Remove-Item -Recurse -Force \"$PgData.old\" }\nMove-Item $PgData \"$PgData.old\"\nNew-Item -ItemType Directory -Force $PgData | Out-Null\nCopy-Item -Recurse -Force (Join-Path $Stage '*') $PgData\n")
 	b.WriteString("Add-Content (Join-Path $PgData 'postgresql.auto.conf') \"restore_command = 'copy `\"$WalDir\\%f`\" `\"%p`\"'\"\n")
 	if targetTime == "" {
 		b.WriteString("Add-Content (Join-Path $PgData 'postgresql.auto.conf') \"recovery_target = 'immediate'\"\n")
 	} else {
 		b.WriteString("Add-Content (Join-Path $PgData 'postgresql.auto.conf') \"recovery_target_time = '" + targetTime + "'\"\n")
 	}
-	b.WriteString("New-Item -ItemType File -Force (Join-Path $PgData 'recovery.signal') | Out-Null\nStart-Service postgresql*\n& \"$PgBin\\pg_isready.exe\" -d postgres\nWrite-Host 'PostgreSQL restore completed; inspect the service before deleting the old PGDATA.'\n")
+	b.WriteString("New-Item -ItemType File -Force (Join-Path $PgData 'recovery.signal') | Out-Null\nStart-Service -Name $ServiceName\n& \"$PgBin\\pg_isready.exe\" -d postgres\nWrite-Host 'PostgreSQL restore completed; inspect the service before deleting the old PGDATA.'\n")
 	return b.String()
 }

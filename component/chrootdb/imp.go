@@ -10,6 +10,7 @@ package chrootdb
 import (
 	"jarmaster-go/component/chrootbundle"
 	"jarmaster-go/util/configutil"
+	"runtime"
 	"strings"
 )
 
@@ -139,7 +140,21 @@ func (k Kind) InstallPath() string {
 
 // DataPath returns the configured persistent data directory.
 func (k Kind) DataPath() string {
+	if runtime.GOOS == "windows" && k.Name == Postgres.Name {
+		return strings.TrimSpace(configutil.GetDatabaseConfig(k.Section).DataPath)
+	}
 	return configutil.GetDatabaseConfig(k.Section).DataPathOrDefault(k.DefaultDataDir)
+}
+
+// EffectiveServiceName returns the configured native service for a Windows
+// PostgreSQL instance, and the fixed bundle service name everywhere else.
+func (k Kind) EffectiveServiceName() string {
+	if runtime.GOOS == "windows" && k.Name == Postgres.Name {
+		if name := strings.TrimSpace(configutil.GetDatabaseConfig(k.Section).ServiceName); name != "" {
+			return name
+		}
+	}
+	return k.ServiceName
 }
 
 // Port returns the configured port of the component.

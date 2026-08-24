@@ -56,3 +56,19 @@ func TestPostgresBackupYAMLOmitsMySQLOptions(t *testing.T) {
 		t.Fatalf("serialized PostgreSQL backup contains MySQL fields: %s", data)
 	}
 }
+
+func TestPostgresServiceNameIsPersistedOnlyForPostgres(t *testing.T) {
+	postgres := databaseSectionMapFor(PostgresSection, DatabaseConfig{DataPath: `C:\Program Files\PostgreSQL\17\data`, ServiceName: "postgresql-x64-17"})
+	if postgres["serviceName"] != "postgresql-x64-17" {
+		t.Fatalf("postgres serviceName = %v", postgres["serviceName"])
+	}
+	mysql := databaseSectionMapFor(MySQLSection, DatabaseConfig{ServiceName: "should-not-be-written"})
+	if _, ok := mysql["serviceName"]; ok {
+		t.Fatal("MySQL configuration unexpectedly serialized PostgreSQL serviceName")
+	}
+	var parsed DatabaseConfig
+	applyDatabaseSection(&parsed, map[string]interface{}{"serviceName": "postgresql-x64-17", "dataPath": `C:\data`})
+	if parsed.ServiceName != "postgresql-x64-17" || parsed.DataPath != `C:\data` {
+		t.Fatalf("parsed Windows PostgreSQL config = %+v", parsed)
+	}
+}

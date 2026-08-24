@@ -27,6 +27,7 @@ function bytes(value: number) {
 
 function ConfigForm({ status, onSaved }: { status: PostgresBackupStatus; onSaved: () => void }) {
   const toast = useToast()
+  const windows = status.platform.toLowerCase() === 'windows'
   const [form, setForm] = useState<PostgresBackupConfigInput>({
     enabled: status.enabled,
     mode: status.mode,
@@ -38,7 +39,7 @@ function ConfigForm({ status, onSaved }: { status: PostgresBackupStatus; onSaved
     stopServiceOnRestore: status.stopServiceOnRestore,
   })
   const mutation = useMutation({
-    mutationFn: () => savePostgresBackupConfig(form),
+    mutationFn: () => savePostgresBackupConfig({ ...form, stopServiceOnRestore: windows ? true : form.stopServiceOnRestore }),
     onSuccess: () => { toast.success('PostgreSQL 备份配置已保存'); onSaved() },
     onError: (error: Error) => toast.error(error.message),
   })
@@ -55,7 +56,7 @@ function ConfigForm({ status, onSaved }: { status: PostgresBackupStatus; onSaved
         <Col md={2}><Form.Label>增量间隔（分）</Form.Label><Form.Control type="number" min={5} max={60} value={form.incrementalIntervalMinutes} onChange={e => update('incrementalIntervalMinutes', Number(e.target.value))} /></Col>
         <Col md={3}><Form.Label>保留全量集</Form.Label><Form.Control type="number" min={1} value={form.retainFullSets} onChange={e => update('retainFullSets', Number(e.target.value))} /></Col>
         <Col md={5}><Form.Check className="mt-4" type="checkbox" label="启用自动备份" checked={form.enabled} onChange={e => update('enabled', e.target.checked)} /></Col>
-        <Col md={4}><Form.Check className="mt-4" type="checkbox" label={status.manualRestoreOnly ? '远程/Windows 不自动停服' : '恢复前停止 PostgreSQL 服务'} disabled={status.manualRestoreOnly} checked={form.stopServiceOnRestore} onChange={e => update('stopServiceOnRestore', e.target.checked)} /></Col>
+        <Col md={4}><Form.Check className="mt-4" type="checkbox" label={windows ? '恢复前停止受控 Windows 服务（必需）' : status.manualRestoreOnly ? '远程目标不自动停服' : '恢复前停止 PostgreSQL 服务'} disabled={windows || status.manualRestoreOnly} checked={windows ? true : form.stopServiceOnRestore} onChange={e => update('stopServiceOnRestore', e.target.checked)} /></Col>
       </Row>
       <Button className="mt-3" size="sm" type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存配置'}</Button>
     </Form>
@@ -90,7 +91,7 @@ function RestoreModal({ set, onClose, onDone }: { set: PostgresBackupSet | null;
     <Form onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
       <Modal.Header closeButton><Modal.Title as="h5">恢复 PostgreSQL 备份集</Modal.Title></Modal.Header>
       <Modal.Body>
-        {manual ? <Alert variant="info" className="small">此备份集需要手工恢复，不会操作当前 PostgreSQL 服务或清空 PGDATA。请下载恢复包并在目标机执行说明脚本。</Alert> : <Alert variant="danger" className="small">恢复会覆盖整个 PostgreSQL cluster。增量备份会先合并为 synthetic full。</Alert>}
+        {manual ? <Alert variant="info" className="small">此备份集需要手工恢复，不会操作当前 PostgreSQL 服务或清空 PGDATA。原因：{String(manual.manualRestoreReason ?? '当前目标不满足自动恢复条件')}。请下载恢复包并在目标机执行说明脚本。</Alert> : <Alert variant="danger" className="small">恢复会覆盖整个 PostgreSQL cluster。增量备份会先合并为 synthetic full，失败时自动回滚旧数据目录。</Alert>}
         {mismatch && <Alert variant="warning" className="small">备份来源与当前目标不一致：{String((mismatch.source as Record<string, unknown>)?.host ?? '')}:{String((mismatch.source as Record<string, unknown>)?.port ?? '')} → {String((mismatch.current as Record<string, unknown>)?.host ?? '')}:{String((mismatch.current as Record<string, unknown>)?.port ?? '')}。再次提交即确认继续。</Alert>}
         {manual && <Stack direction="horizontal" gap={2} className="mb-3"><Button size="sm" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载恢复包</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupInstructions(set.setID, 'restore-instructions.sh')}>下载 Shell 命令</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupInstructions(set.setID, 'restore-instructions.ps1')}>下载 PowerShell 命令</Button></Stack>}
         <Form.Group className="mb-3"><Form.Label>JarMaster 管理员密码</Form.Label><Form.Control type="password" required value={password} onChange={e => setPassword(e.target.value)} /></Form.Group>
@@ -128,6 +129,7 @@ export function PostgresBackupPanel() {
         <Stack gap={1} className="small mb-3">
           <div>模式：{status.mode} / {status.effectiveMode} · 目标：{status.remote ? '远程 TCP' : '本机'} · 目录占用：{bytes(status.dirSizeBytes)} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}</div>
           <Alert variant={status.walHealthy ? 'success' : 'danger'} className="mb-0 py-2">{status.walHealthy ? `WAL ${status.remote ? 'receiver' : 'archive'} 可用 · summary ${status.walSummaryCount} 项 · 最近归档 ${status.lastArchivedWAL || '-'}` : status.walHealthMessage || 'WAL 前置条件不满足'}</Alert>
+          {status.platform.toLowerCase() === 'windows' && <Alert variant={status.autoRestoreAvailable ? 'success' : 'info'} className="mb-0 py-2">Windows 自动恢复：{status.autoRestoreAvailable ? '已启用，目标服务和数据目录已校验' : status.autoRestoreReason || '当前仅支持手工恢复'}<br />受控服务：<code>{status.serviceName || '-'}</code> · 数据目录：<code>{status.dataPath || '-'}</code></Alert>}
         </Stack>
         <ConfigForm key={`${status.backupDir}-${status.enabled}-${status.fullIntervalDays}-${status.mode}`} status={status} onSaved={() => void client.invalidateQueries({ queryKey: ['postgres-backup-status'] })} />
         <hr />

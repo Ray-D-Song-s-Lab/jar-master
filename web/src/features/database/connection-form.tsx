@@ -12,6 +12,8 @@ interface ConnectionValues {
   password: string
   tlsMode: string
   tlsCAFile: string
+  serviceName: string
+  dataPath: string
 }
 
 export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatus }) {
@@ -25,6 +27,8 @@ export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatu
       password: '',
       tlsMode: status.tlsMode || 'disabled',
       tlsCAFile: status.tlsCAFile || '',
+      serviceName: status.serviceName || '',
+      dataPath: status.dataPath || '',
     },
   })
 
@@ -37,6 +41,9 @@ export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatu
         password: values.password,
         tlsMode: values.tlsMode,
         tlsCAFile: values.tlsCAFile.trim(),
+        ...(meta.kind === 'postgres' && status.platform.toLowerCase().startsWith('windows')
+          ? { serviceName: values.serviceName.trim(), dataPath: values.dataPath.trim() }
+          : {}),
       }),
     onSuccess: async result => {
       await queryClient.invalidateQueries({ queryKey: ['db-status', meta.kind] })
@@ -105,6 +112,35 @@ export function ConnectionForm({ meta, status }: { meta: DbMeta; status: DbStatu
             </Form.Group>
           </Col>
         </Row>
+      )}
+      {meta.kind === 'postgres' && status.platform.toLowerCase().startsWith('windows') && (
+        <>
+          <Row>
+            <Col xs={6}>
+              <Form.Group className="mb-3">
+                <Form.Label>Windows 服务名</Form.Label>
+                <Form.Control
+                  placeholder="例如 postgresql-x64-17"
+                  isInvalid={Boolean(errors.serviceName)}
+                  {...register('serviceName', { validate: value => value.includes('\\') || value.includes('/') ? '服务名不能包含路径分隔符' : true })}
+                />
+                <Form.Control.Feedback type="invalid">{errors.serviceName?.message}</Form.Control.Feedback>
+              </Form.Group>
+            </Col>
+            <Col xs={6}>
+              <Form.Group className="mb-3">
+                <Form.Label>PostgreSQL 数据目录</Form.Label>
+                <Form.Control
+                  placeholder="例如 C:\\Program Files\\PostgreSQL\\17\\data"
+                  isInvalid={Boolean(errors.dataPath)}
+                  {...register('dataPath', { validate: value => value.trim() === '' || /^[A-Za-z]:[\\/]/.test(value.trim()) ? true : '请输入 Windows 绝对路径' })}
+                />
+                <Form.Control.Feedback type="invalid">{errors.dataPath?.message}</Form.Control.Feedback>
+              </Form.Group>
+            </Col>
+          </Row>
+          <p className="text-secondary small mt-n2">仅当服务名、数据目录、连接端口和实例实际身份全部匹配时，JarMaster 才会自动恢复。</p>
+        </>
       )}
       <Row>
         <Col xs={6}>

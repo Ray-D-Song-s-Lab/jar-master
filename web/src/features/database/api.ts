@@ -88,6 +88,8 @@ export interface DbConnection {
   password: string
   tlsMode?: string
   tlsCAFile?: string
+  serviceName?: string
+  dataPath?: string
 }
 
 export const getDbStatus = (kind: DbKind) => post<DbStatus>(`api/${kind}/status`)

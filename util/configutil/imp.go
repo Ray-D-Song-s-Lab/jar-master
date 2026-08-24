@@ -323,8 +323,12 @@ type DatabaseConfig struct {
 	TLSCAFile string `yaml:"tlsCAFile,omitempty"`
 	// InstallPath is the chroot rootfs prefix, DataPath the persistent cluster
 	// directory. Both live outside the JarMaster working directory.
-	InstallPath string               `yaml:"installPath"`
-	DataPath    string               `yaml:"dataPath"`
+	InstallPath string `yaml:"installPath"`
+	DataPath    string `yaml:"dataPath"`
+	// ServiceName is used by the Windows PostgreSQL adapter. It is deliberately
+	// kept on the connection section because it identifies the controlled
+	// instance rather than a backup job.
+	ServiceName string               `yaml:"serviceName,omitempty"`
 	User        string               `yaml:"user"`
 	Password    string               `yaml:"password"`
 	Backup      DatabaseBackupConfig `yaml:"backup"`
@@ -777,6 +781,9 @@ func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 	if v, ok := data["dataPath"].(string); ok {
 		target.DataPath = v
 	}
+	if v, ok := data["serviceName"].(string); ok {
+		target.ServiceName = v
+	}
 	if v, ok := data["user"].(string); ok {
 		target.User = v
 	}
@@ -864,6 +871,9 @@ func databaseSectionMapFor(section string, cfg DatabaseConfig) map[string]interf
 		"dataPath":    cfg.DataPath,
 		"user":        cfg.User,
 		"password":    cfg.Password,
+	}
+	if section == PostgresSection && strings.TrimSpace(cfg.ServiceName) != "" {
+		m["serviceName"] = strings.TrimSpace(cfg.ServiceName)
 	}
 	if cfg.Backup != (DatabaseBackupConfig{}) || cfg.Backup.Enabled {
 		if section == PostgresSection {

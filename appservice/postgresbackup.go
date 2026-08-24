@@ -60,6 +60,10 @@ type PostgresBackupStatus struct {
 	RetainFullSets             int
 	StopServiceOnRestore       bool
 	ManualRestoreOnly          bool
+	AutoRestoreAvailable       bool
+	AutoRestoreReason          string
+	ServiceName                string
+	DataPath                   string
 }
 
 // PostgresBackupTargetMismatch is returned before a restore when the source
@@ -67,10 +71,11 @@ type PostgresBackupStatus struct {
 type PostgresBackupTargetMismatch = postgresbackuputil.BackupTargetMismatch
 
 // PostgresManualRestoreError tells the UI that the backup is valid but cannot
-// safely replace a cluster controlled by this process (remote/Windows).
+// safely replace the current target automatically.
 type PostgresManualRestoreError struct {
 	Source           postgresbackuputil.BackupSource
 	Current          postgresbackuputil.BackupSource
+	Reason           string
 	BundlePath       string
 	InstructionsPath string
 }
@@ -116,6 +121,9 @@ func SavePostgresBackupConfig(req PostgresBackupConfigRequest) error {
 	if err := cfg.ValidatePostgres(); err != nil {
 		return err
 	}
+	if postgresbackuputil.PlatformName() == "windows" && postgresbackuputil.IsLocalTarget(postgresTarget()) && !cfg.StopServiceOnRestore {
+		return errors.New("Windows PostgreSQL 自动恢复必须启用恢复前停止服务")
+	}
 	if cfg.Enabled {
 		if err := dbutil.Ping(postgresTarget()); err != nil {
 			return fmt.Errorf("PostgreSQL 不可用，无法启用备份: %w", err)
@@ -153,7 +161,20 @@ func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
 		RetainFullSets:             cfg.RetainFullSets,
 		StopServiceOnRestore:       cfg.StopServiceOnRestore,
 	}
-	status.ManualRestoreOnly = status.Remote || status.Platform == "windows"
+	if status.Platform == "windows" {
+		capability := postgresbackuputil.AutomaticRestoreCapability(postgresTarget())
+		status.ServiceName = capability.ServiceName
+		status.DataPath = capability.DataPath
+		status.AutoRestoreAvailable = capability.Available
+		status.AutoRestoreReason = capability.Reason
+		status.ManualRestoreOnly = !capability.Available
+	} else {
+		status.AutoRestoreAvailable = !status.Remote
+		status.ManualRestoreOnly = status.Remote
+		if status.Remote {
+			status.AutoRestoreReason = "远程 PostgreSQL 不允许 JarMaster 自动控制目标服务"
+		}
+	}
 	if run, err := postgresbackup.LastSuccessfulRunByType(postgresbackup.RunTypeFull); err == nil && run != nil {
 		status.LastFullAt = run.FinishedAt
 	}
@@ -243,7 +264,7 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	if err != nil {
 		return fmt.Errorf("读取 PostgreSQL 服务端版本失败: %w", err)
 	}
-	manualRestore := postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows"
+	manualRestore := postgresbackuputil.IsRemoteTarget(target)
 	set := &postgresbackup.Set{
 		SetID: setID, StartedAt: time.Now().Format(time.RFC3339), Status: postgresbackup.SetStatusActive,
 		Mode: string(configuredMode), Format: "physical", BackupDir: setRoot,
@@ -466,9 +487,25 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 		source = manifest.Source
 	}
 	current := postgresbackuputil.BackupSource{Host: target.Host, Port: target.Port, User: target.User, TLSMode: postgresbackuputil.TargetTLSMode(target.TLSMode)}
-	manual := set.ManualRestore || postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows"
-	if manifestErr == nil {
-		manual = manual || manifest.Recovery.Manual
+	manual := false
+	manualReason := ""
+	if postgresbackuputil.PlatformName() == "windows" {
+		capability := postgresbackuputil.AutomaticRestoreCapability(target)
+		if !capability.Available {
+			manual = true
+			manualReason = capability.Reason
+		} else if manifestErr != nil {
+			manual = true
+			manualReason = "备份集缺少有效 manifest，无法安全执行 Windows 自动恢复"
+		} else if sourceErr := postgresbackuputil.ValidateAutomaticRestoreSource(setRoot, target); sourceErr != nil {
+			manual = true
+			manualReason = sourceErr.Error()
+		}
+	} else {
+		manual = set.ManualRestore || postgresbackuputil.IsRemoteTarget(target)
+		if manifestErr == nil {
+			manual = manual || manifest.Recovery.Manual
+		}
 	}
 	if manual {
 		if err := postgresbackuputil.EnsureRestoreInstructions(setRoot, setID, pointInTime); err != nil {
@@ -476,6 +513,7 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 		}
 		return nil, &PostgresManualRestoreError{
 			Source: source, Current: current,
+			Reason:           manualReason,
 			BundlePath:       "/api/postgres/backup/bundle?setId=" + setID,
 			InstructionsPath: "/api/postgres/backup/download?setId=" + setID + "&path=restore-instructions.sh",
 		}, nil
@@ -747,12 +785,12 @@ func StreamPostgresBackupBundle(w io.Writer, setID string) error {
 	}
 	manifest, manifestErr := postgresbackuputil.ReadBackupManifest(root)
 	wal := filepath.Join(backupRoot, "wal")
-	if manifestErr == nil && postgresbackuputil.IsRemoteSource(manifest.Source) {
+	if manifestErr == nil && (postgresbackuputil.IsRemoteSource(manifest.Source) || manifest.Platform == "windows" || manifest.Recovery.Manual) {
 		wal = filepath.Join(root, "wal")
 	}
 	if info, statErr := os.Stat(wal); statErr == nil && info.IsDir() {
 		prefix := "wal"
-		if manifestErr == nil && postgresbackuputil.IsRemoteSource(manifest.Source) {
+		if manifestErr == nil && (postgresbackuputil.IsRemoteSource(manifest.Source) || manifest.Platform == "windows" || manifest.Recovery.Manual) {
 			prefix = filepath.Join(setID, "wal")
 		}
 		if err := addTree(wal, prefix); err != nil {

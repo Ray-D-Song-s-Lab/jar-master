@@ -4,6 +4,9 @@
 package database
 
 import (
+	"fmt"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -44,7 +47,7 @@ func StatusHandler(k chrootdb.Kind) gin.HandlerFunc {
 		result.Add("canInstall", chrootdb.CanInstall())
 		result.Add("installed", k.IsInstalled())
 		result.Add("serviceActive", k.ServiceActive())
-		result.Add("serviceName", k.ServiceName)
+		result.Add("serviceName", k.EffectiveServiceName())
 		result.Add("platform", chrootdb.PlatformName())
 		result.Add("arch", chrootdb.ArchName())
 		result.Add("target", chrootdb.TargetName())
@@ -177,6 +180,24 @@ func ConnectionSaveHandler(k chrootdb.Kind) gin.HandlerFunc {
 		// have to echo the secret back.
 		if password != "" {
 			updated.Password = password
+		}
+		if k.Name == chrootdb.Postgres.Name && runtime.GOOS == "windows" {
+			if _, present := paramMap["serviceName"]; present {
+				serviceName := strings.TrimSpace(common.GetString(paramMap, "serviceName"))
+				if strings.ContainsAny(serviceName, "/\\\r\n\x00") {
+					resultutil.ErrorResultWithMsg("PostgreSQL Windows 服务名包含非法字符").WriteJSON(c)
+					return
+				}
+				updated.ServiceName = serviceName
+			}
+			if _, present := paramMap["dataPath"]; present {
+				dataPath := strings.TrimSpace(common.GetString(paramMap, "dataPath"))
+				if dataPath != "" && !filepath.IsAbs(dataPath) {
+					resultutil.ErrorResultWithMsg(fmt.Sprintf("PostgreSQL Windows 数据目录必须是绝对路径: %s", dataPath)).WriteJSON(c)
+					return
+				}
+				updated.DataPath = dataPath
+			}
 		}
 		if err := configutil.UpdateDatabaseConnection(k.Section, updated); err != nil {
 			resultutil.ErrorResultWithMsg("保存配置失败: " + err.Error()).WriteJSON(c)

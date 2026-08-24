@@ -121,6 +121,37 @@ type PostgresTablespace struct {
 	BackupPath string
 }
 
+// PostgresInstanceInfo is the small identity surface needed before a physical
+// restore is allowed to control a local service.
+type PostgresInstanceInfo struct {
+	DataDirectory string
+	Port          string
+}
+
+// PostgreSQLInstanceInfo reads the server-reported data directory and port.
+// The caller can compare these values with its out-of-band service
+// configuration before stopping or replacing a cluster.
+func PostgreSQLInstanceInfo(target Target) (PostgresInstanceInfo, error) {
+	if target.Engine != EnginePostgres {
+		return PostgresInstanceInfo{}, errors.New("目标不是 PostgreSQL")
+	}
+	db, err := target.open()
+	if err != nil {
+		return PostgresInstanceInfo{}, err
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	var info PostgresInstanceInfo
+	if err := db.QueryRowContext(ctx, "SHOW data_directory").Scan(&info.DataDirectory); err != nil {
+		return PostgresInstanceInfo{}, err
+	}
+	if err := db.QueryRowContext(ctx, "SHOW port").Scan(&info.Port); err != nil {
+		return PostgresInstanceInfo{}, err
+	}
+	return info, nil
+}
+
 func PostgreSQLSystemIdentifier(target Target) (string, error) {
 	if target.Engine != EnginePostgres {
 		return "", errors.New("目标不是 PostgreSQL")

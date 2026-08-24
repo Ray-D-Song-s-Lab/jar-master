@@ -20,6 +20,10 @@ export interface PostgresBackupStatus {
   retainFullSets: number
   stopServiceOnRestore: boolean
   manualRestoreOnly: boolean
+  autoRestoreAvailable: boolean
+  autoRestoreReason: string
+  serviceName: string
+  dataPath: string
   walHealthy: boolean
   walHealthMessage: string
   walSummaryAvailable: boolean

@@ -40,10 +40,17 @@ jobs:
   headless-windows:
     name: Headless test on Windows 2025 (Blacksmith)
     runs-on: blacksmith-2vcpu-windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/prepare-headless-windows
       - name: Run Windows headless test
         shell: pwsh
-        run: ./scripts/headless-test/run-windows.ps1 -Binary build/jarmaster-windows-amd64.exe
+        run: ./scripts/headless-test/run-windows.ps1 -Binary build/jarmaster-windows-headless-amd64.exe
+      - name: Upload Windows headless diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-headless-diagnostics-${{ github.run_id }}
+          path: ${{ runner.temp }}/jarmaster-headless-artifacts
+          if-no-files-found: ignore

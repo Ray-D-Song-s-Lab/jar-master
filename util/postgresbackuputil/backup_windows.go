@@ -411,7 +411,3 @@ func SyncWAL(target dbutil.Target, backupDir string, logFn func(string)) error {
 	}
 	return errors.New("Windows 不自动读取 PostgreSQL 本机 WAL archive，请使用手工恢复包")
 }
-
-func RestoreBackup(dbutil.Target, string, string, []string, []dbutil.PostgresTablespace, string, bool, func(string)) error {
-	return errors.New("Windows PostgreSQL 恢复需要下载恢复包并手工执行 restore-instructions.ps1")
-}
