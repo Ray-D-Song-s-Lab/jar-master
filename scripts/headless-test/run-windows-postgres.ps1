@@ -22,6 +22,7 @@ $PostgresBackupDir = Join-Path $PostgresScratchRoot "jarmaster-postgres-backups-
 $PostgresService = "jarmaster-pg-headless-$TestId"
 $PostgresPort = Get-Random -Minimum 20000 -Maximum 40000
 $PostgresPassword = 'HeadlessPass1'
+$PitrWalSegmentBytes = [int64](16 * 1024 * 1024)
 $PostgresZip = Join-Path $Root 'resources\postgres-client\windows-amd64.zip'
 $HostsPath = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
 $RemoteHost = "pg-headless-$TestId"
@@ -366,15 +367,24 @@ function Get-PitrWalReceiverProcesses {
 
 function Wait-PitrWalSegment([string]$WalFile) {
   $path = Join-Path $script:PitrWalDir $WalFile
+  $lastSize = 0
   for ($i = 0; $i -lt 60; $i++) {
-    if (Test-Path -LiteralPath $path) { return }
+    if (Test-Path -LiteralPath $path) {
+      $file = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+      if ($null -ne $file) {
+        $lastSize = [int64]$file.Length
+        if ($lastSize -eq $PitrWalSegmentBytes) {
+          return
+        }
+      }
+    }
     if ($script:PitrWalProcess.HasExited) {
       $details = if (Test-Path $script:PitrWalErrorLog) { Get-Content -Raw $script:PitrWalErrorLog } else { 'no pg_receivewal output' }
       throw "pg_receivewal exited before receiving ${WalFile}: $details"
     }
     Start-Sleep -Seconds 1
   }
-  throw "pg_receivewal did not receive WAL segment $WalFile"
+  throw "pg_receivewal did not receive a complete WAL segment $WalFile (last size: $lastSize, expected: $PitrWalSegmentBytes)"
 }
 
 function Stop-PitrWalCapture([string]$SetRoot, [bool]$SyncToBackup = $true) {
@@ -419,7 +429,13 @@ function Stop-PitrWalCapture([string]$SetRoot, [bool]$SyncToBackup = $true) {
 
   if ($SyncToBackup) {
     $walFiles = @(Get-ChildItem -LiteralPath $script:PitrWalDir -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[0-9A-Fa-f]{24}$' })
-    Assert-True ($walFiles.Count -gt 0) 'PITR WAL capture did not produce any complete WAL segments'
+    $incompleteWalFiles = @($walFiles | Where-Object { [int64]$_.Length -ne $PitrWalSegmentBytes })
+    Assert-True ($walFiles.Count -gt 0) 'PITR WAL capture did not produce any WAL segments'
+    Assert-True ($incompleteWalFiles.Count -eq 0) (
+      'PITR WAL capture contains incomplete segments: ' +
+      (($incompleteWalFiles | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ', ') +
+      "; expected each segment to be $PitrWalSegmentBytes bytes"
+    )
     # The PITR source may already be on a new timeline after an earlier
     # restore. Keep the timeline history file together with the streamed WAL;
     # without it recovery cannot follow the source from the base backup
@@ -434,6 +450,7 @@ function Stop-PitrWalCapture([string]$SetRoot, [bool]$SyncToBackup = $true) {
     $backupWal = Join-Path $SetRoot 'wal'
     New-Item -ItemType Directory -Force -Path $backupWal | Out-Null
     foreach ($walFile in $walFiles) {
+      Write-Host ("Copying complete PITR WAL: {0} ({1} bytes)" -f $walFile.Name, $walFile.Length)
       Copy-Item -LiteralPath $walFile.FullName -Destination (Join-Path $backupWal $walFile.Name) -Force
     }
     foreach ($historyFile in $historyFiles) {
@@ -794,6 +811,11 @@ function Test-BackupsAndRestore {
     }
   }
   Assert-True (Test-Path (Join-Path $setARoot "wal\$pitrWalFile")) "PITR WAL segment was not copied into the backup set: $pitrWalFile"
+  $pitrWalPath = Join-Path $setARoot "wal\$pitrWalFile"
+  $pitrWalInfo = Get-Item -LiteralPath $pitrWalPath -Force -ErrorAction SilentlyContinue
+  Assert-True ($null -ne $pitrWalInfo -and [int64]$pitrWalInfo.Length -eq $PitrWalSegmentBytes) (
+    "PITR WAL segment is incomplete in the backup set: $pitrWalFile (size: $($pitrWalInfo.Length), expected: $PitrWalSegmentBytes)"
+  )
   Invoke-Restore $setAId $pitrTarget | Out-Null
   Wait-PostgresRecoveryComplete
   Assert-LiveData 'baseline,incremental,pitr-before'
