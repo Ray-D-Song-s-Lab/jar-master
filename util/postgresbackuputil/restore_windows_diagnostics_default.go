@@ -8,11 +8,11 @@ import "path/filepath"
 // integration binary. Release builds keep using PostgreSQL's direct COPY
 // command and do not create extra diagnostic files in PGDATA.
 func windowsRestoreCommand(_ string, walDir string) (string, error) {
-	// PostgreSQL parses backslashes as escapes inside single-quoted
-	// postgresql.auto.conf values. Forward slashes are accepted by Windows
-	// COPY and keep the archive path intact.
-	walPattern := filepath.ToSlash(filepath.Join(walDir, "%f"))
-	return "copy /Y \"" + walPattern + "\" \"%p\"", nil
+	// Keep the path native for cmd.exe's COPY builtin. Escape it only at the
+	// PostgreSQL configuration layer; PostgreSQL removes that escaping before
+	// invoking the command.
+	walPattern := filepath.Join(walDir, "%f")
+	return escapeWindowsRecoveryConfigValue("copy /Y \"" + walPattern + "\" \"%p\""), nil
 }
 
 func windowsRestoreDiagnostics(_, _, _ string) {}

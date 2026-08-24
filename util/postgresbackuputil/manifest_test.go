@@ -65,7 +65,10 @@ func TestRestoreInstructionsDoNotContainPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(ps1), `$RestoreWalDir = $WalDir -replace '\\', '/'`) {
-		t.Fatalf("Windows PowerShell restore script should normalize WAL path separators: %s", ps1)
+	if !strings.Contains(string(ps1), `$RestoreWalDir = $WalDir.Replace('\', '\\')`) {
+		t.Fatalf("Windows PowerShell restore script should escape native WAL path separators: %s", ps1)
+	}
+	if !strings.Contains(string(ps1), `$RestoreWalDir\\%f`) {
+		t.Fatalf("Windows PowerShell restore command should preserve native WAL path separators: %s", ps1)
 	}
 }

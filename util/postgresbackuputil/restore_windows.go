@@ -379,6 +379,14 @@ func writeWindowsRecoveryConfig(dataPath, walDir, targetTime string) error {
 	return os.WriteFile(filepath.Join(dataPath, "postgresql.auto.conf"), []byte(content), 0600)
 }
 
+// escapeWindowsRecoveryConfigValue escapes a command for a single-quoted
+// PostgreSQL configuration value. PostgreSQL consumes this layer before
+// passing the command to cmd.exe, which must receive native Windows paths.
+func escapeWindowsRecoveryConfigValue(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	return strings.ReplaceAll(value, `'`, `''`)
+}
+
 func normalizeWindowsRecoveryTarget(value string) (string, error) {
 	if strings.TrimSpace(value) == "" {
 		return "", nil
