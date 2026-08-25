@@ -9,6 +9,7 @@ import { BindingsTab } from './bindings-tab.tsx'
 import { ExchangesTab } from './exchanges-tab.tsx'
 import { OverviewTab } from './overview-tab.tsx'
 import { QueuesTab } from './queues-tab.tsx'
+import { RabbitmqInstallAction } from './rabbitmq-install-action.tsx'
 
 function CredentialsModal({ status, onClose }: { status: RabbitmqStatus; onClose: () => void }) {
   const credentialsQuery = useQuery({ queryKey: ['rabbitmq-credentials'], queryFn: getRabbitmqCredentials })
@@ -93,6 +94,17 @@ export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
             ? <Badge bg="primary">延时插件已启用</Badge>
             : <Badge bg="secondary">延时插件未启用</Badge>}
           <Button size="sm" variant="outline-secondary" onClick={() => setCredentialsOpen(true)}>查看凭据</Button>
+          {status.installed && status.canInstall && (
+            <RabbitmqInstallAction
+              status={status}
+              buttonLabel="重新安装"
+              submitLabel="重新安装 RabbitMQ"
+              pendingLabel="重装中，冷启动约 3–4 分钟…"
+              successMessage="RabbitMQ 重装成功"
+              buttonSize="sm"
+              className="d-flex flex-column align-items-end"
+            />
+          )}
         </Stack>
       </Stack>
 

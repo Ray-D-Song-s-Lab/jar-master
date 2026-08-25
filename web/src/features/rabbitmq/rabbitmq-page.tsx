@@ -1,14 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Badge, Button, Card, Stack } from 'react-bootstrap'
-import { useState } from 'react'
-import { ApiError } from '../../api/error.ts'
+import { useQuery } from '@tanstack/react-query'
+import { Alert, Badge, Card, Stack } from 'react-bootstrap'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
-import { useToast } from '../shared/use-toast.ts'
-import { getRabbitmqStatus, installRabbitmq } from './api.ts'
+import { getRabbitmqStatus } from './api.ts'
 import type { RabbitmqStatus } from './api.ts'
-import { RabbitmqInstallModal } from './rabbitmq-install-modal.tsx'
-import type { RabbitmqInstallOptions } from './rabbitmq-install-modal.tsx'
-import { InstallOptionsModal } from '../shared/install-options-modal.tsx'
+import { RabbitmqInstallAction } from './rabbitmq-install-action.tsx'
 import { ConnectionForm } from './connection-form.tsx'
 import { ManagementConsole } from './management-console.tsx'
 
@@ -22,79 +17,6 @@ function StatusTags({ status }: { status: RabbitmqStatus }) {
       <div><span className="text-secondary">平台：</span>{status.target ?? status.platform ?? '-'}</div>
       <div><span className="text-secondary">安装路径：</span>{status.installPath ?? '-'}</div>
     </Stack>
-  )
-}
-
-function InstallPanel({
-  status,
-  buttonLabel,
-  pendingLabel,
-  onSuccessMessage,
-}: {
-  status: RabbitmqStatus
-  buttonLabel: string
-  pendingLabel: string
-  onSuccessMessage: string
-}) {
-  const [installOutput, setInstallOutput] = useState('')
-  const [lastProgress, setLastProgress] = useState('')
-  const [optionsOpen, setOptionsOpen] = useState(false)
-  const toast = useToast()
-  const queryClient = useQueryClient()
-
-  const installMutation = useMutation({
-    mutationFn: (options: RabbitmqInstallOptions) =>
-      installRabbitmq(options, line => {
-        setLastProgress(line)
-        setInstallOutput(current => `${current}${line}\n`)
-      }),
-    onMutate: () => {
-      setInstallOutput('')
-      setLastProgress('')
-    },
-    onSuccess: async () => {
-      void queryClient.invalidateQueries({ queryKey: ['rabbitmq-status'] })
-      toast.success(onSuccessMessage)
-    },
-    onError: (error: ApiError | Error) => {
-      setInstallOutput(typeof (error as ApiError).data?.output === 'string' ? (error as ApiError).data!.output as string : '')
-      if (error.name === 'AbortError') {
-        void queryClient.invalidateQueries({ queryKey: ['rabbitmq-status'] })
-        return
-      }
-      toast.error(error.message)
-    },
-  })
-
-  return (
-    <>
-      <Button
-        className="w-100"
-        title={status.canInstall ? undefined : `当前系统（${status.target}）不支持自动安装`}
-        disabled={!status.canInstall || installMutation.isPending}
-        onClick={() => setOptionsOpen(true)}
-      >
-        {installMutation.isPending ? pendingLabel : buttonLabel}
-      </Button>
-      {status.target === 'linux-amd64' ? <RabbitmqInstallModal
-        show={optionsOpen}
-        status={status}
-        onCancel={() => setOptionsOpen(false)}
-        onSubmit={options => {
-          setOptionsOpen(false)
-          installMutation.mutate(options)
-        }}
-      /> : <InstallOptionsModal show={optionsOpen} title={buttonLabel} currentPath={status.installPath} defaultPath={status.defaultInstallPath} submitLabel={buttonLabel} passwordHint="将写入 rabbitmq.conf 的 default_user / default_pass；留空则沿用 guest。" onCancel={() => setOptionsOpen(false)} onSubmit={options => { setOptionsOpen(false); installMutation.mutate(options) }} />}
-      {installMutation.isPending && lastProgress && (
-        <p className="text-secondary text-center small mt-2 mb-0">{lastProgress}</p>
-      )}
-      {installOutput && (
-        <div className="mt-3">
-          <div className="text-secondary small">安装日志</div>
-          <pre className="mt-2 overflow-auto rounded bg-light p-3 small" style={{ maxHeight: 240 }}>{installOutput}</pre>
-        </div>
-      )}
-    </>
   )
 }
 
@@ -115,15 +37,23 @@ function UnavailablePanel({ status }: { status: RabbitmqStatus }) {
           <div className="text-center text-secondary my-3"><span className="px-2 bg-white">或</span><hr className="mt-n3" /></div>
           <p className="text-secondary text-center small">
             {status.installed
-              ? `本地已安装组件（${status.target ?? status.platform}），可重新安装并启动`
+              ? status.canInstall
+                ? `本地已安装组件（${status.target ?? status.platform}），可重新安装并启动`
+                : `本地已安装组件（${status.target ?? status.platform}），当前平台不支持自动重装`
               : `可尝试自动安装（${status.target ?? status.platform}，冷启动约 3–4 分钟）`}
           </p>
-          <InstallPanel
-            status={status}
-            buttonLabel="安装 RabbitMQ（含延时插件）"
-            pendingLabel="安装中，冷启动约 3–4 分钟…"
-            onSuccessMessage="RabbitMQ 安装成功"
-          />
+          {(!status.installed || status.canInstall) && (
+            <RabbitmqInstallAction
+              status={status}
+              buttonLabel={status.installed ? '重新安装 RabbitMQ' : '安装 RabbitMQ（含延时插件）'}
+              submitLabel={status.installed ? '重新安装 RabbitMQ' : '安装 RabbitMQ'}
+              pendingLabel={status.installed ? '重装中，冷启动约 3–4 分钟…' : '安装中，冷启动约 3–4 分钟…'}
+              successMessage={status.installed ? 'RabbitMQ 重装成功' : 'RabbitMQ 安装成功'}
+              buttonVariant="primary"
+              buttonClassName="w-100"
+              className="w-100"
+            />
+          )}
         </Card.Body>
       </Card>
     </div>
@@ -155,6 +85,20 @@ function ManagementUnavailablePanel({ status }: { status: RabbitmqStatus }) {
           <div className="mt-4">
             <ConnectionForm status={status} />
           </div>
+          {status.installed && status.canInstall && (
+            <div className="mt-4">
+              <RabbitmqInstallAction
+                status={status}
+                buttonLabel="重新安装 RabbitMQ"
+                submitLabel="重新安装 RabbitMQ"
+                pendingLabel="重装中，冷启动约 3–4 分钟…"
+                successMessage="RabbitMQ 重装成功"
+                buttonVariant="primary"
+                buttonClassName="w-100"
+                className="w-100"
+              />
+            </div>
+          )}
         </Card.Body>
       </Card>
     </div>
