@@ -14,6 +14,7 @@ export interface RedisStatus {
   available: boolean
   host: string
   port: string
+  bindAddress?: string
   user?: string
   installer: RedisInstaller
   canInstall: boolean
@@ -43,7 +44,7 @@ export interface RedisInstallOptions {
   installPath: string
   dataPath: string
   port: string
-  /** 绑定地址，留空使用 127.0.0.1 */
+  /** 绑定地址，留空使用 0.0.0.0 */
   listen: string
   /** 留空表示沿用安装脚本生成的随机密码 */
   password: string

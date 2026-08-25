@@ -236,10 +236,18 @@ func writeRedisConf(cfg configutil.RedisConfig, log *strings.Builder) error {
 		return err
 	}
 	confFile := confPath()
+	bindAddress := strings.TrimSpace(cfg.BindAddress)
+	if bindAddress == "" {
+		bindAddress = configutil.DefaultRedisBindAddress
+	}
+	if err := configutil.ValidateBindAddress(bindAddress); err != nil {
+		return err
+	}
 	daemonize := "yes"
 	if runtime.GOOS == "windows" {
 		daemonize = "no"
 	}
+	cfg.BindAddress = bindAddress
 	content := renderRedisConf(port, filepath.ToSlash(dataDir), daemonize, cfg)
 	if err := fileutil.WriteFileManage(confFile, content); err != nil {
 		return fmt.Errorf("写入 redis.conf 失败: %w", err)
@@ -251,14 +259,18 @@ func writeRedisConf(cfg configutil.RedisConfig, log *strings.Builder) error {
 }
 
 func renderRedisConf(port, dataDir, daemonize string, cfg configutil.RedisConfig) string {
-	return fmt.Sprintf(`bind 127.0.0.1
+	bindAddress := strings.TrimSpace(cfg.BindAddress)
+	if bindAddress == "" {
+		bindAddress = configutil.DefaultRedisBindAddress
+	}
+	return fmt.Sprintf(`bind %s
 port %s
 dir %s
 daemonize %s
 pidfile %s
 appendonly yes
 appendfsync everysec
-%s`, port, filepath.ToSlash(dataDir), daemonize, filepath.ToSlash(filepath.Join(dataDir, "redis.pid")), authDirectives(cfg))
+%s`, bindAddress, port, filepath.ToSlash(dataDir), daemonize, filepath.ToSlash(filepath.Join(dataDir, "redis.pid")), authDirectives(cfg))
 }
 
 // authDirectives renders the authentication part of redis.conf. An empty

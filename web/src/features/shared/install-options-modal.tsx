@@ -7,6 +7,7 @@ export interface InstallOptions {
   installPath: string
   user: string
   password: string
+  listen?: string
 }
 
 export function InstallOptionsModal({
@@ -15,6 +16,9 @@ export function InstallOptionsModal({
   currentPath,
   defaultPath,
   passwordHint,
+  showBindAddress = false,
+  bindAddress,
+  bindAddressHint,
   requirePasswordWithUser = false,
   submitLabel,
   onCancel,
@@ -27,13 +31,19 @@ export function InstallOptionsModal({
   /** 组件的默认安装路径，作为清空后的 placeholder */
   defaultPath?: string
   passwordHint: string
+  /** Show a service bind address field for installers that support it. */
+  showBindAddress?: boolean
+  /** Current or default bind address shown by the optional field. */
+  bindAddress?: string
+  /** Explanation shown below the optional bind address field. */
+  bindAddressHint?: string
   /** Redis 的 ACL 用户必须带密码，RabbitMQ 则可以只留默认 guest */
   requirePasswordWithUser?: boolean
   submitLabel: string
   onCancel: () => void
   onSubmit: (options: InstallOptions) => void
 }) {
-  const blank = { installPath: currentPath ?? '', user: '', password: '' }
+  const blank = { installPath: currentPath ?? '', user: '', password: '', listen: bindAddress ?? '' }
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<InstallOptions>({
     defaultValues: blank,
   })
@@ -44,7 +54,7 @@ export function InstallOptionsModal({
   useEffect(() => {
     if (show) reset(blank)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, currentPath])
+  }, [show, currentPath, bindAddress])
 
   const close = () => {
     reset(blank)
@@ -59,6 +69,7 @@ export function InstallOptionsModal({
             installPath: values.installPath.trim(),
             user: values.user.trim(),
             password: values.password,
+            ...(showBindAddress ? { listen: values.listen?.trim() } : {}),
           })
           reset(blank)
         })}
@@ -79,6 +90,23 @@ export function InstallOptionsModal({
               留空则安装到默认位置。路径只能包含 ASCII 字符，且不能含空格。
             </Form.Text>
           </Form.Group>
+          {showBindAddress && (
+            <Form.Group className="mb-3">
+              <Form.Label>绑定地址</Form.Label>
+              <Form.Control
+                placeholder="0.0.0.0"
+                isInvalid={Boolean(errors.listen)}
+                {...register('listen', {
+                  validate: value => !value?.trim() || /^[a-zA-Z0-9.:_ -]+$/.test(value.trim())
+                    || '绑定地址只能包含字母、数字与 . : _ - 字符，多个地址用空格分隔',
+                })}
+              />
+              <Form.Control.Feedback type="invalid">{errors.listen?.message}</Form.Control.Feedback>
+              <Form.Text className="text-secondary">
+                {bindAddressHint ?? '默认监听所有网卡；如只需本机访问可填写 127.0.0.1。'}
+              </Form.Text>
+            </Form.Group>
+          )}
           <Form.Group className="mb-3">
             <Form.Label>用户名</Form.Label>
             <Form.Control autoComplete="off" placeholder="留空使用默认账号" {...register('user')} />

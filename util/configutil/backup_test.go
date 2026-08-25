@@ -72,3 +72,19 @@ func TestPostgresServiceNameIsPersistedOnlyForPostgres(t *testing.T) {
 		t.Fatalf("parsed Windows PostgreSQL config = %+v", parsed)
 	}
 }
+
+func TestRedisBindAddressIsPersistedOnlyForRedis(t *testing.T) {
+	redis := databaseSectionMapFor(RedisSection, DatabaseConfig{BindAddress: "0.0.0.0"})
+	if redis["bindAddress"] != "0.0.0.0" {
+		t.Fatalf("Redis bindAddress = %v", redis["bindAddress"])
+	}
+	mysql := databaseSectionMapFor(MySQLSection, DatabaseConfig{BindAddress: "127.0.0.1"})
+	if _, ok := mysql["bindAddress"]; ok {
+		t.Fatal("MySQL configuration unexpectedly serialized Redis bindAddress")
+	}
+	var parsed DatabaseConfig
+	applyDatabaseSection(&parsed, map[string]interface{}{"bindAddress": "127.0.0.1"})
+	if parsed.BindAddress != "127.0.0.1" {
+		t.Fatalf("parsed Redis bindAddress = %q", parsed.BindAddress)
+	}
+}

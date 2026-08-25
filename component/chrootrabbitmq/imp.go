@@ -22,7 +22,7 @@ const (
 	CredentialsPath       = "/etc/chroot-rabbitmq/credentials"
 	DefaultPort           = "5672"
 	DefaultManagementPort = "15672"
-	DefaultBindAddress    = "127.0.0.1"
+	DefaultBindAddress    = "0.0.0.0"
 	DefaultUser           = "admin"
 )
 

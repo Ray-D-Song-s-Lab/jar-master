@@ -30,7 +30,7 @@ export function RedisInstallModal({
     installPath: status.installPath ?? '',
     dataPath: status.dataPath ?? '',
     port: status.port || '6379',
-    listen: '',
+    listen: status.bindAddress || '0.0.0.0',
     password: '',
   }
   const { register, handleSubmit, reset, formState: { errors } } = useForm<RedisInstallOptions>({
@@ -108,7 +108,7 @@ export function RedisInstallModal({
           <Form.Group className="mb-3">
             <Form.Label>绑定地址</Form.Label>
             <Form.Control
-              placeholder="127.0.0.1"
+              placeholder="0.0.0.0"
               isInvalid={Boolean(errors.listen)}
               {...register('listen', {
                 validate: value => {
@@ -120,7 +120,7 @@ export function RedisInstallModal({
             />
             <Form.Control.Feedback type="invalid">{errors.listen?.message}</Form.Control.Feedback>
             <Form.Text className="text-secondary">
-              写入 redis.conf 的 bind，默认只监听本机。改成 0.0.0.0 会对外网开放，务必配合防火墙。
+              写入 redis.conf 的 bind，默认监听所有网卡；如只需本机访问可填写 127.0.0.1，生产环境务必配合防火墙。
             </Form.Text>
           </Form.Group>
           <Form.Group className="mb-3">

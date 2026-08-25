@@ -226,6 +226,10 @@ func InstallRedis(request RedisRequest, progress Progress) (Result, error) {
 	if strings.TrimSpace(request.User) != "" && request.Password == "" {
 		return Result{}, errors.New("指定 Redis 用户名时必须同时设置密码")
 	}
+	bindAddress, err := resolveRedisBindAddress(request.Listen, cfg.BindAddress)
+	if err != nil {
+		return Result{}, err
+	}
 	if port := strings.TrimSpace(request.Port); port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil || n < 1 || n > 65535 {
@@ -234,6 +238,7 @@ func InstallRedis(request RedisRequest, progress Progress) (Result, error) {
 		cfg.Port = port
 	}
 	cfg.InstallPath = path
+	cfg.BindAddress = bindAddress
 	cfg.User = first(request.User, cfg.User)
 	if request.Password != "" {
 		cfg.Password = request.Password
@@ -267,8 +272,11 @@ func InstallRedis(request RedisRequest, progress Progress) (Result, error) {
 
 func installChrootRedis(request RedisRequest, progress Progress) (Result, error) {
 	cfg := configutil.GetRedisConfig()
-	path, data, port, listen := first(request.InstallPath, cfg.InstallPath), first(request.DataPath, cfg.DataPath), first(request.Port, cfg.Port), strings.TrimSpace(request.Listen)
-	var err error
+	path, data, port := first(request.InstallPath, cfg.InstallPath), first(request.DataPath, cfg.DataPath), first(request.Port, cfg.Port)
+	listen, err := resolveRedisBindAddress(request.Listen, cfg.BindAddress)
+	if err != nil {
+		return Result{}, err
+	}
 	if path != "" {
 		path, err = pathutil.ValidateInstallPath("Redis ", path)
 		if err != nil {
@@ -288,17 +296,13 @@ func installChrootRedis(request RedisRequest, progress Progress) (Result, error)
 	if err != nil || n < 1 || n > 65535 {
 		return Result{}, errors.New("端口必须是 1-65535 之间的数字")
 	}
-	for _, r := range listen {
-		if !(r == '.' || r == ':' || r == '_' || r == '-' || r == ' ' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return Result{}, errors.New("绑定地址只能包含字母、数字与 . : _ - 字符，多个地址用空格分隔")
-		}
-	}
 	if request.Password != "" {
 		if err := chrootredis.ValidatePassword(request.Password); err != nil {
 			return Result{}, err
 		}
 	}
-	if err := configutil.UpdateDatabaseInstall(configutil.RedisSection, path, data, port); err != nil {
+	cfg.InstallPath, cfg.DataPath, cfg.Port, cfg.BindAddress = path, data, port, listen
+	if err := configutil.UpdateDatabaseConnection(configutil.RedisSection, cfg); err != nil {
 		return Result{}, fmt.Errorf("保存安装配置失败: %w", err)
 	}
 	var output strings.Builder
@@ -333,6 +337,17 @@ func installChrootRedis(request RedisRequest, progress Progress) (Result, error)
 		return result, errors.New("安装完成但连接失败，请查看安装日志")
 	}
 	return result, nil
+}
+
+func resolveRedisBindAddress(request, configured string) (string, error) {
+	bindAddress := first(request, configured)
+	if bindAddress == "" {
+		bindAddress = configutil.DefaultRedisBindAddress
+	}
+	if err := configutil.ValidateBindAddress(bindAddress); err != nil {
+		return "", err
+	}
+	return bindAddress, nil
 }
 
 func first(value, fallback string) string {

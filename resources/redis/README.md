@@ -19,7 +19,7 @@ task fetch-db-res -- --only=redis
 
 包内是完整的 Debian 12 rootfs，Redis 通过 chroot 运行，因此不依赖宿主机的 glibc 与 OpenSSL 版本——这正是替换旧 zip 包的原因：旧包直接从官方 Docker 镜像提取 `redis-server`，要求宿主 glibc ≥ 2.38，Ubuntu 22.04、Debian 12、RHEL 8/9 都跑不起来。
 
-安装由包内 `install.sh` 完成，默认落到 `/opt/chroot-redis`（rootfs）、`/var/lib/chroot-redis/data`（数据）、`/etc/chroot-redis/conf`（配置）、`/etc/chroot-redis/credentials`（凭据），注册的 systemd 单元是 `chroot-redis`。JarMaster 默认传 `--bind 127.0.0.1`，与旧安装保持一致；v0.1.5 起可选初始密码通过环境变量 `CHROOT_REDIS_PASSWORD` 传入。
+安装由包内 `install.sh` 完成，默认落到 `/opt/chroot-redis`（rootfs）、`/var/lib/chroot-redis/data`（数据）、`/etc/chroot-redis/conf`（配置）、`/etc/chroot-redis/credentials`（凭据），注册的 systemd 单元是 `chroot-redis`。JarMaster 默认传 `--bind 0.0.0.0`，也可在安装时指定更窄的绑定地址；v0.1.5 起可选初始密码通过环境变量 `CHROOT_REDIS_PASSWORD` 传入。默认对外监听时必须配合防火墙限制来源地址。
 
 ## Windows：msys2 构建
 

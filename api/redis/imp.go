@@ -85,6 +85,11 @@ func StatusHandler(c *gin.Context) {
 	result.Add("host", cfg.Host)
 	result.Add("port", cfg.Port)
 	result.Add("user", cfg.User)
+	bindAddress := strings.TrimSpace(cfg.BindAddress)
+	if bindAddress == "" {
+		bindAddress = configutil.DefaultRedisBindAddress
+	}
+	result.Add("bindAddress", bindAddress)
 	result.Add("installer", installerName())
 	result.Add("target", targetName())
 

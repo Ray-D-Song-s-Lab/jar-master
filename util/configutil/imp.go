@@ -36,10 +36,13 @@ type JarMasterConfig struct {
 	SessionTTLHours  int    `yaml:"sessionTTLHours"`
 }
 
-// RedisConfig has the same shape as the other chroot-packaged components:
-// Redis on Linux is installed from the same kind of bundle, and the Windows
-// installer only ever uses the subset that existed before.
+// RedisConfig has the same shape as the other chroot-packaged components.
+// BindAddress is serialized only for Redis, because Redis installers on both
+// platforms need the same listener override while MySQL/PostgreSQL use their
+// engine-specific listen fields.
 type RedisConfig = DatabaseConfig
+
+const DefaultRedisBindAddress = "0.0.0.0"
 
 type RabbitMQConfig struct {
 	Open           bool   `yaml:"open"`
@@ -312,6 +315,22 @@ func ValidateDatabaseTLS(label, mode, caFile string) error {
 	return nil
 }
 
+// ValidateBindAddress validates the address list accepted by the Redis
+// installer. Redis allows one or more addresses separated by spaces; the
+// value is written directly into redis.conf, so reject every other character.
+func ValidateBindAddress(value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return fmt.Errorf("绑定地址不能为空")
+	}
+	for _, r := range value {
+		if !(r == '.' || r == ':' || r == '_' || r == '-' || r == ' ' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return fmt.Errorf("绑定地址只能包含字母、数字与 . : _ - 字符，多个地址用空格分隔")
+		}
+	}
+	return nil
+}
+
 // DatabaseConfig describes a chroot-packaged database component. MySQL and
 // PostgreSQL are installed by the same machinery and only differ in defaults,
 // so they share one shape.
@@ -325,6 +344,7 @@ type DatabaseConfig struct {
 	// directory. Both live outside the JarMaster working directory.
 	InstallPath string `yaml:"installPath"`
 	DataPath    string `yaml:"dataPath"`
+	BindAddress string `yaml:"bindAddress,omitempty"`
 	// ServiceName is used by the Windows PostgreSQL adapter. It is deliberately
 	// kept on the connection section because it identifies the controlled
 	// instance rather than a backup job.
@@ -781,6 +801,9 @@ func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 	if v, ok := data["dataPath"].(string); ok {
 		target.DataPath = v
 	}
+	if v, ok := data["bindAddress"].(string); ok {
+		target.BindAddress = v
+	}
 	if v, ok := data["serviceName"].(string); ok {
 		target.ServiceName = v
 	}
@@ -871,6 +894,9 @@ func databaseSectionMapFor(section string, cfg DatabaseConfig) map[string]interf
 		"dataPath":    cfg.DataPath,
 		"user":        cfg.User,
 		"password":    cfg.Password,
+	}
+	if section == RedisSection && strings.TrimSpace(cfg.BindAddress) != "" {
+		m["bindAddress"] = strings.TrimSpace(cfg.BindAddress)
 	}
 	if section == PostgresSection && strings.TrimSpace(cfg.ServiceName) != "" {
 		m["serviceName"] = strings.TrimSpace(cfg.ServiceName)

@@ -16,10 +16,8 @@ func TestKindMatchesUpstreamContract(t *testing.T) {
 	if Kind.ListenFlag != "--bind" || Kind.ConfDirFlag != "--conf-dir" {
 		t.Errorf("flags = %q/%q, want --bind/--conf-dir", Kind.ListenFlag, Kind.ConfDirFlag)
 	}
-	// Upstream defaults to 0.0.0.0; JarMaster keeps the loopback default the
-	// previous installer used so an upgrade cannot expose the instance.
-	if Kind.ListenDefault != "127.0.0.1" {
-		t.Errorf("listen default = %q, want 127.0.0.1", Kind.ListenDefault)
+	if Kind.ListenDefault != "0.0.0.0" {
+		t.Errorf("listen default = %q, want 0.0.0.0", Kind.ListenDefault)
 	}
 	if Kind.CredUserKey != "" || Kind.CredPasswordKey != "REDIS_PASSWORD" {
 		t.Errorf("credential keys = %q/%q, want only REDIS_PASSWORD", Kind.CredUserKey, Kind.CredPasswordKey)

@@ -15,9 +15,8 @@ import (
 
 // Kind describes the chroot-redis bundle.
 //
-// ListenDefault stays on loopback although upstream defaults to 0.0.0.0: the
-// zip installer this replaces wrote "bind 127.0.0.1", and an upgrade must not
-// silently expose an existing instance to the network.
+// ListenDefault matches the upstream package default. Operators can still
+// provide a narrower bind value through the install request.
 var Kind = chrootdb.Kind{
 	Bundle: chrootbundle.Bundle{
 		Name:             "redis",
@@ -32,7 +31,7 @@ var Kind = chrootdb.Kind{
 	DefaultPort:     "6379",
 	DefaultUser:     "default",
 	ListenFlag:      "--bind",
-	ListenDefault:   "127.0.0.1",
+	ListenDefault:   configutil.DefaultRedisBindAddress,
 	ConfDirFlag:     "--conf-dir",
 	DefaultConfDir:  "/etc/chroot-redis/conf",
 	RootfsProbe:     "usr/bin/redis-server",

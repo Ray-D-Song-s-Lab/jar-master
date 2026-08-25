@@ -13,7 +13,7 @@ const COMPONENTS = [
   { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.11', label: 'PostgreSQL' },
   { name: 'redis', repo: 'Ray-D-Song/chroot-redis', tag: 'v0.1.5', label: 'Redis' },
   { name: 'nginx', repo: 'Ray-D-Song/chroot-nginx', tag: 'v0.1.0', label: 'Nginx' },
-  { name: 'rabbitmq', repo: 'Ray-D-Song/chroot-rabbitmq', tag: 'v0.1.2', label: 'RabbitMQ' },
+  { name: 'rabbitmq', repo: 'Ray-D-Song/chroot-rabbitmq', tag: 'v0.1.3', label: 'RabbitMQ' },
 ]
 
 // nginx.org 只发布 PGP 签名，没有 SHA256SUMS，所以校验值写死在这里；

@@ -19,6 +19,9 @@ func TestDefaultsAndBundleContract(t *testing.T) {
 	if o.InstallPath != DefaultPrefix || o.Port != DefaultPort || o.ManagementPort != DefaultManagementPort || o.BindAddress != DefaultBindAddress {
 		t.Fatalf("defaults = %#v", o)
 	}
+	if DefaultBindAddress != "0.0.0.0" {
+		t.Fatalf("default bind address = %q, want 0.0.0.0", DefaultBindAddress)
+	}
 }
 
 func TestInstallArgsAndCredentials(t *testing.T) {

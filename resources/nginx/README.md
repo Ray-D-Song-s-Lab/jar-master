@@ -31,6 +31,8 @@ task fetch-db-res -- --only=nginx
 
 注册的 systemd 单元是 `chroot-nginx`，其 `ExecReload` 会先在一次性 mount namespace 里跑 `nginx -t`，配置有错就拒绝重载而不会弄挂正在运行的 master。rootfs 里的 `/etc/nginx/nginx.conf` 属于发行包，每次安装都会重写，所有自定义配置都写进 `conf.d`。
 
+默认站点使用不带主机地址的 `listen PORT;`，即监听所有 IPv4 网卡。若只需本机访问，请在站点配置中明确写入 `listen 127.0.0.1:PORT;`，并通过防火墙限制对外访问。
+
 master 进程在 chroot 内以 root 运行、worker 降权到 `chroot-nginx` 用户：绑定 80/443 需要 `CAP_NET_BIND_SERVICE`，而 CentOS 7 的 3.10 内核没有 ambient capabilities。
 
 ## Windows：nginx.org 官方构建

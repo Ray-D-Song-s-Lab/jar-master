@@ -70,6 +70,8 @@ func (p *Program) Stop(s service.Service) error {
 func (p *Program) run() {
 	port := configutil.GetConfigValue("port")
 	p.httpServer = &http.Server{
+		// An empty host in :port is the wildcard listener. Keep JarMaster
+		// reachable on every interface; component client hosts remain separate.
 		Addr:    ":" + port,
 		Handler: p.Engine,
 	}

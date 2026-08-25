@@ -35,6 +35,8 @@ task build-rabbitmq-res:windows
 
 Windows zip 被 `.gitignore` 忽略，需本地构建。
 
+Linux chroot 安装默认让 AMQP 监听所有网卡（`0.0.0.0`）；如只需本机访问，可在安装界面将绑定地址改为 `127.0.0.1`，生产环境必须配合防火墙限制来源。
+
 ## 按目标嵌入
 
 使用 `task build:windows` 时会校验 `resources/rabbitmq/windows-amd64.zip` 并在 `go build` 前生成 `resources/embed/`。Linux amd64 构建则嵌入已校验的 `linux-amd64.tar.gz`；linux-arm64 不提供内置 RabbitMQ 自动安装。

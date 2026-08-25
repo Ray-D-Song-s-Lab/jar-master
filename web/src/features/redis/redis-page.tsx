@@ -148,6 +148,9 @@ function InstallPanel({ status }: { status: RedisStatus }) {
           submitLabel="开始安装"
           requirePasswordWithUser
           passwordHint="将写入 redis.conf 的 requirepass；填写用户名时还会额外创建同密码的 ACL 用户。"
+          showBindAddress
+          bindAddress={status.bindAddress || '0.0.0.0'}
+          bindAddressHint="默认监听所有网卡；如只需本机访问可填写 127.0.0.1，生产环境务必配合防火墙。"
           onCancel={() => setOptionsOpen(false)}
           onSubmit={options => {
             setOptionsOpen(false)
