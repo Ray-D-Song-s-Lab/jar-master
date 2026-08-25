@@ -134,6 +134,22 @@ func TestOverviewCombinesNodes(t *testing.T) {
 	}
 }
 
+func TestVHostCreateAndDelete(t *testing.T) {
+	router, broker := newTestRouter(t, map[string]string{
+		"/api/vhosts/%2Fdev": `{}`,
+	})
+
+	callAPI(t, router, "/api/rabbitmq/vhosts/save", `{"name":"/dev","description":"Development"}`)
+	if !broker.sawRequest("PUT /api/vhosts/%2Fdev") {
+		t.Errorf("requests = %v, want a virtual-host create request", broker.requests)
+	}
+
+	callAPI(t, router, "/api/rabbitmq/vhosts/delete", `{"name":"/dev"}`)
+	if !broker.sawRequest("DELETE /api/vhosts/%2Fdev") {
+		t.Errorf("requests = %v, want a virtual-host delete request", broker.requests)
+	}
+}
+
 func TestPublishReportsRouting(t *testing.T) {
 	router, broker := newTestRouter(t, map[string]string{
 		"/api/exchanges/%2F//publish": `{"routed":true}`,

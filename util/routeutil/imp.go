@@ -197,9 +197,11 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/rabbitmq/credentials", rabbitmq.CredentialsHandler)
 	r.POST(contextpath+"/api/rabbitmq/connection/save", rabbitmq.ConnectionSaveHandler)
 
-	// ========== RabbitMQ 管理接口（15端点） ==========
+	// ========== RabbitMQ 管理接口（17端点） ==========
 	r.POST(contextpath+"/api/rabbitmq/overview", rabbitmq.OverviewHandler)
 	r.POST(contextpath+"/api/rabbitmq/vhosts", rabbitmq.VHostListHandler)
+	r.POST(contextpath+"/api/rabbitmq/vhosts/save", rabbitmq.VHostSaveHandler)
+	r.POST(contextpath+"/api/rabbitmq/vhosts/delete", rabbitmq.VHostDeleteHandler)
 	r.POST(contextpath+"/api/rabbitmq/queues/list", rabbitmq.QueueListHandler)
 	r.POST(contextpath+"/api/rabbitmq/queues/detail", rabbitmq.QueueDetailHandler)
 	r.POST(contextpath+"/api/rabbitmq/queues/save", rabbitmq.QueueSaveHandler)

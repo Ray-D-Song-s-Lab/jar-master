@@ -105,6 +105,40 @@ func VHostListHandler(c *gin.Context) {
 	result.WriteJSON(c)
 }
 
+// VHostSaveHandler POST /api/rabbitmq/vhosts/save
+func VHostSaveHandler(c *gin.Context) {
+	if !ensureManagement(c) {
+		return
+	}
+	paramMap := resultutil.GetParamMap(c)
+	name, ok := requireName(c, paramMap, "name")
+	if !ok {
+		return
+	}
+	if err := rabbitmqutil.CreateVHost(name, common.GetString(paramMap, "description")); err != nil {
+		writeError(c, err)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+// VHostDeleteHandler POST /api/rabbitmq/vhosts/delete
+func VHostDeleteHandler(c *gin.Context) {
+	if !ensureManagement(c) {
+		return
+	}
+	paramMap := resultutil.GetParamMap(c)
+	name, ok := requireName(c, paramMap, "name")
+	if !ok {
+		return
+	}
+	if err := rabbitmqutil.DeleteVHost(name); err != nil {
+		writeError(c, err)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
 // QueueListHandler POST /api/rabbitmq/queues/list
 func QueueListHandler(c *gin.Context) {
 	if !ensureManagement(c) {

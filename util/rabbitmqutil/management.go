@@ -143,6 +143,34 @@ func VHosts() ([]Object, error) {
 	return out, err
 }
 
+// CreateVHost creates a virtual host. Creating an existing virtual host with
+// the same metadata is idempotent on the broker side.
+func CreateVHost(name, description string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("虚拟主机名称不能为空")
+	}
+	body := Object{
+		"description": strings.TrimSpace(description),
+		"tags":        "",
+	}
+	return request(http.MethodPut, "/api/vhosts/"+escape(name), body, nil, defaultTimeout)
+}
+
+// DeleteVHost removes a virtual host. The default virtual host is kept as a
+// safety boundary because the application and RabbitMQ clients commonly use
+// it as their fallback connection target.
+func DeleteVHost(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("虚拟主机名称不能为空")
+	}
+	if name == "/" {
+		return fmt.Errorf("默认虚拟主机 / 不允许删除")
+	}
+	return request(http.MethodDelete, "/api/vhosts/"+escape(name), nil, nil, defaultTimeout)
+}
+
 // Queues lists the queues of a virtual host.
 func Queues(vhost string) ([]Object, error) {
 	var out []Object

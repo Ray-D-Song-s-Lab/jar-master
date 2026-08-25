@@ -162,6 +162,12 @@ export const getRabbitmqOverview = () =>
 export const listVhosts = () =>
   post<{ rows: RabbitmqVHost[]; current: string }>('api/rabbitmq/vhosts')
 
+export const createVhost = (input: { name: string; description: string }) =>
+  post<unknown>('api/rabbitmq/vhosts/save', input)
+
+export const deleteVhost = (name: string) =>
+  post<unknown>('api/rabbitmq/vhosts/delete', { name })
+
 export const listQueues = (vhost: string) =>
   post<{ rows: RabbitmqQueue[] }>('api/rabbitmq/queues/list', { vhost })
 

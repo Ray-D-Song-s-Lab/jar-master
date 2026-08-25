@@ -93,6 +93,42 @@ func TestCreateQueueSendsDeclaration(t *testing.T) {
 	}
 }
 
+func TestCreateVHostSendsDeclaration(t *testing.T) {
+	seen := newStubBroker(t, http.StatusCreated, ``)
+
+	if err := CreateVHost("/dev", "Development"); err != nil {
+		t.Fatalf("CreateVHost() error = %v", err)
+	}
+	if seen.method != http.MethodPut || seen.path != "/api/vhosts/%2Fdev" {
+		t.Errorf("request = %s %s, want PUT /api/vhosts/%%2Fdev", seen.method, seen.path)
+	}
+	if seen.body["description"] != "Development" || seen.body["tags"] != "" {
+		t.Errorf("body = %v, want description=Development and empty tags", seen.body)
+	}
+}
+
+func TestDeleteVHostSendsDeclaration(t *testing.T) {
+	seen := newStubBroker(t, http.StatusNoContent, ``)
+
+	if err := DeleteVHost("/dev"); err != nil {
+		t.Fatalf("DeleteVHost() error = %v", err)
+	}
+	if seen.method != http.MethodDelete || seen.path != "/api/vhosts/%2Fdev" {
+		t.Errorf("request = %s %s, want DELETE /api/vhosts/%%2Fdev", seen.method, seen.path)
+	}
+}
+
+func TestDeleteDefaultVHostIsRejected(t *testing.T) {
+	seen := newStubBroker(t, http.StatusNoContent, ``)
+
+	if err := DeleteVHost("/"); err == nil || !strings.Contains(err.Error(), "不允许删除") {
+		t.Fatalf("DeleteVHost(/) error = %v, want protected-vhost error", err)
+	}
+	if seen.method != "" {
+		t.Errorf("request = %s %s, want no management request", seen.method, seen.path)
+	}
+}
+
 func TestGetMessagesRequeues(t *testing.T) {
 	seen := newStubBroker(t, http.StatusOK, `[{"payload":"hello"}]`)
 

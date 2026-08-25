@@ -1,15 +1,82 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Alert, Badge, Button, Modal, Stack, Tab, Tabs } from 'react-bootstrap'
+import { Alert, Badge, Button, Form, Modal, Stack, Tab, Tabs } from 'react-bootstrap'
+import { useForm } from 'react-hook-form'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
+import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { SingleSelect } from '../shared/multi-select.tsx'
+import { useToast } from '../shared/use-toast.ts'
 import { getRabbitmqCredentials, listVhosts } from './api.ts'
+import { createVhost, deleteVhost } from './api.ts'
 import type { RabbitmqStatus } from './api.ts'
 import { BindingsTab } from './bindings-tab.tsx'
 import { ExchangesTab } from './exchanges-tab.tsx'
 import { OverviewTab } from './overview-tab.tsx'
 import { QueuesTab } from './queues-tab.tsx'
 import { RabbitmqInstallAction } from './rabbitmq-install-action.tsx'
+
+interface VHostValues {
+  name: string
+  description: string
+}
+
+function CreateVHostModal({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string) => void }) {
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const { register, handleSubmit, formState: { errors } } = useForm<VHostValues>({
+    defaultValues: { name: '', description: '' },
+  })
+
+  const mutation = useMutation({
+    mutationFn: (values: VHostValues) => createVhost({
+      name: values.name.trim(),
+      description: values.description.trim(),
+    }),
+    onSuccess: async (_, values) => {
+      await queryClient.invalidateQueries({ queryKey: ['rabbitmq-vhosts'] })
+      onCreated(values.name.trim())
+      toast.success('虚拟主机已创建')
+      onClose()
+    },
+    onError: error => toast.error(error.message),
+  })
+
+  return (
+    <Modal show centered onHide={onClose}>
+      <Modal.Header closeButton>
+        <Modal.Title>新建虚拟主机</Modal.Title>
+      </Modal.Header>
+      <Form id="rabbitmq-vhost-form" onSubmit={handleSubmit(values => mutation.mutate(values))}>
+        <Modal.Body>
+          <Form.Group className="mb-3">
+            <Form.Label>名称</Form.Label>
+            <Form.Control
+              autoFocus
+              placeholder="例如 /dev"
+              isInvalid={Boolean(errors.name)}
+              {...register('name', {
+                required: '请输入虚拟主机名称',
+                validate: value => value.trim() !== '/' || '默认虚拟主机 / 已存在，请使用其他名称',
+              })}
+            />
+            <Form.Control.Feedback type="invalid">{errors.name?.message}</Form.Control.Feedback>
+            <Form.Text className="text-secondary">名称可以是 /dev、/test 等，创建后可在上方切换。</Form.Text>
+          </Form.Group>
+          <Form.Group>
+            <Form.Label>描述（可选）</Form.Label>
+            <Form.Control as="textarea" rows={2} {...register('description')} />
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button type="submit" form="rabbitmq-vhost-form" variant="primary" disabled={mutation.isPending}>
+            {mutation.isPending ? '创建中...' : '创建'}
+          </Button>
+        </Modal.Footer>
+      </Form>
+    </Modal>
+  )
+}
 
 function CredentialsModal({ status, onClose }: { status: RabbitmqStatus; onClose: () => void }) {
   const credentialsQuery = useQuery({ queryKey: ['rabbitmq-credentials'], queryFn: getRabbitmqCredentials })
@@ -53,10 +120,12 @@ function CredentialsModal({ status, onClose }: { status: RabbitmqStatus; onClose
 }
 
 export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
+  const toast = useToast()
   const queryClient = useQueryClient()
   const [vhost, setVhost] = useState(status.vhost || '/')
   const [tab, setTab] = useState('overview')
   const [credentialsOpen, setCredentialsOpen] = useState(false)
+  const [createVhostOpen, setCreateVhostOpen] = useState(false)
 
   const vhostsQuery = useQuery({ queryKey: ['rabbitmq-vhosts'], queryFn: listVhosts })
   const vhostOptions = (vhostsQuery.data?.rows ?? []).map(item => ({
@@ -72,6 +141,17 @@ export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
     queryClient.invalidateQueries({ queryKey: ['rabbitmq-bindings', vhost] })
   }
 
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteVhost(vhost),
+    onSuccess: async () => {
+      setVhost('/')
+      await queryClient.invalidateQueries({ queryKey: ['rabbitmq-vhosts'] })
+      queryClient.invalidateQueries({ queryKey: ['rabbitmq-overview'] })
+      toast.success('虚拟主机已删除')
+    },
+    onError: error => toast.error(error.message),
+  })
+
   return (
     <div className="d-flex flex-column gap-3">
       <Stack direction="horizontal" gap={3} className="flex-wrap">
@@ -83,6 +163,20 @@ export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
             options={vhostOptions.length > 0 ? vhostOptions : [{ value: vhost, label: vhost }]}
             onChange={setVhost}
           />
+          <Button variant="outline-primary" onClick={() => setCreateVhostOpen(true)}>新建</Button>
+          <ConfirmButton
+            title={`确认删除虚拟主机「${vhost}」？其中的队列、交换机和消息都会一并删除。`}
+            okText="删除"
+            onConfirm={() => deleteMutation.mutate()}
+          >
+            <Button
+              variant="outline-danger"
+              disabled={vhost === '/' || deleteMutation.isPending}
+              title={vhost === '/' ? '默认虚拟主机 / 不允许删除' : undefined}
+            >
+              {deleteMutation.isPending ? '删除中...' : '删除'}
+            </Button>
+          </ConfirmButton>
         </Stack>
         <Button variant="outline-secondary" onClick={refreshAll}>刷新</Button>
         <Stack direction="horizontal" gap={2} className="ms-auto small text-secondary">
@@ -123,6 +217,12 @@ export function ManagementConsole({ status }: { status: RabbitmqStatus }) {
         </Tab>
       </Tabs>
       {credentialsOpen && <CredentialsModal status={status} onClose={() => setCredentialsOpen(false)} />}
+      {createVhostOpen && (
+        <CreateVHostModal
+          onClose={() => setCreateVhostOpen(false)}
+          onCreated={setVhost}
+        />
+      )}
     </div>
   )
 }
