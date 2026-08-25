@@ -88,7 +88,7 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 		return err
 	}
 	if cfg.Enabled {
-		if err := fileutil.InitFolderPath(cfg.WithDefaults().BackupDir); err != nil {
+		if err := fileutil.InitFolderPath(absoluteBackupDir(cfg.WithDefaults().BackupDir)); err != nil {
 			return err
 		}
 	}
@@ -98,7 +98,7 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 	backupCfg := configutil.GetMySQLBackupConfig()
 	busy, kind, msg, lastErr := mysqlbackuputil.State().Snapshot()
-	size, _ := mysqlbackuputil.DirSize(backupCfg.BackupDir)
+	size, _ := mysqlbackuputil.DirSize(absoluteBackupDir(backupCfg.BackupDir))
 	lastFullAt, lastIncAt := lastSuccessfulFinishedAtStrings()
 	status := MySQLBackupStatus{
 		Enabled:           backupCfg.Enabled,
@@ -215,7 +215,7 @@ func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig,
 		}
 	}
 	setID := mysqlbackuputil.NewSetID()
-	setRoot := mysqlbackuputil.SetRoot(backupCfg.BackupDir, setID)
+	setRoot := mysqlbackuputil.SetRoot(absoluteBackupDir(backupCfg.WithDefaults().BackupDir), setID)
 	if err := fileutil.InitFolderPath(setRoot); err != nil {
 		return err
 	}
@@ -274,9 +274,9 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 	if err != nil || set == nil {
 		return errors.New("没有可用的全量备份链，请先执行全量备份")
 	}
-	setRoot := set.BackupDir
-	if setRoot == "" {
-		setRoot = mysqlbackuputil.SetRoot(backupCfg.BackupDir, set.SetID)
+	setRoot := absoluteBackupDir(set.BackupDir)
+	if set.BackupDir == "" {
+		setRoot = mysqlbackuputil.SetRoot(absoluteBackupDir(backupCfg.WithDefaults().BackupDir), set.SetID)
 	}
 	mode, err := mysqlbackuputil.ResolveMode(mysqlbackuputil.PlatformName(), target, backupCfg.Mode)
 	if err != nil {
@@ -290,6 +290,9 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 		return errors.New("未找到成功的基线备份")
 	}
 	baseDir := baseRun.Path
+	if strings.TrimSpace(baseDir) != "" {
+		baseDir = absoluteBackupDir(baseDir)
+	}
 	runID := commonutil.GetNewGuid()
 	run := &mysqlbackup.Run{
 		SetID:     set.SetID,
@@ -382,11 +385,11 @@ func RestoreMySQLBackup(setID, pointInTime, confirmPassword string, targetMismat
 	mysqlbackup.UpdateSet(*set)
 	logFn := func(line string) { state.SetMessage(line) }
 	target := mysqlTarget()
-	setRoot := set.BackupDir
-	if setRoot == "" {
-		setRoot = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
-	}
 	backupCfg := configutil.GetMySQLBackupConfig()
+	setRoot := absoluteBackupDir(set.BackupDir)
+	if set.BackupDir == "" {
+		setRoot = mysqlbackuputil.SetRoot(absoluteBackupDir(backupCfg.BackupDir), set.SetID)
+	}
 	if mysqlbackuputil.PlatformName() == "linux" {
 		if _, manifestErr := mysqlbackuputil.ReadBackupManifest(setRoot); manifestErr != nil && !mysqlbackuputil.IsLocalTarget(target) {
 			state.Finish(nil)
@@ -423,7 +426,7 @@ func DeleteMySQLBackupSet(setID string) error {
 		return errors.New("备份集正在恢复中，无法删除")
 	}
 	if set.BackupDir != "" {
-		_ = os.RemoveAll(set.BackupDir)
+		_ = os.RemoveAll(absoluteBackupDir(set.BackupDir))
 	}
 	mysqlbackup.DeleteSet(setID)
 	return nil
@@ -449,9 +452,9 @@ func ListMySQLBackupSets() ([]MySQLBackupSetView, map[string][]mysqlbackup.Run, 
 		}
 		format := "physical"
 		sourceKnown := false
-		setRoot := set.BackupDir
-		if setRoot == "" {
-			setRoot = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
+		setRoot := absoluteBackupDir(set.BackupDir)
+		if set.BackupDir == "" {
+			setRoot = mysqlbackuputil.SetRoot(absoluteBackupDir(configutil.GetMySQLBackupConfig().BackupDir), set.SetID)
 		}
 		if manifest, manifestErr := mysqlbackuputil.ReadBackupManifest(setRoot); manifestErr == nil {
 			format = manifest.Format
@@ -525,9 +528,9 @@ func ResolveBackupDownloadPath(setID, relPath string) (string, error) {
 	if err != nil || set == nil {
 		return "", errors.New("备份集不存在")
 	}
-	root := set.BackupDir
-	if root == "" {
-		root = mysqlbackuputil.SetRoot(configutil.GetMySQLBackupConfig().BackupDir, set.SetID)
+	root := absoluteBackupDir(set.BackupDir)
+	if set.BackupDir == "" {
+		root = mysqlbackuputil.SetRoot(absoluteBackupDir(configutil.GetMySQLBackupConfig().BackupDir), set.SetID)
 	}
 	relPath = strings.TrimPrefix(relPath, "/")
 	abs := filepath.Join(root, relPath)
