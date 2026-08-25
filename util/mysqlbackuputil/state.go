@@ -68,3 +68,20 @@ func (s *JobState) Snapshot() (busy bool, kind, message, lastError string) {
 	defer s.mu.Unlock()
 	return s.busy, s.kind, s.message, s.lastError
 }
+
+// SnapshotFor returns the current task and last error for one job family.
+// The global state still serializes all database jobs, while each status page
+// only observes tasks belonging to its own database.
+func (s *JobState) SnapshotFor(prefix string) (busy bool, kind, message, lastError string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy && strings.HasPrefix(s.kind, prefix) {
+		busy = true
+		kind = strings.TrimPrefix(s.kind, prefix)
+		message = s.message
+	}
+	if strings.HasPrefix(s.lastJob, prefix) {
+		lastError = s.lastError
+	}
+	return busy, kind, message, lastError
+}

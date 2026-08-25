@@ -1,11 +1,32 @@
 package configutil
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
+
+func TestLoadConfigTracksBackupSectionPresence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "application.yml")
+	data := []byte("mysql:\n  host: localhost\n  backup:\n    enabled: false\npostgres:\n  host: localhost\n")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	config, _ := loadConfig(path)
+	if config == nil {
+		t.Fatal("expected configuration to load")
+	}
+	if !config.MySQL.backupConfigured || config.MySQL.Backup.Enabled {
+		t.Fatalf("MySQL backup presence = %v, config = %+v", config.MySQL.backupConfigured, config.MySQL.Backup)
+	}
+	if config.Postgres.backupConfigured {
+		t.Fatal("missing PostgreSQL backup section was marked as configured")
+	}
+}
 
 func TestPostgresBackupDefaults(t *testing.T) {
 	cfg := (PostgresBackupConfig{}).WithDefaultsFor(defaultPostgresBackupDir)

@@ -16,30 +16,52 @@ func InitMySQLBackupScheduler() {
 }
 
 func runBackupScheduler() {
+	retry := initialFullRetryState{}
+	runMySQLBackupSchedule(time.Now(), &retry)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for now := range ticker.C {
-		cfg := configutil.GetMySQLBackupConfig()
-		if !cfg.Enabled {
-			continue
+		runMySQLBackupSchedule(now, &retry)
+	}
+}
+
+func runMySQLBackupSchedule(now time.Time, retry *initialFullRetryState) {
+	cfg := configutil.GetMySQLBackupConfig()
+	if !cfg.Enabled {
+		retry.reset()
+		return
+	}
+	busy, _, _, _ := mysqlbackuputil.State().Snapshot()
+	if busy {
+		return
+	}
+	lastFull := lastSuccessfulBackupTime(mysqlbackup.RunTypeFull)
+	if lastFull.IsZero() {
+		if !retry.due(now) {
+			return
 		}
-		state := mysqlbackuputil.State()
-		busy, _, _, _ := state.Snapshot()
-		if busy {
-			continue
-		}
-		lastFull := lastSuccessfulBackupTime(mysqlbackup.RunTypeFull)
-		lastInc := lastSuccessfulBackupTime(mysqlbackup.RunTypeIncremental)
-		if ShouldRunFullBackup(now, cfg, lastFull) {
-			if err := RunMySQLBackup(mysqlbackup.RunTypeFull, false); err != nil {
-				logutil.Error("scheduled full backup: %v", err)
+		if err := RunMySQLBackup(mysqlbackup.RunTypeFull, false); err != nil {
+			if err == errBackupJobBusy {
+				return
 			}
-			continue
+			retry.failed(now, cfg.FullAtHour)
+			logutil.Error("scheduled initial MySQL full backup: %v", err)
+		} else {
+			retry.reset()
 		}
-		if ShouldRunIncrementalBackup(now, cfg, lastInc) {
-			if err := RunMySQLBackup(mysqlbackup.RunTypeIncremental, false); err != nil {
-				logutil.Error("scheduled incremental backup: %v", err)
-			}
+		return
+	}
+	retry.reset()
+	lastInc := lastSuccessfulBackupTime(mysqlbackup.RunTypeIncremental)
+	if ShouldRunFullBackup(now, cfg, lastFull) {
+		if err := RunMySQLBackup(mysqlbackup.RunTypeFull, false); err != nil {
+			logutil.Error("scheduled full backup: %v", err)
+		}
+		return
+	}
+	if ShouldRunIncrementalBackup(now, cfg, lastInc) {
+		if err := RunMySQLBackup(mysqlbackup.RunTypeIncremental, false); err != nil {
+			logutil.Error("scheduled incremental backup: %v", err)
 		}
 	}
 }

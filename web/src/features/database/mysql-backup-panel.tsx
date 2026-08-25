@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Card, Col, Form, Modal, Row, Stack, Table } from 
 import { ApiError } from '../../api/error.ts'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { useToast } from '../shared/use-toast.ts'
+import { backupJobLabel } from './backup-job-label.ts'
 import {
   deleteMySQLBackupSet,
   getMySQLBackupStatus,
@@ -387,7 +388,7 @@ export function MySQLBackupPanel() {
       <Card.Body>
         {status.busy && (
           <Alert variant="info" className="small">
-            正在执行 {status.currentJob}… {status.jobMessage}
+            {backupJobLabel(status.currentJob)}{status.jobMessage ? ` · ${status.jobMessage}` : ''}
           </Alert>
         )}
         {status.lastError && (
@@ -464,7 +465,7 @@ export function MySQLBackupPanel() {
                     title="确认删除该备份集及磁盘文件？"
                     onConfirm={() => deleteMutation.mutate(set.setID)}
                   >
-                    <Button size="sm" variant="outline-danger" disabled={deleteMutation.isPending}>删除</Button>
+                    <Button size="sm" variant="outline-danger" disabled={status.busy || deleteMutation.isPending}>删除</Button>
                   </ConfirmButton>
                 </td>
               </tr>

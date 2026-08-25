@@ -52,6 +52,8 @@ type MySQLBackupStatus struct {
 
 const minMySQLBinlogRetentionSeconds int64 = 7 * 24 * 60 * 60
 
+var errBackupJobBusy = errors.New("已有备份或恢复任务正在运行")
+
 func mysqlTarget() dbutil.Target {
 	return DatabaseTarget(chrootdb.MySQL)
 }
@@ -97,7 +99,7 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 
 func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 	backupCfg := configutil.GetMySQLBackupConfig()
-	busy, kind, msg, lastErr := mysqlbackuputil.State().Snapshot()
+	busy, kind, msg, lastErr := mysqlbackuputil.State().SnapshotFor("mysql-")
 	size, _ := mysqlbackuputil.DirSize(absoluteBackupDir(backupCfg.BackupDir))
 	lastFullAt, lastIncAt := lastSuccessfulFinishedAtStrings()
 	status := MySQLBackupStatus{
@@ -183,8 +185,8 @@ func RunMySQLBackup(runType string, manual bool) error {
 		return errors.New("MySQL 不可用，无法执行备份")
 	}
 	state := mysqlbackuputil.State()
-	if !state.TryBegin(runType) {
-		return errors.New("已有备份或恢复任务正在运行")
+	if !state.TryBegin("mysql-" + runType) {
+		return errBackupJobBusy
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -372,8 +374,8 @@ func RestoreMySQLBackup(setID, pointInTime, confirmPassword string, targetMismat
 		return nil, errors.New("备份集不存在")
 	}
 	state := mysqlbackuputil.State()
-	if !state.TryBegin("restore") {
-		return nil, errors.New("已有备份或恢复任务正在运行")
+	if !state.TryBegin("mysql-restore") {
+		return nil, errBackupJobBusy
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -497,11 +499,11 @@ func ShouldRunFullBackup(now time.Time, backupCfg configutil.MySQLBackupConfig, 
 	if !backupCfg.Enabled {
 		return false
 	}
-	if now.Hour() != backupCfg.FullAtHour {
-		return false
-	}
 	if lastFull.IsZero() {
 		return true
+	}
+	if now.Hour() != backupCfg.FullAtHour {
+		return false
 	}
 	days := now.Sub(lastFull).Hours() / 24
 	return days >= float64(backupCfg.FullIntervalDays)

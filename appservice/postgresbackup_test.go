@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"jarmaster-go/util/configutil"
 	"jarmaster-go/db/postgresbackup"
+	"jarmaster-go/util/configutil"
 )
 
 func TestShouldRunPostgresFull(t *testing.T) {
@@ -16,6 +16,9 @@ func TestShouldRunPostgresFull(t *testing.T) {
 	}
 	if ShouldRunPostgresFull(now.Add(3*time.Hour), cfg, now.Add(-8*24*time.Hour)) {
 		t.Fatal("full backup must only run at the configured hour")
+	}
+	if !ShouldRunPostgresFull(now.Add(3*time.Hour), cfg, time.Time{}) {
+		t.Fatal("expected an immediate full backup when no successful full exists")
 	}
 }
 

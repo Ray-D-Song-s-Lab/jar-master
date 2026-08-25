@@ -141,8 +141,7 @@ func SavePostgresBackupConfig(req PostgresBackupConfigRequest) error {
 func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
 	cfg := configutil.GetPostgresBackupConfig()
 	state := mysqlbackuputil.State()
-	busy, job, message, _ := state.Snapshot()
-	lastErr := state.LastErrorFor("postgres-")
+	busy, job, message, lastErr := state.SnapshotFor("postgres-")
 	status := PostgresBackupStatus{
 		Enabled:                    cfg.Enabled,
 		Mode:                       cfg.Mode,
@@ -221,7 +220,7 @@ func RunPostgresBackup(runType string, manual bool) error {
 	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("postgres-" + runType) {
-		return errors.New("已有备份或恢复任务正在运行")
+		return errBackupJobBusy
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -520,7 +519,7 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("postgres-restore") {
-		return nil, nil, errors.New("已有备份或恢复任务正在运行")
+		return nil, nil, errBackupJobBusy
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -684,10 +683,16 @@ func enforcePostgresRetention(cfg configutil.PostgresBackupConfig) error {
 }
 
 func ShouldRunPostgresFull(now time.Time, cfg configutil.PostgresBackupConfig, lastFull time.Time) bool {
-	if !cfg.Enabled || now.Hour() != cfg.FullAtHour {
+	if !cfg.Enabled {
 		return false
 	}
-	return lastFull.IsZero() || now.Sub(lastFull) >= time.Duration(cfg.FullIntervalDays)*24*time.Hour
+	if lastFull.IsZero() {
+		return true
+	}
+	if now.Hour() != cfg.FullAtHour {
+		return false
+	}
+	return now.Sub(lastFull) >= time.Duration(cfg.FullIntervalDays)*24*time.Hour
 }
 
 func ShouldRunPostgresIncremental(now time.Time, cfg configutil.PostgresBackupConfig, lastInc time.Time) bool {

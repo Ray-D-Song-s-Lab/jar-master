@@ -41,6 +41,9 @@ func TestShouldRunFullBackup(t *testing.T) {
 	if ShouldRunFullBackup(now, cfg, last) {
 		t.Fatal("expected skip outside full hour")
 	}
+	if !ShouldRunFullBackup(now, cfg, time.Time{}) {
+		t.Fatal("expected an immediate full backup when no successful full exists")
+	}
 }
 
 func TestMySQLBackupConfigValidate(t *testing.T) {

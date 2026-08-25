@@ -4,6 +4,7 @@ import { Alert, Button, Card, Col, Form, Modal, Row, Stack, Table } from 'react-
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { ApiError } from '../../api/error.ts'
+import { backupJobLabel } from './backup-job-label.ts'
 import {
   deletePostgresBackupSet,
   getPostgresBackupStatus,
@@ -125,6 +126,7 @@ export function PostgresBackupPanel() {
     <Card>
       <Card.Header>PostgreSQL 17 原生备份与恢复</Card.Header>
       <Card.Body>
+        {status.busy && <Alert variant="info" className="small">{backupJobLabel(status.currentJob)}{status.jobMessage ? ` · ${status.jobMessage}` : ''}</Alert>}
         {status.lastError && <Alert variant="warning" className="small">上次错误：{status.lastError}</Alert>}
         <Stack gap={1} className="small mb-3">
           <div>模式：{status.mode} / {status.effectiveMode} · 目标：{status.remote ? '远程 TCP' : '本机'} · 目录占用：{bytes(status.dirSizeBytes)} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}</div>
@@ -136,7 +138,7 @@ export function PostgresBackupPanel() {
         <div className="d-flex gap-2 mb-3"><Button size="sm" disabled={status.busy || runMutation.isPending} onClick={() => runMutation.mutate('full')}>立即全量</Button><Button size="sm" variant="outline-primary" disabled={status.busy || runMutation.isPending} onClick={() => runMutation.mutate('incremental')}>立即增量</Button></div>
         <Table size="sm" responsive bordered className="small mb-0"><thead><tr><th>备份集</th><th>状态</th><th>开始</th><th>全量完成</th><th>操作</th></tr></thead><tbody>
           {sets.length === 0 && <tr><td colSpan={5} className="text-center text-secondary">暂无备份</td></tr>}
-          {sets.map(set => <tr key={set.setID}><td><code>{set.setID}</code><div className="text-secondary">{set.sourceHost || '来源未知'}:{set.sourcePort || '-'}</div></td><td>{set.status}{set.manualRestore && <div className="text-info">手工恢复</div>}</td><td>{set.startedAt}</td><td>{set.fullCompletedAt || '-'}</td><td className="d-flex gap-1"><Button size="sm" variant="outline-warning" disabled={status.busy} onClick={() => setRestoreSet(set)}>恢复</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载</Button><ConfirmButton title="确认删除该 PostgreSQL 备份集及磁盘文件？" onConfirm={() => deleteMutation.mutate(set.setID)}><Button size="sm" variant="outline-danger" disabled={deleteMutation.isPending}>删除</Button></ConfirmButton></td></tr>)}
+          {sets.map(set => <tr key={set.setID}><td><code>{set.setID}</code><div className="text-secondary">{set.sourceHost || '来源未知'}:{set.sourcePort || '-'}</div></td><td>{set.status}{set.manualRestore && <div className="text-info">手工恢复</div>}</td><td>{set.startedAt}</td><td>{set.fullCompletedAt || '-'}</td><td className="d-flex gap-1"><Button size="sm" variant="outline-warning" disabled={status.busy} onClick={() => setRestoreSet(set)}>恢复</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载</Button><ConfirmButton title="确认删除该 PostgreSQL 备份集及磁盘文件？" onConfirm={() => deleteMutation.mutate(set.setID)}><Button size="sm" variant="outline-danger" disabled={status.busy || deleteMutation.isPending}>删除</Button></ConfirmButton></td></tr>)}
         </tbody></Table>
       </Card.Body>
     </Card>

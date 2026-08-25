@@ -18,46 +18,73 @@ func InitPostgresBackupScheduler() {
 }
 
 func runPostgresBackupScheduler() {
+	retry := initialFullRetryState{}
+	runPostgresBackupSchedule(time.Now(), &retry)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for now := range ticker.C {
-		cfg := configutil.GetPostgresBackupConfig()
-		if !cfg.Enabled {
-			continue
-		}
-		target := postgresTarget()
-		var walErr error
-		if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
-			active, selectErr := postgresbackup.SelectActiveSet()
-			if selectErr != nil || active == nil || active.ReplicationSlot == "" {
-				walErr = errors.New("没有可用于远程 WAL 接收的 active 备份集")
-			} else {
-				walErr = postgresbackuputil.SyncRemoteWAL(target, absoluteBackupDir(cfg.BackupDir), active.SetID, active.ReplicationSlot, nil)
-			}
+		runPostgresBackupSchedule(now, &retry)
+	}
+}
+
+func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
+	cfg := configutil.GetPostgresBackupConfig()
+	if !cfg.Enabled {
+		retry.reset()
+		return
+	}
+	busy, _, _, _ := mysqlbackuputil.State().Snapshot()
+	if busy {
+		return
+	}
+	target := postgresTarget()
+	var walErr error
+	if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
+		active, selectErr := postgresbackup.SelectActiveSet()
+		if selectErr != nil || active == nil || active.ReplicationSlot == "" {
+			walErr = errors.New("没有可用于远程 WAL 接收的 active 备份集")
 		} else {
-			walErr = postgresbackuputil.SyncWAL(target, absoluteBackupDir(cfg.BackupDir), nil)
+			walErr = postgresbackuputil.SyncRemoteWAL(target, absoluteBackupDir(cfg.BackupDir), active.SetID, active.ReplicationSlot, nil)
 		}
-		if walErr != nil {
-			setPostgresWALSyncError(walErr)
+	} else {
+		walErr = postgresbackuputil.SyncWAL(target, absoluteBackupDir(cfg.BackupDir), nil)
+	}
+	if walErr != nil {
+		setPostgresWALSyncError(walErr)
+	} else {
+		setPostgresWALSyncError(nil)
+	}
+	busy, _, _, _ = mysqlbackuputil.State().Snapshot()
+	if busy {
+		return
+	}
+	lastFull := lastPostgresBackupTime(postgresbackup.RunTypeFull)
+	if lastFull.IsZero() {
+		if !retry.due(now) {
+			return
+		}
+		if err := RunPostgresBackup(postgresbackup.RunTypeFull, false); err != nil {
+			if err == errBackupJobBusy {
+				return
+			}
+			retry.failed(now, cfg.FullAtHour)
+			logutil.Error("scheduled initial PostgreSQL full backup: %v", err)
 		} else {
-			setPostgresWALSyncError(nil)
+			retry.reset()
 		}
-		busy, _, _, _ := mysqlbackuputil.State().Snapshot()
-		if busy {
-			continue
+		return
+	}
+	retry.reset()
+	lastIncremental := lastPostgresBackupTime(postgresbackup.RunTypeIncremental)
+	if ShouldRunPostgresFull(now, cfg, lastFull) {
+		if err := RunPostgresBackup(postgresbackup.RunTypeFull, false); err != nil {
+			logutil.Error("scheduled PostgreSQL full backup: %v", err)
 		}
-		lastFull := lastPostgresBackupTime(postgresbackup.RunTypeFull)
-		lastIncremental := lastPostgresBackupTime(postgresbackup.RunTypeIncremental)
-		if ShouldRunPostgresFull(now, cfg, lastFull) {
-			if err := RunPostgresBackup(postgresbackup.RunTypeFull, false); err != nil {
-				logutil.Error("scheduled PostgreSQL full backup: %v", err)
-			}
-			continue
-		}
-		if ShouldRunPostgresIncremental(now, cfg, lastIncremental) {
-			if err := RunPostgresBackup(postgresbackup.RunTypeIncremental, false); err != nil {
-				logutil.Error("scheduled PostgreSQL incremental backup: %v", err)
-			}
+		return
+	}
+	if ShouldRunPostgresIncremental(now, cfg, lastIncremental) {
+		if err := RunPostgresBackup(postgresbackup.RunTypeIncremental, false); err != nil {
+			logutil.Error("scheduled PostgreSQL incremental backup: %v", err)
 		}
 	}
 }

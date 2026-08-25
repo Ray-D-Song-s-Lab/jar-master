@@ -348,10 +348,11 @@ type DatabaseConfig struct {
 	// ServiceName is used by the Windows PostgreSQL adapter. It is deliberately
 	// kept on the connection section because it identifies the controlled
 	// instance rather than a backup job.
-	ServiceName string               `yaml:"serviceName,omitempty"`
-	User        string               `yaml:"user"`
-	Password    string               `yaml:"password"`
-	Backup      DatabaseBackupConfig `yaml:"backup"`
+	ServiceName      string               `yaml:"serviceName,omitempty"`
+	User             string               `yaml:"user"`
+	Password         string               `yaml:"password"`
+	Backup           DatabaseBackupConfig `yaml:"backup"`
+	backupConfigured bool
 }
 
 // HostOrDefault returns the configured host, falling back to loopback.
@@ -439,6 +440,11 @@ func loadConfig(path string) (*AppConfig, time.Time) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		logutil.Error("Failed to parse config %s: %v", path, err)
 		return nil, time.Time{}
+	}
+	var sections map[string]map[string]interface{}
+	if err := yaml.Unmarshal(data, &sections); err == nil {
+		_, config.MySQL.backupConfigured = sections[MySQLSection]["backup"]
+		_, config.Postgres.backupConfigured = sections[PostgresSection]["backup"]
 	}
 	return &config, info.ModTime()
 }
@@ -549,7 +555,14 @@ func GetRabbitMQConfig() RabbitMQConfig {
 
 // GetMySQLBackupConfig returns normalized MySQL backup settings.
 func GetMySQLBackupConfig() MySQLBackupConfig {
-	return GetMySQLConfig().Backup.WithDefaultsFor(defaultMySQLBackupDir)
+	database := GetMySQLConfig()
+	backup := database.Backup
+	if !database.backupConfigured {
+		backup.Enabled = true
+		backup.FullAtHour = 2
+		backup.StopServiceOnRestore = true
+	}
+	return backup.WithDefaultsFor(defaultMySQLBackupDir)
 }
 
 // UpdateMySQLBackupConfig persists MySQL backup settings.
@@ -567,11 +580,13 @@ func UpdateMySQLBackupConfig(backup MySQLBackupConfig) error {
 
 // GetPostgresBackupConfig returns normalized PostgreSQL backup settings.
 func GetPostgresBackupConfig() PostgresBackupConfig {
-	backup := GetPostgresConfig().Backup
+	database := GetPostgresConfig()
+	backup := database.Backup
 	// Older custom configuration files predate the PostgreSQL backup section.
 	// Seed the documented defaults only for that completely absent section;
 	// once the user saves it, false remains a valid explicit boolean choice.
-	if backup == (DatabaseBackupConfig{}) {
+	if !database.backupConfigured {
+		backup.Enabled = true
 		backup.FullAtHour = 2
 		backup.StopServiceOnRestore = true
 	}
@@ -598,7 +613,7 @@ func GetMySQLConfig() DatabaseConfig {
 	mu.RLock()
 	defer mu.RUnlock()
 
-	if customConfig != nil && customConfig.MySQL.Host != "" {
+	if customConfig != nil && (customConfig.MySQL.Host != "" || customConfig.MySQL.backupConfigured) {
 		return customConfig.MySQL
 	}
 	if defaultConfig != nil {
@@ -614,7 +629,7 @@ func GetPostgresConfig() DatabaseConfig {
 	mu.RLock()
 	defer mu.RUnlock()
 
-	if customConfig != nil && customConfig.Postgres.Host != "" {
+	if customConfig != nil && (customConfig.Postgres.Host != "" || customConfig.Postgres.backupConfigured) {
 		return customConfig.Postgres
 	}
 	if defaultConfig != nil {
@@ -814,6 +829,7 @@ func applyDatabaseSection(target *DatabaseConfig, data map[string]interface{}) {
 		target.Password = v
 	}
 	if backup, ok := data["backup"].(map[string]interface{}); ok {
+		target.backupConfigured = true
 		applyDatabaseBackupSection(&target.Backup, backup)
 	}
 }
@@ -901,7 +917,7 @@ func databaseSectionMapFor(section string, cfg DatabaseConfig) map[string]interf
 	if section == PostgresSection && strings.TrimSpace(cfg.ServiceName) != "" {
 		m["serviceName"] = strings.TrimSpace(cfg.ServiceName)
 	}
-	if cfg.Backup != (DatabaseBackupConfig{}) || cfg.Backup.Enabled {
+	if cfg.Backup != (DatabaseBackupConfig{}) || cfg.Backup.Enabled || cfg.backupConfigured {
 		if section == PostgresSection {
 			m["backup"] = postgresBackupSectionMap(cfg.Backup)
 		} else {
