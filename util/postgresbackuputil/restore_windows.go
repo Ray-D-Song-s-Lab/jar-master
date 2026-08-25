@@ -322,13 +322,17 @@ func windowsRestoreFailure(target dbutil.Target, journal *windowsRestoreJournal,
 
 func rollbackWindowsRestore(target dbutil.Target, journal *windowsRestoreJournal, spaces []windowsRestoreTablespace) error {
 	var failures []string
+	newClusterPath := ""
 	if _, err := chrootdb.Postgres.ControlService("stop"); err != nil {
 		failures = append(failures, "停止新实例: "+err.Error())
 	}
 	if journal.DataMoved {
 		if _, err := os.Stat(journal.DataPath); err == nil {
+			newClusterPath = journal.DataPath
 			if err := os.Rename(journal.DataPath, journal.FailedPath); err != nil {
 				failures = append(failures, "保存失败的新数据目录: "+err.Error())
+			} else {
+				newClusterPath = journal.FailedPath
 			}
 		} else if !os.IsNotExist(err) {
 			failures = append(failures, "检查新数据目录: "+err.Error())
@@ -338,10 +342,15 @@ func rollbackWindowsRestore(target dbutil.Target, journal *windowsRestoreJournal
 		}
 	}
 	for _, space := range spaces {
-		if space.Moved || space.Deployed {
-			if err := removeWindowsPath(space.LinkPath); err != nil {
+		// Once the old PGDATA has been restored, space.LinkPath points to its
+		// original junction. Only remove the junction that belongs to the failed
+		// new cluster at its actual post-rename location.
+		if linkPath := windowsRollbackTablespaceLinkPath(newClusterPath, space); linkPath != "" {
+			if err := removeWindowsPath(linkPath); err != nil {
 				failures = append(failures, fmt.Sprintf("移除 tablespace junction %s: %v", space.Name, err))
 			}
+		}
+		if space.Moved || space.Deployed {
 			if err := removeWindowsPath(space.Original); err != nil {
 				failures = append(failures, fmt.Sprintf("移除新 tablespace %s: %v", space.Name, err))
 			}
@@ -363,6 +372,13 @@ func rollbackWindowsRestore(target dbutil.Target, journal *windowsRestoreJournal
 		return errors.New(strings.Join(failures, "; "))
 	}
 	return nil
+}
+
+func windowsRollbackTablespaceLinkPath(newClusterPath string, space windowsRestoreTablespace) string {
+	if strings.TrimSpace(newClusterPath) == "" || !space.Deployed {
+		return ""
+	}
+	return filepath.Join(newClusterPath, "pg_tblspc", space.OID)
 }
 
 func writeWindowsRecoveryConfig(dataPath, walDir, targetTime string) error {

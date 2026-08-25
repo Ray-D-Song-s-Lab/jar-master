@@ -39,7 +39,7 @@ jobs:
 
   headless-windows:
     name: Headless test on Windows 2025 (Blacksmith)
-    runs-on: blacksmith-2vcpu-windows-2025
+    runs-on: blacksmith-4vcpu-windows-2025
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
