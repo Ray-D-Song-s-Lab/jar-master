@@ -1,6 +1,7 @@
 package pfmanage
 
 import (
+	"io"
 	"jarmaster-go/api/common"
 	dbproject "jarmaster-go/db/project"
 	"os"
@@ -49,6 +50,118 @@ func safePfJoin(basePath, fileName string) (string, error) {
 	return fullPath, nil
 }
 
+// resolvePfDir 解析项目目录并确保其仍位于项目根目录内。
+func resolvePfRoot(projectRoot string) (string, error) {
+	root, err := filepath.Abs(filepath.Clean(projectRoot))
+	if err != nil {
+		return "", err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(root)
+}
+
+func resolvePfDir(projectRoot, prefix string) (string, error) {
+	root, err := resolvePfRoot(projectRoot)
+	if err != nil {
+		return "", err
+	}
+	prefix = stringutil.URLDecode(prefix)
+	dirPath := root
+	if !stringutil.IsEmpty(prefix) {
+		dirPath = filepath.Join(root, prefix)
+	}
+	if err := validatePfPath(root, dirPath); err != nil {
+		return "", err
+	}
+	info, err := os.Stat(dirPath)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", os.ErrInvalid
+	}
+	realDirPath, err := filepath.EvalSymlinks(dirPath)
+	if err != nil {
+		return "", err
+	}
+	if err := validatePfPath(root, realDirPath); err != nil {
+		return "", err
+	}
+	return realDirPath, nil
+}
+
+// validatePfFileName 项目文件操作只允许处理当前目录的直接子项。
+func validatePfFileName(fileName string) error {
+	fileName = stringutil.URLDecode(fileName)
+	if fileName == "" || fileName == "." || fileName == ".." || strings.ContainsAny(fileName, `/\\`) {
+		return os.ErrInvalid
+	}
+	return nil
+}
+
+// resolvePfTarget 解析当前项目目录下的文件或目录。
+func resolvePfTarget(projectRoot, prefix, fileName string) (string, error) {
+	if err := validatePfFileName(fileName); err != nil {
+		return "", err
+	}
+	dirPath, err := resolvePfDir(projectRoot, prefix)
+	if err != nil {
+		return "", err
+	}
+	targetPath, err := safePfJoin(dirPath, stringutil.URLDecode(fileName))
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(targetPath); err == nil {
+		realTargetPath, err := filepath.EvalSymlinks(targetPath)
+		if err != nil {
+			return "", err
+		}
+		root, err := resolvePfRoot(projectRoot)
+		if err != nil {
+			return "", err
+		}
+		if err := validatePfPath(root, realTargetPath); err != nil {
+			return "", err
+		}
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	return targetPath, nil
+}
+
+func savePfFile(targetPath string, source io.Reader) (bool, error) {
+	overwritten := false
+	if info, err := os.Stat(targetPath); err == nil {
+		if info.IsDir() {
+			return false, os.ErrInvalid
+		}
+		overwritten = true
+	} else if !os.IsNotExist(err) {
+		return false, err
+	}
+	file, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	if _, err := io.Copy(file, source); err != nil {
+		return false, err
+	}
+	return overwritten, nil
+}
+
+func deletePfPath(projectRoot, prefix, fileName string) error {
+	fullPath, err := resolvePfTarget(projectRoot, prefix, fileName)
+	if err != nil {
+		return err
+	}
+	return fileutil.Delete(fullPath)
+}
+
 // ListHandler 项目文件列表 - POST /api/pfmanage/list
 func ListHandler(c *gin.Context) {
 	result := resultutil.OkResult()
@@ -63,10 +176,11 @@ func ListHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
 		return
 	}
-	prefix := stringutil.URLDecode(common.GetString(paramMap, "prefix"))
-	dirPath := entity.JarPackagePath
-	if !stringutil.IsEmpty(prefix) {
-		dirPath = filepath.Join(dirPath, prefix)
+	prefix := common.GetString(paramMap, "prefix")
+	dirPath, err := resolvePfDir(entity.JarPackagePath, prefix)
+	if err != nil {
+		resultutil.ErrorResultWithMsg("非法项目文件目录").WriteJSON(c)
+		return
 	}
 	fileList := common.BuildFileInfoList(dirPath)
 	search := common.GetString(paramMap, "search")
@@ -93,8 +207,8 @@ func DetailHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("参数 projectID 不能为空").WriteJSON(c)
 		return
 	}
-	prefix := stringutil.URLDecode(common.GetString(paramMap, "prefix"))
-	fileName := stringutil.URLDecode(common.GetString(paramMap, "fileName"))
+	prefix := common.GetString(paramMap, "prefix")
+	fileName := common.GetString(paramMap, "fileName")
 	if fileName == "" {
 		resultutil.ErrorResultWithMsg("参数 fileName 不能为空").WriteJSON(c)
 		return
@@ -104,12 +218,7 @@ func DetailHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
 		return
 	}
-	var fullPath string
-	if !stringutil.IsEmpty(prefix) {
-		fullPath, err = safePfJoin(filepath.Join(entity.JarPackagePath, prefix), fileName)
-	} else {
-		fullPath, err = safePfJoin(entity.JarPackagePath, fileName)
-	}
+	fullPath, err := resolvePfTarget(entity.JarPackagePath, prefix, fileName)
 	if err != nil {
 		resultutil.ErrorResultWithMsg("非法文件路径").WriteJSON(c)
 		return
@@ -144,8 +253,8 @@ func DetailHandler(c *gin.Context) {
 // DownloadHandler 下载项目文件 - GET /api/pfmanage/download
 func DownloadHandler(c *gin.Context) {
 	projectID := c.Query("projectID")
-	prefix := stringutil.URLDecode(c.Query("prefix"))
-	fileName := stringutil.URLDecode(c.Query("fileName"))
+	prefix := c.Query("prefix")
+	fileName := c.Query("fileName")
 	if projectID == "" {
 		c.String(400, "参数 projectID 不能为空")
 		return
@@ -159,12 +268,7 @@ func DownloadHandler(c *gin.Context) {
 		c.String(404, "项目不存在")
 		return
 	}
-	var fullPath string
-	if !stringutil.IsEmpty(prefix) {
-		fullPath, err = safePfJoin(filepath.Join(entity.JarPackagePath, prefix), fileName)
-	} else {
-		fullPath, err = safePfJoin(entity.JarPackagePath, fileName)
-	}
+	fullPath, err := resolvePfTarget(entity.JarPackagePath, prefix, fileName)
 	if err != nil {
 		c.String(403, "非法文件路径")
 		return
@@ -174,4 +278,73 @@ func DownloadHandler(c *gin.Context) {
 		return
 	}
 	c.FileAttachment(fullPath, filepath.Base(fullPath))
+}
+
+// UploadHandler 上传文件到项目文件目录 - POST /api/pfmanage/upload
+func UploadHandler(c *gin.Context) {
+	projectID := c.PostForm("projectID")
+	if projectID == "" {
+		resultutil.ErrorResultWithMsg("参数 projectID 不能为空").WriteJSON(c)
+		return
+	}
+	entity, err := dbproject.SelectOne(projectID)
+	if err != nil || entity == nil {
+		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
+		return
+	}
+	file, err := c.FormFile("file")
+	if err != nil {
+		resultutil.ErrorResultWithMsg("获取上传文件失败").WriteJSON(c)
+		return
+	}
+	if err := validatePfFileName(file.Filename); err != nil {
+		resultutil.ErrorResultWithMsg("非法文件名").WriteJSON(c)
+		return
+	}
+	dirPath, err := resolvePfDir(entity.JarPackagePath, c.PostForm("prefix"))
+	if err != nil {
+		resultutil.ErrorResultWithMsg("非法项目文件目录").WriteJSON(c)
+		return
+	}
+	targetPath, err := safePfJoin(dirPath, file.Filename)
+	if err != nil {
+		resultutil.ErrorResultWithMsg("非法文件路径").WriteJSON(c)
+		return
+	}
+	source, err := file.Open()
+	if err != nil {
+		resultutil.ErrorResultWithMsg("读取上传文件失败").WriteJSON(c)
+		return
+	}
+	defer source.Close()
+	overwritten, err := savePfFile(targetPath, source)
+	if err != nil {
+		logutil.Error("PfmanageUploadHandler error: %v", err)
+		resultutil.ErrorResultWithMsg("上传文件失败").WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().Add("overwritten", overwritten).WriteJSON(c)
+}
+
+// DeleteHandler 删除项目文件或目录 - POST /api/pfmanage/delete
+func DeleteHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	projectID := common.GetString(paramMap, "projectID")
+	prefix := common.GetString(paramMap, "prefix")
+	fileName := common.GetString(paramMap, "fileName")
+	if projectID == "" || fileName == "" {
+		resultutil.ErrorResultWithMsg("参数不完整").WriteJSON(c)
+		return
+	}
+	entity, err := dbproject.SelectOne(projectID)
+	if err != nil || entity == nil {
+		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
+		return
+	}
+	if err := deletePfPath(entity.JarPackagePath, prefix, fileName); err != nil {
+		logutil.Error("PfmanageDeleteHandler error: %v", err)
+		resultutil.ErrorResultWithMsg("删除文件失败").WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
 }

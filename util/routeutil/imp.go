@@ -112,6 +112,8 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/pfmanage/list", pfmanage.ListHandler)
 	r.POST(contextpath+"/api/pfmanage/detail", pfmanage.DetailHandler)
 	r.GET(contextpath+"/api/pfmanage/download", pfmanage.DownloadHandler)
+	r.POST(contextpath+"/api/pfmanage/upload", pfmanage.UploadHandler)
+	r.POST(contextpath+"/api/pfmanage/delete", pfmanage.DeleteHandler)
 
 	r.POST(contextpath+"/api/system/file/list", systemfile.ListHandler)
 	r.POST(contextpath+"/api/system/file/detail", systemfile.DetailHandler)
