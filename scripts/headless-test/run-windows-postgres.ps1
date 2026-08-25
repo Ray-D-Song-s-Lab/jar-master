@@ -682,9 +682,15 @@ function Cleanup {
   try { Stop-Postgres } catch {}
   if ($ServiceRegistered) {
     try { & $script:PgCtl unregister -N $PostgresService 2>$null } catch {}
-    try { & sc.exe delete $PostgresService 2>$null } catch {}
+    $registeredService = Get-Service -Name $PostgresService -ErrorAction SilentlyContinue
+    if ($registeredService) {
+      try { & sc.exe delete $PostgresService 2>$null | Out-Null } catch {}
+    }
   }
   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $PostgresRoot, $PostgresBackupDir
+  # Native commands used only for best-effort cleanup must not make the parent
+  # script report a successful integration run as failed.
+  $global:LASTEXITCODE = 0
 }
 
 function Test-CapabilityAndService {

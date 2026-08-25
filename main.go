@@ -133,6 +133,12 @@ func main() {
 			}
 			return
 		}
+		if action == "uninstall" {
+			if stopErr := cli.StopBeforeUninstall(s); stopErr != nil {
+				fmt.Printf("Service control %s failed: %v\n", action, stopErr)
+				os.Exit(1)
+			}
+		}
 		err = service.Control(s, action)
 		if err != nil {
 			fmt.Printf("Service control %s failed: %v\n", action, err)
