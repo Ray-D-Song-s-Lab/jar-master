@@ -70,9 +70,10 @@ function Set-JarMasterHeadlessServiceEnvironment {
     -Value $serviceEnvironment `
     -Force | Out-Null
 
-  $configuredEnvironment = @(
-    Get-ItemPropertyValue -LiteralPath $JarMasterServiceRegistryPath -Name Environment -ErrorAction Stop
-  )
+  $configuredEnvironment = Get-ItemPropertyValue `
+    -LiteralPath $JarMasterServiceRegistryPath `
+    -Name Environment `
+    -ErrorAction Stop
   foreach ($entry in $serviceEnvironment) {
     if ($configuredEnvironment -notcontains $entry) {
       throw "JarMaster service environment was not persisted: $entry"
