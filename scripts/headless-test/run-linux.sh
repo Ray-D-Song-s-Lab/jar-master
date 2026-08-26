@@ -564,6 +564,10 @@ run_step "install nginx" \
     --port '$NGINX_PORT'"
 echo '==> verify nginx service, configuration, static site, and reverse proxy'
 systemctl is-active --quiet chroot-nginx
+grep -Fxq 'worker_shutdown_timeout 3s;' "$NGINX_PREFIX/rootfs/etc/nginx/nginx.conf" || {
+  echo 'embedded Nginx bundle does not limit graceful shutdown to 3 seconds' >&2
+  exit 1
+}
 printf 'nginx-static-ok\n' > "$NGINX_WWW/index.html"
 cat > "$NGINX_CONF/default.conf" <<EOF
 server {

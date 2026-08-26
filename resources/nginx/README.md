@@ -17,7 +17,7 @@ task fetch-db-res -- --only=nginx
 
 ## Linux：chroot-nginx
 
-`linux-amd64.tar.gz` 来自 [Ray-D-Song/chroot-nginx](https://github.com/Ray-D-Song/chroot-nginx) 的 Release（当前 `v0.1.0`，nginx 1.30.4，约 55 MB），按 Release 的 `SHA256SUMS` 校验。
+`linux-amd64.tar.gz` 来自 [Ray-D-Song/chroot-nginx](https://github.com/Ray-D-Song/chroot-nginx) 的 Release（当前 `v0.1.1`，nginx 1.30.4，约 55 MB），按 Release 的 `SHA256SUMS` 校验。
 
 包内是完整的 Debian 12 rootfs，nginx 通过 chroot 运行，因此不依赖宿主机的 glibc 与 OpenSSL 版本。安装由包内 `install.sh` 完成，默认落到：
 
@@ -29,7 +29,7 @@ task fetch-db-res -- --only=nginx
 | `/var/lib/chroot-nginx/www` | `/var/www/html` | 站点文件 |
 | `/var/log/chroot-nginx` | `/var/log/nginx` | 访问与错误日志 |
 
-注册的 systemd 单元是 `chroot-nginx`，其 `ExecReload` 会先在一次性 mount namespace 里跑 `nginx -t`，配置有错就拒绝重载而不会弄挂正在运行的 master。rootfs 里的 `/etc/nginx/nginx.conf` 属于发行包，每次安装都会重写，所有自定义配置都写进 `conf.d`。
+注册的 systemd 单元是 `chroot-nginx`，其 `ExecReload` 会先在一次性 mount namespace 里跑 `nginx -t`，配置有错就拒绝重载而不会弄挂正在运行的 master。停止或重启时，长连接最多等待 3 秒便由 nginx 关闭。rootfs 里的 `/etc/nginx/nginx.conf` 属于发行包，每次安装都会重写，所有自定义配置都写进 `conf.d`。
 
 默认站点使用不带主机地址的 `listen PORT;`，即监听所有 IPv4 网卡。若只需本机访问，请在站点配置中明确写入 `listen 127.0.0.1:PORT;`，并通过防火墙限制对外访问。
 
