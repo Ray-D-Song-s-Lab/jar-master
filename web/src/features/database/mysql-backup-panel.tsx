@@ -7,6 +7,7 @@ import { useToast } from '../shared/use-toast.ts'
 import { BackupPagination } from './backup-pagination.tsx'
 import { BACKUP_PAGE_SIZE, sortBackupRuns } from './backup-pagination-utils.ts'
 import { backupJobLabel } from './backup-job-label.ts'
+import { PitrTimePicker } from './pitr-time-picker.tsx'
 import {
   deleteMySQLBackupSet,
   getMySQLBackupStatus,
@@ -316,14 +317,7 @@ function RestoreModalBody({
               required
             />
           </Form.Group>
-          <Form.Group>
-            <Form.Label>PITR 时间点（可选，RFC3339）</Form.Label>
-            <Form.Control
-              value={pointInTime}
-              onChange={e => setPointInTime(e.target.value)}
-              placeholder="2026-08-18T02:00:00+08:00"
-            />
-          </Form.Group>
+          <PitrTimePicker onChange={setPointInTime} />
         </Modal.Body>
         <Modal.Footer>
           <Button variant="outline-secondary" onClick={onClose}>取消</Button>

@@ -7,6 +7,7 @@ import { ApiError } from '../../api/error.ts'
 import { BackupPagination } from './backup-pagination.tsx'
 import { BACKUP_PAGE_SIZE, sortBackupRuns } from './backup-pagination-utils.ts'
 import { backupJobLabel } from './backup-job-label.ts'
+import { PitrTimePicker } from './pitr-time-picker.tsx'
 import {
   deletePostgresBackupSet,
   getPostgresBackupStatus,
@@ -98,7 +99,7 @@ function RestoreModal({ set, onClose, onDone }: { set: PostgresBackupSet | null;
         {mismatch && <Alert variant="warning" className="small">备份来源与当前目标不一致：{String((mismatch.source as Record<string, unknown>)?.host ?? '')}:{String((mismatch.source as Record<string, unknown>)?.port ?? '')} → {String((mismatch.current as Record<string, unknown>)?.host ?? '')}:{String((mismatch.current as Record<string, unknown>)?.port ?? '')}。再次提交即确认继续。</Alert>}
         {manual && <Stack direction="horizontal" gap={2} className="mb-3"><Button size="sm" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载恢复包</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupInstructions(set.setID, 'restore-instructions.sh')}>下载 Shell 命令</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupInstructions(set.setID, 'restore-instructions.ps1')}>下载 PowerShell 命令</Button></Stack>}
         <Form.Group className="mb-3"><Form.Label>JarMaster 管理员密码</Form.Label><Form.Control type="password" required value={password} onChange={e => setPassword(e.target.value)} /></Form.Group>
-        <Form.Group><Form.Label>PITR 时间点（可选，RFC3339）</Form.Label><Form.Control placeholder="2026-08-21T10:30:00+08:00" value={pointInTime} onChange={e => setPointInTime(e.target.value)} /></Form.Group>
+        <PitrTimePicker onChange={setPointInTime} />
       </Modal.Body>
       <Modal.Footer><Button variant="outline-secondary" onClick={onClose}>关闭</Button>{!manual && <Button variant="danger" type="submit" disabled={mutation.isPending}>{mutation.isPending ? '恢复中…' : targetMismatchConfirmed ? '确认目标并恢复' : '确认恢复'}</Button>}</Modal.Footer>
     </Form>
