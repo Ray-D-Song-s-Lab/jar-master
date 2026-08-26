@@ -17,8 +17,8 @@ func initDatabaseTestConfig(t *testing.T) {
 		t.Fatalf("create config dir: %v", err)
 	}
 	config := "jarmaster:\n  contextpath: /\n" +
-		"mysql:\n  open: true\n  host: 127.0.0.1\n  port: 3306\n  user: root\n" +
-		"postgres:\n  open: true\n  host: 127.0.0.1\n  port: 5432\n  user: postgres\n"
+		"mysql:\n  open: true\n  host: 127.0.0.1\n  port: 3306\n  user: root\n  password: DefaultPwd1!\n" +
+		"postgres:\n  open: true\n  host: 127.0.0.1\n  port: 5432\n  user: postgres\n  password: DefaultPwd1!\n"
 	if err := os.WriteFile(filepath.Join("run", "resources", "application.yml"), []byte(config), 0644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -69,5 +69,38 @@ func TestResolveDatabaseInstallRequestStoresPasswordInOptions(t *testing.T) {
 	}
 	if options.Password != "HeadlessPass1" {
 		t.Fatalf("options.Password = %q, want HeadlessPass1", options.Password)
+	}
+}
+
+func TestResolveDatabaseInstallRequestUsesConfiguredPasswordWhenEmpty(t *testing.T) {
+	initDatabaseTestConfig(t)
+
+	options, err := ResolveDatabaseInstallRequest(chrootdb.Postgres, DatabaseRequest{})
+	if err != nil {
+		t.Fatalf("ResolveDatabaseInstallRequest: %v", err)
+	}
+	if options.Password != "DefaultPwd1!" {
+		t.Fatalf("options.Password = %q, want configured default", options.Password)
+	}
+}
+
+func TestInstallPasswordPrefersExplicitPassword(t *testing.T) {
+	if got := installPassword("ExplicitPwd1!", "DefaultPwd1!"); got != "ExplicitPwd1!" {
+		t.Fatalf("explicit password = %q", got)
+	}
+	if got := installPassword("", "DefaultPwd1!"); got != "DefaultPwd1!" {
+		t.Fatalf("fallback password = %q", got)
+	}
+}
+
+func TestChrootRabbitMQInstallPasswordKeepsLegacyGuestBehavior(t *testing.T) {
+	if got := chrootRabbitMQInstallPassword("", "guest"); got != "" {
+		t.Fatalf("legacy guest password = %q, want empty installer override", got)
+	}
+	if got := chrootRabbitMQInstallPassword("", "DefaultPwd1!"); got != "DefaultPwd1!" {
+		t.Fatalf("configured password = %q", got)
+	}
+	if got := chrootRabbitMQInstallPassword("ExplicitPwd1!", "DefaultPwd1!"); got != "ExplicitPwd1!" {
+		t.Fatalf("explicit password = %q", got)
 	}
 }

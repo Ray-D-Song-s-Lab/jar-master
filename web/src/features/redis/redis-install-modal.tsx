@@ -128,13 +128,13 @@ export function RedisInstallModal({
             <Form.Control
               type="password"
               autoComplete="new-password"
-              placeholder="留空则使用自动生成的随机密码"
+              placeholder="留空则使用当前发行包默认密码"
               isInvalid={Boolean(errors.password)}
               {...register('password', { validate: validatePassword })}
             />
             <Form.Control.Feedback type="invalid">{errors.password?.message}</Form.Control.Feedback>
             <Form.Text className="text-secondary">
-              写入 requirepass。安装脚本会先生成随机密码，填写后将在安装完成时改成这个密码；随时可在页面上查看或修改。
+              写入 requirepass。留空时使用当前发行包默认密码；未注入默认密码时，安装脚本会自动生成随机密码。随时可在页面上查看或修改。
             </Form.Text>
           </Form.Group>
           <Alert variant="warning" className="mb-0 small">

@@ -76,7 +76,7 @@ func ResolveDatabaseInstallRequest(k chrootdb.Kind, request DatabaseRequest) (ch
 	if err := validateDatabaseListen(listen); err != nil {
 		return chrootdb.InstallOptions{}, err
 	}
-	password := request.Password
+	password := installPassword(request.Password, configutil.GetDatabaseConfig(k.Section).Password)
 	if password != "" {
 		if err := dbutil.ValidatePassword(password); err != nil {
 			return chrootdb.InstallOptions{}, err

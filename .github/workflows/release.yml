@@ -16,6 +16,8 @@ permissions:
 jobs:
   build:
     runs-on: blacksmith-4vcpu-ubuntu-2404
+    env:
+      DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}
     steps:
       - uses: actions/checkout@v4
         with:

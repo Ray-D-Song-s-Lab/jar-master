@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join, relative, sep } from 'node:path'
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -8,6 +8,47 @@ const repoRoot = join(scriptDir, '..')
 const resourcesRoot = join(repoRoot, 'resources')
 const embedRoot = join(resourcesRoot, 'embed')
 const supportedTargets = new Set(['linux-amd64', 'linux-arm64', 'windows-amd64'])
+const passwordSections = new Set(['redis', 'mysql', 'postgres', 'rabbitmq'])
+
+export function defaultPasswordFromEnv(env = process.env) {
+  const password = env.DEFAULT_PWD
+  if (!password) return ''
+  if (password.length < 8 || password.length > 64) {
+    throw new Error('DEFAULT_PWD 长度必须在 8 到 64 个字符之间')
+  }
+  for (const character of password) {
+    if (character < '!' || character > '~') {
+      throw new Error('DEFAULT_PWD 只能包含可打印的 ASCII 字符，且不能含空格')
+    }
+    if (['"', "'", '\\', '`', '#'].includes(character)) {
+      throw new Error('DEFAULT_PWD 不能包含引号、反斜杠、反引号或 #')
+    }
+  }
+  return password
+}
+
+export function injectDefaultPassword(applicationYml, password) {
+  if (!password) return applicationYml
+
+  let currentSection = ''
+  const updatedSections = new Set()
+  const lines = applicationYml.split('\n').map(line => {
+    const section = /^([a-z][a-z0-9]*):\s*(?:#.*)?\s*$/.exec(line)
+    if (section) {
+      currentSection = section[1]
+      return line
+    }
+    if (passwordSections.has(currentSection) && /^\s{2}password:\s*/.test(line)) {
+      updatedSections.add(currentSection)
+      return `  password: ${JSON.stringify(password)}`
+    }
+    return line
+  })
+  if (updatedSections.size !== passwordSections.size) {
+    throw new Error('application.yml 缺少 Redis、RabbitMQ、MySQL 或 PostgreSQL 的 password 配置项')
+  }
+  return lines.join('\n')
+}
 
 function targetFromArgs() {
   const targetArg = process.argv.find(arg => arg.startsWith('--target='))
@@ -58,6 +99,14 @@ async function copyTargetBundle(component, target, extension = 'zip') {
   await cp(source, join(destinationDir, `${target}.${extension}`))
 }
 
+async function injectDefaultPasswordIntoEmbeddedConfig() {
+  const password = defaultPasswordFromEnv()
+  if (!password) return
+  const applicationPath = join(embedRoot, 'application.yml')
+  const applicationYml = await readFile(applicationPath, 'utf8')
+  await writeFile(applicationPath, injectDefaultPassword(applicationYml, password))
+}
+
 // chroot 发行包体积很大（数据库各约 150 MB，Redis 约 65 MB，Nginx 约 55 MB），不是所有构建都需要。
 // 缺失时跳过而不是让构建失败，由 `task fetch-db-res` 按需准备。
 async function copyOptionalTargetBundle(component, target, extension) {
@@ -80,6 +129,7 @@ async function main() {
   // 资源校验失败时也保留可匹配的 go:embed 占位文件。
   await writeFile(join(embedRoot, '.keep'), '')
   await copyCommonResources(resourcesRoot, embedRoot)
+  await injectDefaultPasswordIntoEmbeddedConfig()
 
   if (target === 'windows-amd64') {
     await copyTargetBundle('rabbitmq', target)
@@ -117,7 +167,9 @@ async function main() {
   console.log(`已准备 ${target} 的嵌入资源: ${embedRoot}`)
 }
 
-main().catch(error => {
-  console.error(`准备嵌入资源失败: ${error.message}`)
-  process.exit(1)
-})
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  main().catch(error => {
+    console.error(`准备嵌入资源失败: ${error.message}`)
+    process.exit(1)
+  })
+}

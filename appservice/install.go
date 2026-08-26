@@ -89,8 +89,9 @@ func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error)
 
 func installChrootRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error) {
 	cfg := configutil.GetRabbitMQConfig()
+	password := chrootRabbitMQInstallPassword(request.Password, cfg.Password)
 	options, err := chrootrabbitmq.ResolveOptions(chrootrabbitmq.Options{
-		InstallPath: first(request.InstallPath, cfg.InstallPath), DataPath: first(request.DataPath, cfg.DataPath), ConfPath: first(request.ConfPath, cfg.ConfPath), LogPath: first(request.LogPath, cfg.LogPath), Port: first(request.Port, cfg.Port), ManagementPort: first(request.ManagementPort, cfg.ManagementPort), BindAddress: first(request.BindAddress, cfg.BindAddress), Password: request.Password,
+		InstallPath: first(request.InstallPath, cfg.InstallPath), DataPath: first(request.DataPath, cfg.DataPath), ConfPath: first(request.ConfPath, cfg.ConfPath), LogPath: first(request.LogPath, cfg.LogPath), Port: first(request.Port, cfg.Port), ManagementPort: first(request.ManagementPort, cfg.ManagementPort), BindAddress: first(request.BindAddress, cfg.BindAddress), Password: password,
 	})
 	if err != nil {
 		return Result{}, err
@@ -102,9 +103,7 @@ func installChrootRabbitMQ(request RabbitMQRequest, progress Progress) (Result, 
 	// intentionally ignored so Linux and Windows keep their distinct contracts.
 	cfg.InstallPath, cfg.DataPath, cfg.ConfPath, cfg.LogPath, cfg.BindAddress = options.InstallPath, options.DataPath, options.ConfPath, options.LogPath, options.BindAddress
 	cfg.Port, cfg.ManagementPort, cfg.User = options.Port, options.ManagementPort, chrootrabbitmq.DefaultUser
-	if request.Password != "" {
-		cfg.Password = request.Password
-	}
+	cfg.Password = password
 	if err := configutil.UpdateRabbitMQInstallOptions(cfg); err != nil {
 		return Result{}, fmt.Errorf("保存安装配置失败: %w", err)
 	}
@@ -240,9 +239,7 @@ func InstallRedis(request RedisRequest, progress Progress) (Result, error) {
 	cfg.InstallPath = path
 	cfg.BindAddress = bindAddress
 	cfg.User = first(request.User, cfg.User)
-	if request.Password != "" {
-		cfg.Password = request.Password
-	}
+	cfg.Password = installPassword(request.Password, cfg.Password)
 	if err := configutil.UpdateDatabaseConnection(configutil.RedisSection, cfg); err != nil {
 		return Result{}, fmt.Errorf("保存安装配置失败: %w", err)
 	}
@@ -272,6 +269,7 @@ func InstallRedis(request RedisRequest, progress Progress) (Result, error) {
 
 func installChrootRedis(request RedisRequest, progress Progress) (Result, error) {
 	cfg := configutil.GetRedisConfig()
+	password := installPassword(request.Password, cfg.Password)
 	path, data, port := first(request.InstallPath, cfg.InstallPath), first(request.DataPath, cfg.DataPath), first(request.Port, cfg.Port)
 	listen, err := resolveRedisBindAddress(request.Listen, cfg.BindAddress)
 	if err != nil {
@@ -296,12 +294,12 @@ func installChrootRedis(request RedisRequest, progress Progress) (Result, error)
 	if err != nil || n < 1 || n > 65535 {
 		return Result{}, errors.New("端口必须是 1-65535 之间的数字")
 	}
-	if request.Password != "" {
-		if err := chrootredis.ValidatePassword(request.Password); err != nil {
+	if password != "" {
+		if err := chrootredis.ValidatePassword(password); err != nil {
 			return Result{}, err
 		}
 	}
-	cfg.InstallPath, cfg.DataPath, cfg.Port, cfg.BindAddress = path, data, port, listen
+	cfg.InstallPath, cfg.DataPath, cfg.Port, cfg.BindAddress, cfg.Password = path, data, port, listen, password
 	if err := configutil.UpdateDatabaseConnection(configutil.RedisSection, cfg); err != nil {
 		return Result{}, fmt.Errorf("保存安装配置失败: %w", err)
 	}
@@ -320,7 +318,7 @@ func installChrootRedis(request RedisRequest, progress Progress) (Result, error)
 		DataPath:    data,
 		Port:        port,
 		Listen:      listen,
-		Password:    request.Password,
+		Password:    password,
 	}, emit)
 	result := Result{Output: output.String(), Host: installed.Host, Port: installed.Port}
 	if err != nil {
@@ -355,4 +353,19 @@ func first(value, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func installPassword(request, configured string) string {
+	return first(request, configured)
+}
+
+func chrootRabbitMQInstallPassword(request, configured string) string {
+	if password := strings.TrimSpace(request); password != "" {
+		return password
+	}
+	configured = strings.TrimSpace(configured)
+	if chrootrabbitmq.ValidatePassword(configured) == nil {
+		return configured
+	}
+	return ""
 }
