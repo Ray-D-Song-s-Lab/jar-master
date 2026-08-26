@@ -73,6 +73,8 @@ export interface PostgresBackupRun {
 export interface PostgresBackupList {
   sets: PostgresBackupSet[]
   runs: Record<string, PostgresBackupRun[]>
+  setTotal: number
+  runTotal: number
 }
 
 export interface PostgresBackupConfigInput {
@@ -88,7 +90,8 @@ export interface PostgresBackupConfigInput {
 
 export const getPostgresBackupStatus = () => post<PostgresBackupStatus>('api/postgres/backup/status')
 export const savePostgresBackupConfig = (config: PostgresBackupConfigInput) => post('api/postgres/backup/config/save', config)
-export const listPostgresBackups = () => post<PostgresBackupList>('api/postgres/backup/list')
+export const listPostgresBackups = (setPageIndex: number, runPageIndex: number) =>
+  post<PostgresBackupList>('api/postgres/backup/list', { setPageIndex, runPageIndex })
 export const runPostgresBackup = (type: 'full' | 'incremental') => post('api/postgres/backup/run', { type })
 export const restorePostgresBackup = (setId: string, confirmPassword: string, pointInTime = '', targetMismatchConfirmed = false) =>
   post('api/postgres/backup/restore', { setId, confirmPassword, pointInTime, targetMismatchConfirmed })

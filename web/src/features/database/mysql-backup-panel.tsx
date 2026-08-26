@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Badge, Button, Card, Col, Form, Modal, Row, Stack, Table } from 'react-bootstrap'
 import { ApiError } from '../../api/error.ts'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { useToast } from '../shared/use-toast.ts'
+import { BackupPagination } from './backup-pagination.tsx'
+import { BACKUP_PAGE_SIZE, sortBackupRuns } from './backup-pagination-utils.ts'
 import { backupJobLabel } from './backup-job-label.ts'
 import {
   deleteMySQLBackupSet,
@@ -338,6 +340,8 @@ export function MySQLBackupPanel() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [restoreSet, setRestoreSet] = useState<MySQLBackupSet | null>(null)
+  const [setPageIndex, setSetPageIndex] = useState(1)
+  const [runPageIndex, setRunPageIndex] = useState(1)
 
   const statusQuery = useQuery({
     queryKey: ['mysql-backup-status'],
@@ -346,10 +350,26 @@ export function MySQLBackupPanel() {
   })
 
   const listQuery = useQuery({
-    queryKey: ['mysql-backup-list'],
-    queryFn: listMySQLBackups,
+    queryKey: ['mysql-backup-list', setPageIndex, runPageIndex],
+    queryFn: () => listMySQLBackups(setPageIndex, runPageIndex),
     refetchInterval: statusQuery.data?.busy ? 3000 : 30000,
   })
+
+  const listData = listQuery.data
+  useEffect(() => {
+    if (!listData) return
+    const lastPage = Math.max(1, Math.ceil(listData.setTotal / BACKUP_PAGE_SIZE))
+    // A deletion can make the current server-backed page invalid.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (setPageIndex > lastPage) setSetPageIndex(lastPage)
+  }, [listData, setPageIndex])
+  useEffect(() => {
+    if (!listData) return
+    const lastPage = Math.max(1, Math.ceil(listData.runTotal / BACKUP_PAGE_SIZE))
+    // A refresh can make the current server-backed page invalid.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (runPageIndex > lastPage) setRunPageIndex(lastPage)
+  }, [listData, runPageIndex])
 
   const runMutation = useMutation({
     mutationFn: runMySQLBackup,
@@ -376,8 +396,9 @@ export function MySQLBackupPanel() {
   }
 
   const status = statusQuery.data
-  const runs = listQuery.data?.runs ?? {}
-  const sets = listQuery.data?.sets ?? []
+  const runs = listData?.runs ?? {}
+  const runRows = sortBackupRuns(Object.values(runs).flat())
+  const sets = listData?.sets ?? []
 
   return (
     <Card>
@@ -471,10 +492,15 @@ export function MySQLBackupPanel() {
               </tr>
             ))}
           </tbody>
-        </Table>
+          </Table>
+          <BackupPagination
+            current={setPageIndex}
+            pageSize={BACKUP_PAGE_SIZE}
+            total={listData?.setTotal ?? 0}
+            onChange={setSetPageIndex}
+          />
 
-        {sets.length > 0 && (
-          <div className="mt-3">
+        <div className="mt-3">
             <div className="text-secondary small mb-2">备份任务明细</div>
             <Table size="sm" responsive bordered className="small">
               <thead>
@@ -487,21 +513,27 @@ export function MySQLBackupPanel() {
                 </tr>
               </thead>
               <tbody>
-                {sets.flatMap(set =>
-                  (runs[set.setID] ?? []).map(run => (
-                    <tr key={run.runID}>
-                      <td><code>{set.setID}</code></td>
-                      <td>{run.type}</td>
-                      <td><StatusBadge status={run.status} /></td>
-                      <td>{formatBytes(run.sizeBytes)}</td>
-                      <td>{run.finishedAt || run.startedAt}</td>
-                    </tr>
-                  )),
+                {runRows.length === 0 && (
+                  <tr><td colSpan={5} className="text-center text-secondary">暂无任务</td></tr>
                 )}
+                {runRows.map(run => (
+                  <tr key={run.runID}>
+                    <td><code>{run.setID}</code></td>
+                    <td>{run.type}</td>
+                    <td><StatusBadge status={run.status} /></td>
+                    <td>{formatBytes(run.sizeBytes)}</td>
+                    <td>{run.finishedAt || run.startedAt}</td>
+                  </tr>
+                ))}
               </tbody>
             </Table>
+            <BackupPagination
+              current={runPageIndex}
+              pageSize={BACKUP_PAGE_SIZE}
+              total={listData?.runTotal ?? 0}
+              onChange={setRunPageIndex}
+            />
           </div>
-        )}
       </Card.Body>
 
       <RestoreModal

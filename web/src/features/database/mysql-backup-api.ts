@@ -58,6 +58,8 @@ export interface MySQLBackupRun {
 export interface MySQLBackupList {
   sets: MySQLBackupSet[]
   runs: Record<string, MySQLBackupRun[]>
+  setTotal: number
+  runTotal: number
 }
 
 export interface MySQLBackupConfigInput {
@@ -78,7 +80,8 @@ export const getMySQLBackupStatus = () => post<MySQLBackupStatus>('api/mysql/bac
 export const saveMySQLBackupConfig = (config: MySQLBackupConfigInput) =>
   post('api/mysql/backup/config/save', config)
 
-export const listMySQLBackups = () => post<MySQLBackupList>('api/mysql/backup/list')
+export const listMySQLBackups = (setPageIndex: number, runPageIndex: number) =>
+  post<MySQLBackupList>('api/mysql/backup/list', { setPageIndex, runPageIndex })
 
 export const runMySQLBackup = (type: 'full' | 'incremental') =>
   post('api/mysql/backup/run', { type })

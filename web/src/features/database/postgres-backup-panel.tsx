@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Col, Form, Modal, Row, Stack, Table } from 'react-bootstrap'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { ApiError } from '../../api/error.ts'
+import { BackupPagination } from './backup-pagination.tsx'
+import { BACKUP_PAGE_SIZE, sortBackupRuns } from './backup-pagination-utils.ts'
 import { backupJobLabel } from './backup-job-label.ts'
 import {
   deletePostgresBackupSet,
@@ -107,8 +109,29 @@ export function PostgresBackupPanel() {
   const toast = useToast()
   const client = useQueryClient()
   const [restoreSet, setRestoreSet] = useState<PostgresBackupSet | null>(null)
+  const [setPageIndex, setSetPageIndex] = useState(1)
+  const [runPageIndex, setRunPageIndex] = useState(1)
   const statusQuery = useQuery({ queryKey: ['postgres-backup-status'], queryFn: getPostgresBackupStatus, refetchInterval: q => q.state.data?.busy ? 3000 : 15000 })
-  const listQuery = useQuery({ queryKey: ['postgres-backup-list'], queryFn: listPostgresBackups, refetchInterval: statusQuery.data?.busy ? 3000 : 30000 })
+  const listQuery = useQuery({
+    queryKey: ['postgres-backup-list', setPageIndex, runPageIndex],
+    queryFn: () => listPostgresBackups(setPageIndex, runPageIndex),
+    refetchInterval: statusQuery.data?.busy ? 3000 : 30000,
+  })
+  const listData = listQuery.data
+  useEffect(() => {
+    if (!listData) return
+    const lastPage = Math.max(1, Math.ceil(listData.setTotal / BACKUP_PAGE_SIZE))
+    // A deletion can make the current server-backed page invalid.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (setPageIndex > lastPage) setSetPageIndex(lastPage)
+  }, [listData, setPageIndex])
+  useEffect(() => {
+    if (!listData) return
+    const lastPage = Math.max(1, Math.ceil(listData.runTotal / BACKUP_PAGE_SIZE))
+    // A refresh can make the current server-backed page invalid.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (runPageIndex > lastPage) setRunPageIndex(lastPage)
+  }, [listData, runPageIndex])
   const runMutation = useMutation({
     mutationFn: runPostgresBackup,
     onSuccess: async () => { toast.success('备份任务已完成'); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }) },
@@ -121,7 +144,9 @@ export function PostgresBackupPanel() {
   })
   if (!statusQuery.data) return null
   const status = statusQuery.data
-  const sets = listQuery.data?.sets ?? []
+  const runs = listData?.runs ?? {}
+  const runRows = sortBackupRuns(Object.values(runs).flat())
+  const sets = listData?.sets ?? []
   return <>
     <Card>
       <Card.Header>PostgreSQL 17 原生备份与恢复</Card.Header>
@@ -140,6 +165,15 @@ export function PostgresBackupPanel() {
           {sets.length === 0 && <tr><td colSpan={5} className="text-center text-secondary">暂无备份</td></tr>}
           {sets.map(set => <tr key={set.setID}><td><code>{set.setID}</code><div className="text-secondary">{set.sourceHost || '来源未知'}:{set.sourcePort || '-'}</div></td><td>{set.status}{set.manualRestore && <div className="text-info">手工恢复</div>}</td><td>{set.startedAt}</td><td>{set.fullCompletedAt || '-'}</td><td className="d-flex gap-1"><Button size="sm" variant="outline-warning" disabled={status.busy} onClick={() => setRestoreSet(set)}>恢复</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载</Button><ConfirmButton title="确认删除该 PostgreSQL 备份集及磁盘文件？" onConfirm={() => deleteMutation.mutate(set.setID)}><Button size="sm" variant="outline-danger" disabled={status.busy || deleteMutation.isPending}>删除</Button></ConfirmButton></td></tr>)}
         </tbody></Table>
+        <BackupPagination current={setPageIndex} pageSize={BACKUP_PAGE_SIZE} total={listData?.setTotal ?? 0} onChange={setSetPageIndex} />
+        <div className="mt-3">
+          <div className="text-secondary small mb-2">备份任务明细</div>
+          <Table size="sm" responsive bordered className="small"><thead><tr><th>集</th><th>类型</th><th>状态</th><th>大小</th><th>完成</th></tr></thead><tbody>
+            {runRows.length === 0 && <tr><td colSpan={5} className="text-center text-secondary">暂无任务</td></tr>}
+            {runRows.map(run => <tr key={run.runID}><td><code>{run.setID}</code></td><td>{run.type}</td><td>{run.status}</td><td>{bytes(run.sizeBytes)}</td><td>{run.finishedAt || run.startedAt}</td></tr>)}
+          </tbody></Table>
+          <BackupPagination current={runPageIndex} pageSize={BACKUP_PAGE_SIZE} total={listData?.runTotal ?? 0} onChange={setRunPageIndex} />
+        </div>
       </Card.Body>
     </Card>
     <RestoreModal key={restoreSet?.setID ?? 'none'} set={restoreSet} onClose={() => setRestoreSet(null)} onDone={() => { void client.invalidateQueries({ queryKey: ['postgres-backup-list'] }); void client.invalidateQueries({ queryKey: ['postgres-backup-status'] }) }} />

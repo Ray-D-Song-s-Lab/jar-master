@@ -70,7 +70,10 @@ func ConfigSaveHandler(c *gin.Context) {
 }
 
 func ListHandler(c *gin.Context) {
-	sets, runs, err := appservice.ListPostgresBackupSets()
+	params := resultutil.GetParamMap(c)
+	setPageIndex := converutil.Convert2Int(params["setPageIndex"])
+	runPageIndex := converutil.Convert2Int(params["runPageIndex"])
+	sets, runs, setTotal, runTotal, err := appservice.ListPostgresBackupSets(setPageIndex, runPageIndex)
 	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
@@ -78,6 +81,8 @@ func ListHandler(c *gin.Context) {
 	result := resultutil.OkResult()
 	result.Add("sets", sets)
 	result.Add("runs", runs)
+	result.Add("setTotal", setTotal)
+	result.Add("runTotal", runTotal)
 	result.WriteJSON(c)
 }
 

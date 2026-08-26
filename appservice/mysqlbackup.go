@@ -440,18 +440,28 @@ type MySQLBackupSetView struct {
 	SourceKnown bool
 }
 
-func ListMySQLBackupSets() ([]MySQLBackupSetView, map[string][]mysqlbackup.Run, error) {
-	sets, err := mysqlbackup.SelectSetsOrdered("1=1", "StartedAt desc")
+func ListMySQLBackupSets(setPageIndex, runPageIndex int) ([]MySQLBackupSetView, map[string][]mysqlbackup.Run, int, int, error) {
+	setPageIndex = normalizeBackupPageIndex(setPageIndex)
+	runPageIndex = normalizeBackupPageIndex(runPageIndex)
+	setTotal, err := mysqlbackup.CountSets()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, 0, err
+	}
+	sets, err := mysqlbackup.SelectSetsPage(setPageIndex, backupListPageSize)
+	if err != nil {
+		return nil, nil, 0, 0, err
+	}
+	runTotal, err := mysqlbackup.CountRuns()
+	if err != nil {
+		return nil, nil, 0, 0, err
+	}
+	runs, err := mysqlbackup.SelectRunsPage(runPageIndex, backupListPageSize)
+	if err != nil {
+		return nil, nil, 0, 0, err
 	}
 	views := make([]MySQLBackupSetView, 0, len(sets))
-	runsMap := make(map[string][]mysqlbackup.Run, len(sets))
+	runsMap := make(map[string][]mysqlbackup.Run, len(runs))
 	for _, set := range sets {
-		runs, err := mysqlbackup.SelectRuns(set.SetID)
-		if err != nil {
-			return nil, nil, err
-		}
 		format := "physical"
 		sourceKnown := false
 		setRoot := absoluteBackupDir(set.BackupDir)
@@ -463,9 +473,11 @@ func ListMySQLBackupSets() ([]MySQLBackupSetView, map[string][]mysqlbackup.Run, 
 			sourceKnown = strings.TrimSpace(manifest.Source.Host) != ""
 		}
 		views = append(views, MySQLBackupSetView{Set: set, Format: format, SourceKnown: sourceKnown})
-		runsMap[set.SetID] = runs
 	}
-	return views, runsMap, nil
+	for _, run := range runs {
+		runsMap[run.SetID] = append(runsMap[run.SetID], run)
+	}
+	return views, runsMap, setTotal, runTotal, nil
 }
 
 func enforceRetention(backupCfg configutil.MySQLBackupConfig) error {

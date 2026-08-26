@@ -647,19 +647,30 @@ func DeletePostgresBackupSet(setID string) error {
 	return nil
 }
 
-func ListPostgresBackupSets() ([]postgresbackup.Set, map[string][]postgresbackup.Run, error) {
-	sets, err := postgresbackup.SelectSetsOrdered("1=1", "StartedAt desc")
+func ListPostgresBackupSets(setPageIndex, runPageIndex int) ([]postgresbackup.Set, map[string][]postgresbackup.Run, int, int, error) {
+	setPageIndex = normalizeBackupPageIndex(setPageIndex)
+	runPageIndex = normalizeBackupPageIndex(runPageIndex)
+	setTotal, err := postgresbackup.CountSets()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, 0, err
 	}
-	runs := make(map[string][]postgresbackup.Run, len(sets))
-	for _, set := range sets {
-		runs[set.SetID], err = postgresbackup.SelectRuns(set.SetID)
-		if err != nil {
-			return nil, nil, err
-		}
+	sets, err := postgresbackup.SelectSetsPage(setPageIndex, backupListPageSize)
+	if err != nil {
+		return nil, nil, 0, 0, err
 	}
-	return sets, runs, nil
+	runTotal, err := postgresbackup.CountRuns()
+	if err != nil {
+		return nil, nil, 0, 0, err
+	}
+	runRows, err := postgresbackup.SelectRunsPage(runPageIndex, backupListPageSize)
+	if err != nil {
+		return nil, nil, 0, 0, err
+	}
+	runs := make(map[string][]postgresbackup.Run, len(runRows))
+	for _, run := range runRows {
+		runs[run.SetID] = append(runs[run.SetID], run)
+	}
+	return sets, runs, setTotal, runTotal, nil
 }
 
 func enforcePostgresRetention(cfg configutil.PostgresBackupConfig) error {

@@ -36,3 +36,15 @@ func TestInitialFullRetryStateUsesSixExponentialRetries(t *testing.T) {
 		t.Fatal("retry state should reset at the next full window")
 	}
 }
+
+func TestNormalizeBackupPageIndex(t *testing.T) {
+	if got := normalizeBackupPageIndex(0); got != 1 {
+		t.Fatalf("normalized zero page = %d, want 1", got)
+	}
+	if got := normalizeBackupPageIndex(-2); got != 1 {
+		t.Fatalf("normalized negative page = %d, want 1", got)
+	}
+	if got := normalizeBackupPageIndex(3); got != 3 {
+		t.Fatalf("normalized positive page = %d, want 3", got)
+	}
+}

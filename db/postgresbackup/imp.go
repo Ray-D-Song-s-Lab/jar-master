@@ -88,6 +88,15 @@ func SelectSetsOrdered(where, orderBy string) ([]Set, error) {
 	return databaseutil.SelectListWithOrder[Set]("PostgresBackupSet", where, orderBy)
 }
 
+func CountSets() (int, error) {
+	return databaseutil.SelectCount("PostgresBackupSet", "1=1")
+}
+
+func SelectSetsPage(pageIndex, pageSize int) ([]Set, error) {
+	offset := (pageIndex - 1) * pageSize
+	return databaseutil.SelectListWithOrderAndPage[Set]("PostgresBackupSet", "1=1", "StartedAt desc, SetID desc", pageSize, offset)
+}
+
 func SelectActiveSet() (*Set, error) {
 	sets, err := SelectSetsOrdered("Status='"+SetStatusActive+"'", "StartedAt desc")
 	if err != nil || len(sets) == 0 {
@@ -105,6 +114,15 @@ func UpdateRun(entity Run) { databaseutil.Update[Run]("PostgresBackupRun", entit
 
 func SelectRuns(setID string) ([]Run, error) {
 	return databaseutil.SelectListWithOrder[Run]("PostgresBackupRun", "SetID='"+setID+"'", "StartedAt asc")
+}
+
+func CountRuns() (int, error) {
+	return databaseutil.SelectCount("PostgresBackupRun", "1=1")
+}
+
+func SelectRunsPage(pageIndex, pageSize int) ([]Run, error) {
+	offset := (pageIndex - 1) * pageSize
+	return databaseutil.SelectListWithOrderAndPage[Run]("PostgresBackupRun", "1=1", "StartedAt desc, RunID desc", pageSize, offset)
 }
 
 func SelectRun(runID string) (*Run, error) {

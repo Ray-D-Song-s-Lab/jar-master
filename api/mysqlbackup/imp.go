@@ -70,7 +70,10 @@ func ConfigSaveHandler(c *gin.Context) {
 
 // ListHandler POST /api/mysql/backup/list
 func ListHandler(c *gin.Context) {
-	sets, runsMap, err := appservice.ListMySQLBackupSets()
+	paramMap := resultutil.GetParamMap(c)
+	setPageIndex := converutil.Convert2Int(paramMap["setPageIndex"])
+	runPageIndex := converutil.Convert2Int(paramMap["runPageIndex"])
+	sets, runsMap, setTotal, runTotal, err := appservice.ListMySQLBackupSets(setPageIndex, runPageIndex)
 	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
@@ -78,6 +81,8 @@ func ListHandler(c *gin.Context) {
 	result := resultutil.OkResult()
 	result.Add("sets", sets)
 	result.Add("runs", runsMap)
+	result.Add("setTotal", setTotal)
+	result.Add("runTotal", runTotal)
 	result.WriteJSON(c)
 }
 

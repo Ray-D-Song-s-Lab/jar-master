@@ -487,11 +487,48 @@ func SelectListWithOrder[T any](tableName, where, orderBy string) ([]T, error) {
 	return selectListInternal[T](tableName, where, orderBy)
 }
 
+// SelectListWithOrderAndPage 查询列表（带 ORDER BY、LIMIT 和 OFFSET）。
+func SelectListWithOrderAndPage[T any](tableName, where, orderBy string, limit, offset int) ([]T, error) {
+	if limit < 0 {
+		limit = 0
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s", tableName, where)
+	if orderBy != "" {
+		sql += " ORDER BY " + orderBy
+	}
+	sql += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+	return selectListQuery[T](sql)
+}
+
+// SelectCount 查询符合条件的记录数。
+func SelectCount(tableName, where string) (int, error) {
+	sql := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", tableName, where)
+	conn, err := GetConnection()
+	if err != nil {
+		return 0, err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+
+	var count int
+	if err := conn.QueryRow(sql).Scan(&count); err != nil {
+		return 0, fmt.Errorf("查询数量失败: %w", err)
+	}
+	return count, nil
+}
+
 func selectListInternal[T any](tableName, where, orderBy string) ([]T, error) {
 	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s", tableName, where)
 	if orderBy != "" {
 		sql += " ORDER BY " + orderBy
 	}
+	return selectListQuery[T](sql)
+}
+
+func selectListQuery[T any](sql string) ([]T, error) {
 	conn, err := GetConnection()
 	if err != nil {
 		return nil, err
