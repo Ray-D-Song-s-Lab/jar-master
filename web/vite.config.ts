@@ -1,14 +1,12 @@
 import { defineConfig } from 'vite'
-import react, { reactCompilerPreset } from '@vitejs/plugin-react'
+import react from '@vitejs/plugin-react'
 import legacy from '@vitejs/plugin-legacy'
-import babel from '@rolldown/plugin-babel'
 
 // https://vite.dev/config/
 export default defineConfig({
   base: '/',
   plugins: [
     react(),
-    babel({ presets: [reactCompilerPreset()] }),
     legacy({
       targets: ['chrome >= 63'],
       renderModernChunks: false,

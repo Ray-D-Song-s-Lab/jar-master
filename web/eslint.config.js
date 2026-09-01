@@ -18,5 +18,10 @@ export default defineConfig([
     languageOptions: {
       globals: globals.browser,
     },
+    rules: {
+      // React Compiler is disabled in Vite, so its library-compatibility warning
+      // is not relevant to this build.
+      'react-hooks/incompatible-library': 'off',
+    },
   },
 ])
