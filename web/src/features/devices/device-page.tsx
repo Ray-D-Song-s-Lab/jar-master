@@ -108,6 +108,17 @@ export function DevicePage() {
       navigate('/console')
     },
   })
+  useEffect(() => {
+    if (!devicesQuery.isSuccess || devicesQuery.data.length > 0) return
+    resetDeviceSession()
+    setActiveDevice(null)
+    navigate('/console', { replace: true })
+  }, [devicesQuery.data, devicesQuery.isSuccess, navigate])
+
+  if (devicesQuery.isSuccess && devicesQuery.data.length === 0) {
+    return <CenteredSpin variant="page" />
+  }
+
   const devices = [localDevice, ...(devicesQuery.data ?? [])]
 
   return (
