@@ -1,6 +1,7 @@
 import Editor from '@monaco-editor/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
+import { Alert, Button, Form, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
+import { useForm } from 'react-hook-form'
 import { useRef, useState } from 'react'
 import { post, upload } from '../../api/client.ts'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
@@ -16,6 +17,7 @@ const list = (prefix: string) => post<{ obj: FileInfo[] }>('api/static/file/list
 const remove = (prefix: string, fileName: string) => post<void>('api/static/file/delete', { prefix, fileName })
 const getFile = (prefix: string, fileName: string) => post<{ obj: string }>('api/static/file/detail', { prefix, fileName }).then(data => data.obj)
 const saveFile = (prefix: string, fileName: string, fileContent: string) => post<void>('api/static/file/update', { prefix, fileName, fileContent })
+const addFolder = (prefix: string, fileName: string) => post<void>('api/static/file/add', { prefix, fileName, type: 'dir' })
 const zipFile = (prefix: string, fileName: string, zipGuid: string) => post<{ obj: string }>('api/static/file/zip', { prefix, fileName, zipGuid }).then(data => data.obj)
 const unzipFile = (prefix: string, fileName: string) => post<void>('api/static/file/unzip', { prefix, fileName })
 
@@ -61,6 +63,48 @@ function Edit({ prefix, fileName, onClose }: { prefix: string; fileName: string;
   )
 }
 
+function NewFolderModal({ prefix, onClose, onSuccess }: { prefix: string; onClose: () => void; onSuccess: () => Promise<unknown> }) {
+  const toast = useToast()
+  const { register, handleSubmit, formState: { errors } } = useForm<{ fileName: string }>()
+  const mutation = useMutation({
+    mutationFn: ({ fileName }: { fileName: string }) => addFolder(prefix, fileName),
+    onSuccess: async () => {
+      await onSuccess()
+      toast.success('创建成功')
+      onClose()
+    },
+    onError: error => toast.error(error.message),
+  })
+
+  return (
+    <Modal show onHide={onClose}>
+      <Modal.Header closeButton>
+        <Modal.Title>新建文件夹</Modal.Title>
+      </Modal.Header>
+      <Form id="new-static-folder-form" onSubmit={handleSubmit(values => mutation.mutate(values))}>
+        <Modal.Body>
+          <Form.Group>
+            <Form.Label>文件夹名称</Form.Label>
+            <Form.Control
+              autoFocus
+              isInvalid={Boolean(errors.fileName)}
+              {...register('fileName', { validate: value => value.trim() !== '' || '请输入文件夹名称' })}
+            />
+            <Form.Control.Feedback type="invalid">{errors.fileName?.message}</Form.Control.Feedback>
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button type="submit" form="new-static-folder-form" variant="primary" disabled={mutation.isPending}>
+            {mutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+            创建
+          </Button>
+        </Modal.Footer>
+      </Form>
+    </Modal>
+  )
+}
+
 export function StaticPage() {
   const input = useRef<HTMLInputElement>(null)
   const zipInput = useRef<HTMLInputElement>(null)
@@ -68,6 +112,7 @@ export function StaticPage() {
   const client = useQueryClient()
   const [prefix, setPrefix] = useState('')
   const [editing, setEditing] = useState<string>()
+  const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [progress, setProgress] = useState<number>()
   const query = useQuery({ queryKey: ['static-files', prefix], queryFn: () => list(prefix) })
   const refresh = () => client.invalidateQueries({ queryKey: ['static-files', prefix] })
@@ -127,6 +172,7 @@ export function StaticPage() {
             {part}
           </Button>
         ))}
+        <Button onClick={() => setNewFolderOpen(true)}>新建文件夹</Button>
         <input
           ref={input}
           className="d-none"
@@ -205,6 +251,7 @@ export function StaticPage() {
         />
       )}
       {editing && <Edit prefix={prefix} fileName={editing} onClose={() => setEditing(undefined)} />}
+      {newFolderOpen && <NewFolderModal prefix={prefix} onClose={() => setNewFolderOpen(false)} onSuccess={refresh} />}
     </Stack>
   )
 }

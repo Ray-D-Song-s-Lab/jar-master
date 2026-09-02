@@ -223,6 +223,37 @@ func UploadHandler(c *gin.Context) {
 	resultutil.OkResult().WriteJSON(c)
 }
 
+// AddHandler 新建静态文件目录 - POST /api/static/file/add
+func AddHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	currentPath := getStaticCurrentPath(paramMap)
+	fileName := strings.TrimSpace(stringutil.URLDecode(common.GetString(paramMap, "fileName")))
+	fileType := common.GetString(paramMap, "type")
+	if fileName == "" {
+		resultutil.ErrorResultWithMsg("参数 fileName 不能为空").WriteJSON(c)
+		return
+	}
+	if fileName == "." || fileName == ".." {
+		resultutil.ErrorResultWithMsg("非法文件夹名称").WriteJSON(c)
+		return
+	}
+	if fileType != "dir" {
+		resultutil.ErrorResultWithMsg("仅支持创建文件夹").WriteJSON(c)
+		return
+	}
+	fullPath, err := safeStaticJoin(currentPath, fileName)
+	if err != nil {
+		resultutil.ErrorResultWithMsg("非法文件夹路径").WriteJSON(c)
+		return
+	}
+	if err := os.MkdirAll(fullPath, os.ModePerm); err != nil {
+		logutil.Error("StaticFileAddHandler mkdir error: %v", err)
+		resultutil.ErrorResultWithMsg("创建文件夹失败").WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
 // ZipHandler 压缩静态文件 - POST /api/static/file/zip
 func ZipHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)

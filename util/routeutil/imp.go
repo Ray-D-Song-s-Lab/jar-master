@@ -142,6 +142,7 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/static/file/delete", staticfile.DeleteHandler)
 	r.GET(contextpath+"/api/static/file/download", staticfile.DownloadHandler)
 	r.POST(contextpath+"/api/static/file/upload", staticfile.UploadHandler)
+	r.POST(contextpath+"/api/static/file/add", staticfile.AddHandler)
 	r.POST(contextpath+"/api/static/file/zip", staticfile.ZipHandler)
 	r.POST(contextpath+"/api/static/file/unzip", staticfile.UnzipHandler)
 
