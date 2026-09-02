@@ -48,12 +48,23 @@ export function ConfigModal({ projectID, onClose }: { projectID: string; onClose
   const listQuery = useQuery({ queryKey: ['configs', projectID], queryFn: () => listConfigFiles(projectID) })
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadConfigFile(projectID, file, setProgress),
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['configs', projectID] }); toast.success('上传成功'); setProgress(undefined) },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['configs', projectID] })
+      await queryClient.invalidateQueries({ queryKey: ['projects'] })
+      await queryClient.invalidateQueries({ queryKey: ['wars'] })
+      toast.success('上传成功')
+      setProgress(undefined)
+    },
     onError: error => { toast.error(error.message); setProgress(undefined) },
   })
   const deleteMutation = useMutation({
     mutationFn: (fileName: string) => deleteConfigFile(projectID, fileName),
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['configs', projectID] }); toast.success('删除成功') },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['configs', projectID] })
+      await queryClient.invalidateQueries({ queryKey: ['projects'] })
+      await queryClient.invalidateQueries({ queryKey: ['wars'] })
+      toast.success('删除成功')
+    },
     onError: error => toast.error(error.message),
   })
 

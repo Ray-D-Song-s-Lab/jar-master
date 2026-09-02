@@ -20,7 +20,15 @@ function CommandEditor({ command, projectID, onClose }: { command: Command | nul
   })
   const mutation = useMutation({
     mutationFn: (values: CommandValues) => saveCommand({ ...values, projectID, commandID: command?.commandID ?? '' }),
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['commands', projectID] }); toast.success('保存成功'); onClose() },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['commands', projectID] })
+      if (!command) {
+        await queryClient.invalidateQueries({ queryKey: ['projects'] })
+        await queryClient.invalidateQueries({ queryKey: ['wars'] })
+      }
+      toast.success('保存成功')
+      onClose()
+    },
   })
 
   return (
@@ -71,7 +79,12 @@ export function CommandModal({ projectID, onClose }: { projectID: string; onClos
   const commandsQuery = useQuery({ queryKey: ['commands', projectID], queryFn: () => listCommands(projectID) })
   const deleteMutation = useMutation({
     mutationFn: deleteCommand,
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['commands', projectID] }); toast.success('删除成功') },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['commands', projectID] })
+      await queryClient.invalidateQueries({ queryKey: ['projects'] })
+      await queryClient.invalidateQueries({ queryKey: ['wars'] })
+      toast.success('删除成功')
+    },
     onError: error => toast.error(error.message),
   })
   const executeMutation = useMutation({
