@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,19 +19,26 @@ import (
 type Program struct {
 	Engine     *gin.Engine
 	workDir    string
+	initialize func() *gin.Engine
+	mu         sync.Mutex
 	httpServer *http.Server
-	exit       chan struct{}
+	runDone    chan struct{}
+	stopOnce   sync.Once
+	stopped    bool
 }
 
-// NewProgram 创建一个 Program 实例，workDir 为项目根目录（main 启动时 os.Getwd 获取）。
-func NewProgram(workDir string) *Program {
+// NewProgram 创建一个 Program 实例，workDir 为项目根目录，initialize 负责加载资源、
+// 初始化应用并返回 HTTP 引擎。
+func NewProgram(workDir string, initialize func() *gin.Engine) *Program {
 	return &Program{
-		workDir: workDir,
-		exit:    make(chan struct{}),
+		workDir:    workDir,
+		initialize: initialize,
+		runDone:    make(chan struct{}),
 	}
 }
 
-// Start 在服务启动时被调用，确保工作目录正确并启动 HTTP 服务。
+// Start 在服务启动时被调用。初始化放到后台执行，使 Windows SCM 能及时收到
+// 服务已启动的响应，不会被资源解包或数据库初始化拖过超时限制。
 func (p *Program) Start(s service.Service) error {
 	// 切到项目根目录。
 	// - GoLand 直接运行：os.Getwd 已是项目根目录，此调用为 no-op。
@@ -43,23 +51,37 @@ func (p *Program) Start(s service.Service) error {
 		}
 	}
 
-	go p.run()
+	go func() {
+		defer close(p.runDone)
+		p.run()
+	}()
 	return nil
 }
 
 // Stop 在服务停止时被调用，执行 HTTP 服务的优雅关闭。
 func (p *Program) Stop(s service.Service) error {
-	logutil.Info("Service stopping, shutting down HTTP server...")
-	close(p.exit)
+	var shutdownErr error
+	p.stopOnce.Do(func() {
+		logutil.Info("Service stopping, shutting down HTTP server...")
 
-	if p.httpServer != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
+		p.mu.Lock()
+		p.stopped = true
+		server := p.httpServer
+		p.mu.Unlock()
 
-		if err := p.httpServer.Shutdown(ctx); err != nil {
-			logutil.Error("HTTP server forced shutdown: %v", err)
-			return err
+		if server != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+
+			if err := server.Shutdown(ctx); err != nil {
+				logutil.Error("HTTP server forced shutdown: %v", err)
+				shutdownErr = err
+			}
 		}
+	})
+	<-p.runDone
+	if shutdownErr != nil {
+		return shutdownErr
 	}
 
 	logutil.Info("Service stopped")
@@ -68,17 +90,33 @@ func (p *Program) Stop(s service.Service) error {
 
 // run 启动 gin HTTP 服务器。
 func (p *Program) run() {
+	if p.initialize != nil {
+		p.Engine = p.initialize()
+	}
+
 	port := configutil.GetConfigValue("port")
-	p.httpServer = &http.Server{
+	server := &http.Server{
 		// An empty host in :port is the wildcard listener. Keep JarMaster
 		// reachable on every interface; component client hosts remain separate.
 		Addr:    ":" + port,
 		Handler: p.Engine,
 	}
+	p.mu.Lock()
+	if p.stopped {
+		p.mu.Unlock()
+		return
+	}
+	p.httpServer = server
+	p.mu.Unlock()
 
 	logutil.Info("JarMaster Service Start Success, listening on :%s", port)
 
-	if err := p.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logutil.Error("HTTP server error: %v", err)
 	}
+	p.mu.Lock()
+	if p.httpServer == server {
+		p.httpServer = nil
+	}
+	p.mu.Unlock()
 }

@@ -78,7 +78,10 @@ func main() {
 		svcConfig.UserName = "root"
 	}
 
-	prg := svc.NewProgram(absWorkDir)
+	prg := svc.NewProgram(absWorkDir, func() *gin.Engine {
+		initApp()
+		return buildEngine()
+	})
 	s, err := service.New(prg, svcConfig)
 	if err != nil {
 		fmt.Printf("Failed to create service: %v\n", err)
@@ -148,17 +151,13 @@ func main() {
 		return
 	}
 
-	// 完整初始化（直接运行或由系统服务管理器拉起）
 	if err := privilegeutil.RequireLinuxRoot(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
-	initApp()
 
-	// 构建 gin 引擎
-	prg.Engine = buildEngine()
-
-	// 运行服务（直接运行时为前台进程，系统服务时由 SCM/systemd 管理生命周期）
+	// 运行服务；应用初始化在 Program.Start 中异步执行，避免 Windows SCM
+	// 在资源解包和数据库初始化期间等待超时。
 	err = s.Run()
 	if err != nil {
 		logutil.Error("Service run failed: %v", err)
