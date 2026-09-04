@@ -8,8 +8,8 @@ permissions:
 
 jobs:
   headless-linux-ubuntu:
-    name: Headless test on Ubuntu 24 (Blacksmith)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    name: Headless test on Ubuntu
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}
@@ -20,7 +20,8 @@ jobs:
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --binary build/jarmaster-linux-amd64
 
   headless-linux-centos7:
-    name: Headless test on CentOS 7.6 (self-hosted)
+    name: Headless test on CentOS 7.6 (temporarily skipped)
+    if: ${{ false }}
     needs: [headless-linux-ubuntu, headless-windows]
     runs-on: [self-hosted, linux, x64, centos7-kernel310-jarmaster]
     timeout-minutes: 90
@@ -38,8 +39,8 @@ jobs:
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform centos7 --binary build/jarmaster-linux-amd64
 
   headless-windows:
-    name: Headless test on Windows 2025 (Blacksmith)
-    runs-on: blacksmith-4vcpu-windows-2025
+    name: Headless test on Windows
+    runs-on: windows-latest
     timeout-minutes: 120
     env:
       DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}

@@ -32,13 +32,13 @@ jarmaster start jar <projectID>
 |----------|---------|---------|
 | [`ci.yml`](.github/workflows/ci.yml) | `ubuntu-latest` | Frontend check + `go test ./...` |
 | [`release.yml`](.github/workflows/release.yml) | `ubuntu-latest` | Tag builds for Windows/Linux amd64 |
-| [`headless-test.yml`](.github/workflows/headless-test.yml) | Blacksmith Ubuntu 24, Blacksmith Windows 2025, self-hosted CentOS 7.6 | Real CLI install + Jar deploy smoke tests |
+| [`headless-test.yml`](.github/workflows/headless-test.yml) | GitHub Ubuntu, GitHub Windows, self-hosted CentOS 7.6 (暂时跳过) | Real CLI install + Jar deploy smoke tests |
 
 ### Headless-test platforms
 
-- **Ubuntu 24 (Blacksmith)**: redis, rabbitmq, mysql, postgres, jar deploy
-- **Windows 2025 (Blacksmith)**: redis, rabbitmq, jar deploy (MySQL/PostgreSQL are linux-amd64 chroot only)
-- **CentOS 7.6 (self-hosted)**: same as Ubuntu; RabbitMQ 使用 Debian 12 chroot 运行环境，因此不依赖宿主 glibc，且已启用延迟消息插件
+- **Ubuntu (GitHub-hosted)**: redis, rabbitmq, mysql, postgres, jar deploy
+- **Windows (GitHub-hosted)**: redis, rabbitmq, jar deploy (MySQL/PostgreSQL are linux-amd64 chroot only)
+- **CentOS 7.6 (self-hosted, 暂时跳过)**: same as Ubuntu; RabbitMQ 使用 Debian 12 chroot 运行环境，因此不依赖宿主 glibc，且已启用延迟消息插件
 
 Self-hosted runner labels: `self-hosted`, `linux`, `x64`, `centos7-kernel310-jarmaster`. Deploy with:
 
@@ -58,4 +58,4 @@ sudo bash scripts/headless-test/run-linux.sh --binary build/jarmaster-linux-amd6
 
 Linux seeding uses `sqlite3` via `scripts/headless-test/seed-project.sh`. Windows CI still builds `build/headless-seed-project.exe` from `scripts/headless-test/seed-project/`.
 
-CentOS 7 也会验证 chroot RabbitMQ 与延迟消息插件。
+CentOS 7 恢复 CI 后也会验证 chroot RabbitMQ 与延迟消息插件。
