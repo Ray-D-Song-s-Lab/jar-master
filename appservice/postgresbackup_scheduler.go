@@ -74,6 +74,28 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		}
 		return
 	}
+	activeSet, activeErr := postgresbackup.SelectActiveSet()
+	if activeErr != nil {
+		logutil.Error("scheduled PostgreSQL active backup set lookup: %v", activeErr)
+		if !retry.due(now) {
+			return
+		}
+	}
+	if activeErr != nil || activeSet == nil {
+		if !retry.due(now) {
+			return
+		}
+		if err := RunPostgresBackup(postgresbackup.RunTypeFull, false); err != nil {
+			if err == errBackupJobBusy {
+				return
+			}
+			retry.failed(now, cfg.FullAtHour)
+			logutil.Error("scheduled PostgreSQL full backup to rebuild missing active chain: %v", err)
+		} else {
+			retry.reset()
+		}
+		return
+	}
 	retry.reset()
 	lastIncremental := lastPostgresBackupTime(postgresbackup.RunTypeIncremental)
 	if ShouldRunPostgresFull(now, cfg, lastFull) {

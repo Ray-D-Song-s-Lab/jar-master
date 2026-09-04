@@ -51,6 +51,28 @@ func runMySQLBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		}
 		return
 	}
+	activeSet, activeErr := mysqlbackup.SelectActiveSet()
+	if activeErr != nil {
+		logutil.Error("scheduled MySQL active backup set lookup: %v", activeErr)
+		if !retry.due(now) {
+			return
+		}
+	}
+	if activeErr != nil || activeSet == nil {
+		if !retry.due(now) {
+			return
+		}
+		if err := RunMySQLBackup(mysqlbackup.RunTypeFull, false); err != nil {
+			if err == errBackupJobBusy {
+				return
+			}
+			retry.failed(now, cfg.FullAtHour)
+			logutil.Error("scheduled MySQL full backup to rebuild missing active chain: %v", err)
+		} else {
+			retry.reset()
+		}
+		return
+	}
 	retry.reset()
 	lastInc := lastSuccessfulBackupTime(mysqlbackup.RunTypeIncremental)
 	if ShouldRunFullBackup(now, cfg, lastFull) {

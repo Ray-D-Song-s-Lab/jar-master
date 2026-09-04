@@ -37,6 +37,28 @@ func TestInitialFullRetryStateUsesSixExponentialRetries(t *testing.T) {
 	}
 }
 
+func TestMissingActiveChainCanRetryFullRebuild(t *testing.T) {
+	location := time.FixedZone("test", 8*60*60)
+	now := time.Date(2026, 8, 25, 10, 0, 0, 0, location)
+	retry := initialFullRetryState{}
+
+	if !retry.due(now) {
+		t.Fatal("missing active chain should trigger an immediate full rebuild")
+	}
+	retry.failed(now, 2)
+	if retry.due(now) {
+		t.Fatal("failed full rebuild should wait for the retry delay")
+	}
+	if retry.nextAttempt.Sub(now) != time.Minute {
+		t.Fatalf("retry delay = %s, want 1m", retry.nextAttempt.Sub(now))
+	}
+
+	retry.reset()
+	if !retry.due(now) {
+		t.Fatal("successful full rebuild should reset the retry state")
+	}
+}
+
 func TestNormalizeBackupPageIndex(t *testing.T) {
 	if got := normalizeBackupPageIndex(0); got != 1 {
 		t.Fatalf("normalized zero page = %d, want 1", got)
