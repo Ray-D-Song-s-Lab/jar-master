@@ -3,6 +3,10 @@
 @import "bootstrap-icons/font/bootstrap-icons.css";
 @import "./app/console-shell.css";
 
+.text-secondary {
+  color: var(--bs-secondary-color) !important;
+}
+
 html,
 body,
 #root {
