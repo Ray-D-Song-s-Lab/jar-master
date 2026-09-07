@@ -98,7 +98,7 @@ export function ConsoleLayout() {
   }
 
   return (
-    <div className="d-flex flex-column flex-fill min-vh-0">
+    <div className="console-layout d-flex flex-column">
       <ConsoleTitle />
       <nav className="navbar navbar-dark bg-primary px-3 flex-shrink-0 console-navbar">
         <span className="navbar-brand mb-0 h4 text-nowrap flex-shrink-0">JarMaster</span>
@@ -141,7 +141,7 @@ export function ConsoleLayout() {
           </Button>
         </div>
       </nav>
-      <div className="d-flex flex-fill min-vh-0">
+      <div className="console-main d-flex flex-fill">
         <aside className="console-sidebar bg-light border-end flex-shrink-0">
           <div className="console-device-name px-3 py-3 fw-semibold text-primary text-truncate">{device.deviceName}</div>
           <Nav variant="pills" className="flex-column px-2 pb-3">
@@ -158,7 +158,7 @@ export function ConsoleLayout() {
             ))}
           </Nav>
         </aside>
-        <div className="console-workspace d-flex flex-column flex-fill min-vh-0 px-4 pb-4">
+        <div className="console-workspace d-flex flex-column flex-fill px-4 pb-4">
           <Breadcrumb className="my-3 flex-shrink-0">
             <Breadcrumb.Item active={!activePageName}>JarMaster</Breadcrumb.Item>
             <Breadcrumb.Item active={!activePageName}>{device.deviceName}</Breadcrumb.Item>

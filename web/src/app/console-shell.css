@@ -25,6 +25,17 @@
   width: 220px;
 }
 
+.console-layout {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.console-main,
+.console-workspace {
+  min-height: 0;
+}
+
 .console-workspace {
   background-color: var(--bs-light);
 }
