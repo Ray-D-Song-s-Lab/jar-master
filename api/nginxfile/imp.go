@@ -1,6 +1,7 @@
 package nginxfile
 
 import (
+	"errors"
 	"jarmaster-go/api/common"
 	"jarmaster-go/api/nginx"
 	"jarmaster-go/util/enviromentutil"
@@ -88,6 +89,18 @@ func safeNginxJoin(basePath, fileName string) (string, error) {
 		return "", err
 	}
 	return fullPath, nil
+}
+
+func createNginxDirectory(currentPath, fileName string) error {
+	fileName = strings.TrimSpace(fileName)
+	if fileName == "" || fileName == "." || fileName == ".." || strings.ContainsAny(fileName, `/\\`) {
+		return os.ErrInvalid
+	}
+	fullPath, err := safeNginxJoin(currentPath, fileName)
+	if err != nil {
+		return err
+	}
+	return os.Mkdir(fullPath, os.ModePerm)
 }
 
 // ListHandler Nginx文件列表 - POST /api/nginx/file/list
@@ -231,6 +244,25 @@ func UploadHandler(c *gin.Context) {
 		}
 		// 解压后删除原始ZIP文件，与Java行为一致
 		os.Remove(targetPath)
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+// AddHandler 新建 Nginx 文件目录 - POST /api/nginx/file/add
+func AddHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	if common.GetString(paramMap, "type") != "dir" {
+		resultutil.ErrorResultWithMsg("仅支持创建文件夹").WriteJSON(c)
+		return
+	}
+	if err := createNginxDirectory(getNginxCurrentPath(paramMap), stringutil.URLDecode(common.GetString(paramMap, "fileName"))); err != nil {
+		if errors.Is(err, os.ErrInvalid) {
+			resultutil.ErrorResultWithMsg("非法文件夹名称").WriteJSON(c)
+		} else {
+			logutil.Error("NginxFileAddHandler mkdir error: %v", err)
+			resultutil.ErrorResultWithMsg("创建文件夹失败").WriteJSON(c)
+		}
+		return
 	}
 	resultutil.OkResult().WriteJSON(c)
 }

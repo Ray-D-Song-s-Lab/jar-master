@@ -1,6 +1,7 @@
 import Editor from '@monaco-editor/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
+import { Alert, Button, Form, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
+import { useForm } from 'react-hook-form'
 import { useRef, useState } from 'react'
 import { post, upload } from '../../api/client.ts'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
@@ -18,6 +19,7 @@ export type NginxFileRoot = 'www' | 'certs'
 const list = (root: NginxFileRoot, prefix: string) => post<{ obj: FileInfo[] }>('api/nginx/file/list', { root, prefix }).then(data => data.obj)
 const detail = (root: NginxFileRoot, prefix: string, fileName: string) => post<{ obj: string }>('api/nginx/file/detail', { root, prefix, fileName }).then(data => data.obj)
 const save = (root: NginxFileRoot, prefix: string, fileName: string, fileContent: string) => post<void>('api/nginx/file/update', { root, prefix, fileName, fileContent })
+const addFolder = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/add', { root, prefix, fileName, type: 'dir' })
 const remove = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/delete', { root, prefix, fileName })
 const zip = (root: NginxFileRoot, prefix: string, fileName: string, zipGuid: string) => post<{ obj: string }>('api/nginx/file/zip', { root, prefix, fileName, zipGuid }).then(data => data.obj)
 const unzip = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/unzip', { root, prefix, fileName })
@@ -74,6 +76,48 @@ function FileEditor({ root, prefix, fileName, onClose }: { root: NginxFileRoot; 
   )
 }
 
+function NewFolderModal({ root, prefix, onClose, onSuccess }: { root: NginxFileRoot; prefix: string; onClose: () => void; onSuccess: () => Promise<unknown> }) {
+  const toast = useToast()
+  const { register, handleSubmit, formState: { errors } } = useForm<{ fileName: string }>()
+  const mutation = useMutation({
+    mutationFn: ({ fileName }: { fileName: string }) => addFolder(root, prefix, fileName),
+    onSuccess: async () => {
+      await onSuccess()
+      toast.success('创建成功')
+      onClose()
+    },
+    onError: error => toast.error(error.message),
+  })
+
+  return (
+    <Modal show onHide={onClose}>
+      <Modal.Header closeButton>
+        <Modal.Title>新建文件夹</Modal.Title>
+      </Modal.Header>
+      <Form id="new-nginx-folder-form" onSubmit={handleSubmit(values => mutation.mutate(values))}>
+        <Modal.Body>
+          <Form.Group>
+            <Form.Label>文件夹名称</Form.Label>
+            <Form.Control
+              autoFocus
+              isInvalid={Boolean(errors.fileName)}
+              {...register('fileName', { validate: value => value.trim() !== '' || '请输入文件夹名称' })}
+            />
+            <Form.Control.Feedback type="invalid">{errors.fileName?.message}</Form.Control.Feedback>
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button type="submit" form="new-nginx-folder-form" variant="primary" disabled={mutation.isPending}>
+            {mutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+            创建
+          </Button>
+        </Modal.Footer>
+      </Form>
+    </Modal>
+  )
+}
+
 export function NginxFiles({
   root = 'www',
   rootLabel = '站点根目录',
@@ -89,6 +133,7 @@ export function NginxFiles({
   const client = useQueryClient()
   const [prefix, setPrefix] = useState('')
   const [editing, setEditing] = useState<string>()
+  const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [progress, setProgress] = useState<number>()
   const query = useQuery({ queryKey: ['nginx-files', root, prefix], queryFn: () => list(root, prefix) })
   const refresh = () => client.invalidateQueries({ queryKey: ['nginx-files', root, prefix] })
@@ -152,6 +197,7 @@ export function NginxFiles({
             event.target.value = ''
           }}
         />
+        {root === 'www' && <Button onClick={() => setNewFolderOpen(true)}>新建文件夹</Button>}
         <Button disabled={uploadMutation.isPending} onClick={() => input.current?.click()}>
           {uploadMutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
           上传文件
@@ -209,6 +255,7 @@ export function NginxFiles({
         />
       )}
       {editing && <FileEditor root={root} prefix={prefix} fileName={editing} onClose={() => setEditing(undefined)} />}
+      {newFolderOpen && <NewFolderModal root={root} prefix={prefix} onClose={() => setNewFolderOpen(false)} onSuccess={refresh} />}
     </Stack>
   )
 }
