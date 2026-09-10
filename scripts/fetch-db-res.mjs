@@ -10,7 +10,7 @@ const resourcesRoot = join(scriptDir, '..', 'resources')
 // 升级上游发行包时只改这里的 tag。资产名里的版本段就是 tag（带 v 前缀）。
 const COMPONENTS = [
   { name: 'mysql', repo: 'Ray-D-Song/chroot-mysql', tag: 'v0.1.16', label: 'MySQL' },
-  { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.11', label: 'PostgreSQL' },
+  { name: 'postgres', repo: 'Ray-D-Song/chroot-pg', tag: 'v0.1.12', label: 'PostgreSQL' },
   { name: 'redis', repo: 'Ray-D-Song/chroot-redis', tag: 'v0.1.5', label: 'Redis' },
   { name: 'nginx', repo: 'Ray-D-Song/chroot-nginx', tag: 'v0.1.1', label: 'Nginx' },
   { name: 'rabbitmq', repo: 'Ray-D-Song/chroot-rabbitmq', tag: 'v0.1.3', label: 'RabbitMQ' },
