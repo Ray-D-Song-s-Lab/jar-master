@@ -647,14 +647,16 @@ func DeletePostgresBackupSet(setID string) error {
 	return nil
 }
 
-func ListPostgresBackupSets(setPageIndex, runPageIndex int) ([]postgresbackup.Set, map[string][]postgresbackup.Run, int, int, error) {
+func ListPostgresBackupSets(setPageIndex, setPageSize, runPageIndex, runPageSize int) ([]postgresbackup.Set, map[string][]postgresbackup.Run, int, int, error) {
 	setPageIndex = normalizeBackupPageIndex(setPageIndex)
+	setPageSize = normalizeBackupPageSize(setPageSize)
 	runPageIndex = normalizeBackupPageIndex(runPageIndex)
+	runPageSize = normalizeBackupPageSize(runPageSize)
 	setTotal, err := postgresbackup.CountSets()
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}
-	sets, err := postgresbackup.SelectSetsPage(setPageIndex, backupListPageSize)
+	sets, err := postgresbackup.SelectSetsPage(setPageIndex, setPageSize)
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}
@@ -662,7 +664,7 @@ func ListPostgresBackupSets(setPageIndex, runPageIndex int) ([]postgresbackup.Se
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}
-	runRows, err := postgresbackup.SelectRunsPage(runPageIndex, backupListPageSize)
+	runRows, err := postgresbackup.SelectRunsPage(runPageIndex, runPageSize)
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}

@@ -72,8 +72,10 @@ func ConfigSaveHandler(c *gin.Context) {
 func ListHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)
 	setPageIndex := converutil.Convert2Int(paramMap["setPageIndex"])
+	setPageSize := converutil.Convert2Int(paramMap["setPageSize"])
 	runPageIndex := converutil.Convert2Int(paramMap["runPageIndex"])
-	sets, runsMap, setTotal, runTotal, err := appservice.ListMySQLBackupSets(setPageIndex, runPageIndex)
+	runPageSize := converutil.Convert2Int(paramMap["runPageSize"])
+	sets, runsMap, setTotal, runTotal, err := appservice.ListMySQLBackupSets(setPageIndex, setPageSize, runPageIndex, runPageSize)
 	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return

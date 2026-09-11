@@ -80,8 +80,8 @@ export const getMySQLBackupStatus = () => post<MySQLBackupStatus>('api/mysql/bac
 export const saveMySQLBackupConfig = (config: MySQLBackupConfigInput) =>
   post('api/mysql/backup/config/save', config)
 
-export const listMySQLBackups = (setPageIndex: number, runPageIndex: number) =>
-  post<MySQLBackupList>('api/mysql/backup/list', { setPageIndex, runPageIndex })
+export const listMySQLBackups = (setPageIndex: number, setPageSize: number, runPageIndex: number, runPageSize: number) =>
+  post<MySQLBackupList>('api/mysql/backup/list', { setPageIndex, setPageSize, runPageIndex, runPageSize })
 
 export const runMySQLBackup = (type: 'full' | 'incremental') =>
   post('api/mysql/backup/run', { type })

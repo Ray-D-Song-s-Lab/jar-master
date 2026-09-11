@@ -440,14 +440,16 @@ type MySQLBackupSetView struct {
 	SourceKnown bool
 }
 
-func ListMySQLBackupSets(setPageIndex, runPageIndex int) ([]MySQLBackupSetView, map[string][]mysqlbackup.Run, int, int, error) {
+func ListMySQLBackupSets(setPageIndex, setPageSize, runPageIndex, runPageSize int) ([]MySQLBackupSetView, map[string][]mysqlbackup.Run, int, int, error) {
 	setPageIndex = normalizeBackupPageIndex(setPageIndex)
+	setPageSize = normalizeBackupPageSize(setPageSize)
 	runPageIndex = normalizeBackupPageIndex(runPageIndex)
+	runPageSize = normalizeBackupPageSize(runPageSize)
 	setTotal, err := mysqlbackup.CountSets()
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}
-	sets, err := mysqlbackup.SelectSetsPage(setPageIndex, backupListPageSize)
+	sets, err := mysqlbackup.SelectSetsPage(setPageIndex, setPageSize)
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}
@@ -455,7 +457,7 @@ func ListMySQLBackupSets(setPageIndex, runPageIndex int) ([]MySQLBackupSetView, 
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}
-	runs, err := mysqlbackup.SelectRunsPage(runPageIndex, backupListPageSize)
+	runs, err := mysqlbackup.SelectRunsPage(runPageIndex, runPageSize)
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}

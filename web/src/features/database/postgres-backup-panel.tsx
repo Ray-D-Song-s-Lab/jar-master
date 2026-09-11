@@ -111,28 +111,30 @@ export function PostgresBackupPanel() {
   const client = useQueryClient()
   const [restoreSet, setRestoreSet] = useState<PostgresBackupSet | null>(null)
   const [setPageIndex, setSetPageIndex] = useState(1)
+  const [setPageSize, setSetPageSize] = useState(BACKUP_PAGE_SIZE)
   const [runPageIndex, setRunPageIndex] = useState(1)
+  const [runPageSize, setRunPageSize] = useState(BACKUP_PAGE_SIZE)
   const statusQuery = useQuery({ queryKey: ['postgres-backup-status'], queryFn: getPostgresBackupStatus, refetchInterval: q => q.state.data?.busy ? 3000 : 15000 })
   const listQuery = useQuery({
-    queryKey: ['postgres-backup-list', setPageIndex, runPageIndex],
-    queryFn: () => listPostgresBackups(setPageIndex, runPageIndex),
+    queryKey: ['postgres-backup-list', setPageIndex, setPageSize, runPageIndex, runPageSize],
+    queryFn: () => listPostgresBackups(setPageIndex, setPageSize, runPageIndex, runPageSize),
     refetchInterval: statusQuery.data?.busy ? 3000 : 30000,
   })
   const listData = listQuery.data
   useEffect(() => {
     if (!listData) return
-    const lastPage = Math.max(1, Math.ceil(listData.setTotal / BACKUP_PAGE_SIZE))
+    const lastPage = Math.max(1, Math.ceil(listData.setTotal / setPageSize))
     // A deletion can make the current server-backed page invalid.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (setPageIndex > lastPage) setSetPageIndex(lastPage)
-  }, [listData, setPageIndex])
+  }, [listData, setPageIndex, setPageSize])
   useEffect(() => {
     if (!listData) return
-    const lastPage = Math.max(1, Math.ceil(listData.runTotal / BACKUP_PAGE_SIZE))
+    const lastPage = Math.max(1, Math.ceil(listData.runTotal / runPageSize))
     // A refresh can make the current server-backed page invalid.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (runPageIndex > lastPage) setRunPageIndex(lastPage)
-  }, [listData, runPageIndex])
+  }, [listData, runPageIndex, runPageSize])
   const runMutation = useMutation({
     mutationFn: runPostgresBackup,
     onSuccess: async () => { toast.success('备份任务已完成'); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }) },
@@ -166,14 +168,14 @@ export function PostgresBackupPanel() {
           {sets.length === 0 && <tr><td colSpan={5} className="text-center text-secondary">暂无备份</td></tr>}
           {sets.map(set => <tr key={set.setID}><td><code>{set.setID}</code><div className="text-secondary">{set.sourceHost || '来源未知'}:{set.sourcePort || '-'}</div></td><td>{set.status}{set.manualRestore && <div className="text-info">手工恢复</div>}</td><td>{set.startedAt}</td><td>{set.fullCompletedAt || '-'}</td><td className="d-flex gap-1"><Button size="sm" variant="outline-warning" disabled={status.busy} onClick={() => setRestoreSet(set)}>恢复</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载</Button><ConfirmButton title="确认删除该 PostgreSQL 备份集及磁盘文件？" onConfirm={() => deleteMutation.mutate(set.setID)}><Button size="sm" variant="outline-danger" disabled={status.busy || deleteMutation.isPending}>删除</Button></ConfirmButton></td></tr>)}
         </tbody></Table>
-        <BackupPagination current={setPageIndex} pageSize={BACKUP_PAGE_SIZE} total={listData?.setTotal ?? 0} onChange={setSetPageIndex} />
+        <BackupPagination current={setPageIndex} pageSize={setPageSize} total={listData?.setTotal ?? 0} onChange={setSetPageIndex} onPageSizeChange={pageSize => { setSetPageSize(pageSize); setSetPageIndex(1) }} />
         <div className="mt-3">
           <div className="text-secondary small mb-2">备份任务明细</div>
           <Table size="sm" responsive bordered className="small"><thead><tr><th>集</th><th>类型</th><th>状态</th><th>大小</th><th>完成</th></tr></thead><tbody>
             {runRows.length === 0 && <tr><td colSpan={5} className="text-center text-secondary">暂无任务</td></tr>}
             {runRows.map(run => <tr key={run.runID}><td><code>{run.setID}</code></td><td>{run.type}</td><td>{run.status}</td><td>{bytes(run.sizeBytes)}</td><td>{run.finishedAt || run.startedAt}</td></tr>)}
           </tbody></Table>
-          <BackupPagination current={runPageIndex} pageSize={BACKUP_PAGE_SIZE} total={listData?.runTotal ?? 0} onChange={setRunPageIndex} />
+          <BackupPagination current={runPageIndex} pageSize={runPageSize} total={listData?.runTotal ?? 0} onChange={setRunPageIndex} onPageSizeChange={pageSize => { setRunPageSize(pageSize); setRunPageIndex(1) }} />
         </div>
       </Card.Body>
     </Card>

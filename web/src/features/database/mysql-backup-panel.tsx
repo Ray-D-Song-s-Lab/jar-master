@@ -335,7 +335,9 @@ export function MySQLBackupPanel() {
   const queryClient = useQueryClient()
   const [restoreSet, setRestoreSet] = useState<MySQLBackupSet | null>(null)
   const [setPageIndex, setSetPageIndex] = useState(1)
+  const [setPageSize, setSetPageSize] = useState(BACKUP_PAGE_SIZE)
   const [runPageIndex, setRunPageIndex] = useState(1)
+  const [runPageSize, setRunPageSize] = useState(BACKUP_PAGE_SIZE)
 
   const statusQuery = useQuery({
     queryKey: ['mysql-backup-status'],
@@ -344,26 +346,26 @@ export function MySQLBackupPanel() {
   })
 
   const listQuery = useQuery({
-    queryKey: ['mysql-backup-list', setPageIndex, runPageIndex],
-    queryFn: () => listMySQLBackups(setPageIndex, runPageIndex),
+    queryKey: ['mysql-backup-list', setPageIndex, setPageSize, runPageIndex, runPageSize],
+    queryFn: () => listMySQLBackups(setPageIndex, setPageSize, runPageIndex, runPageSize),
     refetchInterval: statusQuery.data?.busy ? 3000 : 30000,
   })
 
   const listData = listQuery.data
   useEffect(() => {
     if (!listData) return
-    const lastPage = Math.max(1, Math.ceil(listData.setTotal / BACKUP_PAGE_SIZE))
+    const lastPage = Math.max(1, Math.ceil(listData.setTotal / setPageSize))
     // A deletion can make the current server-backed page invalid.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (setPageIndex > lastPage) setSetPageIndex(lastPage)
-  }, [listData, setPageIndex])
+  }, [listData, setPageIndex, setPageSize])
   useEffect(() => {
     if (!listData) return
-    const lastPage = Math.max(1, Math.ceil(listData.runTotal / BACKUP_PAGE_SIZE))
+    const lastPage = Math.max(1, Math.ceil(listData.runTotal / runPageSize))
     // A refresh can make the current server-backed page invalid.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (runPageIndex > lastPage) setRunPageIndex(lastPage)
-  }, [listData, runPageIndex])
+  }, [listData, runPageIndex, runPageSize])
 
   const runMutation = useMutation({
     mutationFn: runMySQLBackup,
@@ -489,9 +491,10 @@ export function MySQLBackupPanel() {
           </Table>
           <BackupPagination
             current={setPageIndex}
-            pageSize={BACKUP_PAGE_SIZE}
+            pageSize={setPageSize}
             total={listData?.setTotal ?? 0}
             onChange={setSetPageIndex}
+            onPageSizeChange={pageSize => { setSetPageSize(pageSize); setSetPageIndex(1) }}
           />
 
         <div className="mt-3">
@@ -523,9 +526,10 @@ export function MySQLBackupPanel() {
             </Table>
             <BackupPagination
               current={runPageIndex}
-              pageSize={BACKUP_PAGE_SIZE}
+              pageSize={runPageSize}
               total={listData?.runTotal ?? 0}
               onChange={setRunPageIndex}
+              onPageSizeChange={pageSize => { setRunPageSize(pageSize); setRunPageIndex(1) }}
             />
           </div>
       </Card.Body>

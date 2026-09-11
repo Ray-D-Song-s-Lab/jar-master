@@ -72,8 +72,10 @@ func ConfigSaveHandler(c *gin.Context) {
 func ListHandler(c *gin.Context) {
 	params := resultutil.GetParamMap(c)
 	setPageIndex := converutil.Convert2Int(params["setPageIndex"])
+	setPageSize := converutil.Convert2Int(params["setPageSize"])
 	runPageIndex := converutil.Convert2Int(params["runPageIndex"])
-	sets, runs, setTotal, runTotal, err := appservice.ListPostgresBackupSets(setPageIndex, runPageIndex)
+	runPageSize := converutil.Convert2Int(params["runPageSize"])
+	sets, runs, setTotal, runTotal, err := appservice.ListPostgresBackupSets(setPageIndex, setPageSize, runPageIndex, runPageSize)
 	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
