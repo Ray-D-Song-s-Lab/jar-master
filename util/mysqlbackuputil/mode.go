@@ -16,13 +16,35 @@ const (
 	ModeLogical  BackupMode = "logical"
 )
 
+var localInterfaceAddrs = net.InterfaceAddrs
+
 func IsLocalTarget(target dbutil.Target) bool {
 	host := strings.TrimSpace(target.Host)
 	if host == "" || strings.EqualFold(host, "localhost") {
 		return true
 	}
-	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
-		return ip.IsLoopback()
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	addrs, err := localInterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, addr := range addrs {
+		var localIP net.IP
+		switch value := addr.(type) {
+		case *net.IPNet:
+			localIP = value.IP
+		case *net.IPAddr:
+			localIP = value.IP
+		}
+		if localIP != nil && localIP.Equal(ip) {
+			return true
+		}
 	}
 	return false
 }

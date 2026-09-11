@@ -47,6 +47,9 @@ type PostgresBackupStatus struct {
 	LastFullAt                 string
 	LastIncrementalAt          string
 	DirSizeBytes               int64
+	DirSizeReady               bool
+	DirSizeRefreshing          bool
+	DirSizeUpdatedAt           string
 	WALHealthy                 bool
 	WALHealthMessage           string
 	WALSummaryAvailable        bool
@@ -135,7 +138,11 @@ func SavePostgresBackupConfig(req PostgresBackupConfigRequest) error {
 			return err
 		}
 	}
-	return configutil.UpdatePostgresBackupConfig(cfg)
+	if err := configutil.UpdatePostgresBackupConfig(cfg); err != nil {
+		return err
+	}
+	requestBackupDirSizeRefresh(absoluteBackupDir(cfg.BackupDir))
+	return nil
 }
 
 func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
@@ -153,13 +160,18 @@ func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
 		CurrentJob:                 job,
 		JobMessage:                 message,
 		LastError:                  lastErr,
-		DirSizeBytes:               backupDirSize(cfg.BackupDir),
+		DirSizeBytes:               0,
 		FullIntervalDays:           cfg.FullIntervalDays,
 		FullAtHour:                 cfg.FullAtHour,
 		IncrementalIntervalMinutes: cfg.IncrementalIntervalMinutes,
 		RetainFullSets:             cfg.RetainFullSets,
 		StopServiceOnRestore:       cfg.StopServiceOnRestore,
 	}
+	dirSize := getBackupDirSizeStatus(absoluteBackupDir(cfg.BackupDir))
+	status.DirSizeBytes = dirSize.SizeBytes
+	status.DirSizeReady = dirSize.Ready
+	status.DirSizeRefreshing = dirSize.Refreshing
+	status.DirSizeUpdatedAt = dirSize.UpdatedAt
 	if status.Platform == "windows" {
 		capability := postgresbackuputil.AutomaticRestoreCapability(postgresTarget())
 		status.ServiceName = capability.ServiceName
@@ -824,11 +836,6 @@ func absoluteBackupDir(dir string) string {
 	}
 	abs, _ := filepath.Abs(dir)
 	return abs
-}
-
-func backupDirSize(dir string) int64 {
-	size, _ := mysqlbackuputil.DirSize(dir)
-	return size
 }
 
 func mustPostgresSets(where string) []postgresbackup.Set {

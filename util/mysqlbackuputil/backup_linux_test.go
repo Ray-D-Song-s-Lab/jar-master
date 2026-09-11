@@ -3,12 +3,20 @@
 package mysqlbackuputil
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"jarmaster-go/util/dbutil"
 )
+
+func TestPXBCommandErrorIncludesStderr(t *testing.T) {
+	err := pxbCommandError(errors.New("exit status 1"), []string{"permission denied", "backup failed"})
+	if !strings.Contains(err.Error(), "exit status 1") || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("error = %v", err)
+	}
+}
 
 func TestRunFullBackupUsesSemanticPXBCommand(t *testing.T) {
 	previous := pxbCommandRunner

@@ -72,10 +72,16 @@ func runPXBCommand(logFn func(string), args ...string) (pxbCLIResult, error) {
 	if err := cmd.Start(); err != nil {
 		return pxbCLIResult{}, err
 	}
+	var stderrLines []string
 	scanner := bufio.NewScanner(stderr)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		if line := strings.TrimSpace(scanner.Text()); line != "" && logFn != nil {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		stderrLines = append(stderrLines, line)
+		if logFn != nil {
 			logFn(line)
 		}
 	}
@@ -84,13 +90,25 @@ func runPXBCommand(logFn func(string), args ...string) (pxbCLIResult, error) {
 		return pxbCLIResult{}, err
 	}
 	if err := cmd.Wait(); err != nil {
-		return pxbCLIResult{}, err
+		return pxbCLIResult{}, pxbCommandError(err, stderrLines)
 	}
 	var result pxbCLIResult
 	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &result); err != nil {
 		return pxbCLIResult{}, fmt.Errorf("chroot-mysql-pxb returned invalid JSON: %w", err)
 	}
 	return result, nil
+}
+
+func pxbCommandError(err error, stderrLines []string) error {
+	message := strings.TrimSpace(strings.Join(stderrLines, "\n"))
+	if message == "" {
+		return err
+	}
+	const maxStderrLength = 4096
+	if len(message) > maxStderrLength {
+		message = message[len(message)-maxStderrLength:]
+	}
+	return fmt.Errorf("%w: %s", err, message)
 }
 
 func RunFullBackup(target dbutil.Target, setRoot string, compress bool, throttleMBps int, logFn func(string)) (BackupResult, error) {

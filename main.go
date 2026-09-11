@@ -170,6 +170,7 @@ func initApp() {
 	configutil.Init()
 	loglistenerutil.InitLogListenter()
 	databaseutil.InitDataBase()
+	appservice.InitBackupDirSizeScanner()
 	appservice.InitMySQLBackupScheduler()
 	appservice.InitPostgresBackupScheduler()
 	sessionutil.Init()

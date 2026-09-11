@@ -147,6 +147,9 @@ export function PostgresBackupPanel() {
   })
   if (!statusQuery.data) return null
   const status = statusQuery.data
+  const dirSizeText = status.dirSizeReady
+    ? bytes(status.dirSizeBytes)
+    : status.dirSizeRefreshing ? '扫描中…' : '待扫描'
   const runs = listData?.runs ?? {}
   const runRows = sortBackupRuns(Object.values(runs).flat())
   const sets = listData?.sets ?? []
@@ -157,7 +160,7 @@ export function PostgresBackupPanel() {
         {status.busy && <Alert variant="info" className="small">{backupJobLabel(status.currentJob)}{status.jobMessage ? ` · ${status.jobMessage}` : ''}</Alert>}
         {status.lastError && <Alert variant="warning" className="small">上次错误：{status.lastError}</Alert>}
         <Stack gap={1} className="small mb-3">
-          <div>模式：{status.mode} / {status.effectiveMode} · 目标：{status.remote ? '远程 TCP' : '本机'} · 目录占用：{bytes(status.dirSizeBytes)} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}</div>
+          <div>模式：{status.mode} / {status.effectiveMode} · 目标：{status.remote ? '远程 TCP' : '本机'} · 目录占用：{dirSizeText} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}</div>
           <Alert variant={status.walHealthy ? 'success' : 'danger'} className="mb-0 py-2">{status.walHealthy ? `WAL ${status.remote ? 'receiver' : 'archive'} 可用 · summary ${status.walSummaryCount} 项 · 最近归档 ${status.lastArchivedWAL || '-'}` : status.walHealthMessage || 'WAL 前置条件不满足'}</Alert>
           {status.platform.toLowerCase() === 'windows' && <Alert variant={status.autoRestoreAvailable ? 'success' : 'info'} className="mb-0 py-2">Windows 自动恢复：{status.autoRestoreAvailable ? '已启用，目标服务和数据目录已校验' : status.autoRestoreReason || '当前仅支持手工恢复'}<br />受控服务：<code>{status.serviceName || '-'}</code> · 数据目录：<code>{status.dataPath || '-'}</code></Alert>}
         </Stack>

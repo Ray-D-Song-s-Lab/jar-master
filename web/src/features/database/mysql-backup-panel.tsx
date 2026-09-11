@@ -392,6 +392,9 @@ export function MySQLBackupPanel() {
   }
 
   const status = statusQuery.data
+  const dirSizeText = status.dirSizeReady
+    ? formatBytes(status.dirSizeBytes)
+    : status.dirSizeRefreshing ? '扫描中…' : '待扫描'
   const runs = listData?.runs ?? {}
   const runRows = sortBackupRuns(Object.values(runs).flat())
   const sets = listData?.sets ?? []
@@ -413,7 +416,7 @@ export function MySQLBackupPanel() {
         )}
         <Stack gap={2} className="small mb-3">
           <div>
-            目录占用：{formatBytes(status.dirSizeBytes)} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}
+            目录占用：{dirSizeText} · 上次全量：{status.lastFullAt || '-'} · 上次增量：{status.lastIncrementalAt || '-'}
           </div>
           <Alert variant="info" className="mb-0 py-2">
             备份模式：{status.mode} · 当前生效：{status.effectiveMode || '不可判定'}

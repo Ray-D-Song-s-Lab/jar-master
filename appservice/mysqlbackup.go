@@ -43,6 +43,9 @@ type MySQLBackupStatus struct {
 	LastFullAt             string
 	LastIncrementalAt      string
 	DirSizeBytes           int64
+	DirSizeReady           bool
+	DirSizeRefreshing      bool
+	DirSizeUpdatedAt       string
 	BinlogHealthy          bool
 	BinlogAutoPurge        bool
 	BinlogRetentionSeconds int64
@@ -94,13 +97,14 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 			return err
 		}
 	}
+	requestBackupDirSizeRefresh(absoluteBackupDir(cfg.WithDefaults().BackupDir))
 	return nil
 }
 
 func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 	backupCfg := configutil.GetMySQLBackupConfig()
 	busy, kind, msg, lastErr := mysqlbackuputil.State().SnapshotFor("mysql-")
-	size, _ := mysqlbackuputil.DirSize(absoluteBackupDir(backupCfg.BackupDir))
+	dirSize := getBackupDirSizeStatus(absoluteBackupDir(backupCfg.BackupDir))
 	lastFullAt, lastIncAt := lastSuccessfulFinishedAtStrings()
 	status := MySQLBackupStatus{
 		Enabled:           backupCfg.Enabled,
@@ -114,7 +118,10 @@ func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 		LastError:         lastErr,
 		LastFullAt:        lastFullAt,
 		LastIncrementalAt: lastIncAt,
-		DirSizeBytes:      size,
+		DirSizeBytes:      dirSize.SizeBytes,
+		DirSizeReady:      dirSize.Ready,
+		DirSizeRefreshing: dirSize.Refreshing,
+		DirSizeUpdatedAt:  dirSize.UpdatedAt,
 		LinuxThrottleMBps: backupCfg.LinuxThrottleMBps,
 	}
 	if mode, err := mysqlbackuputil.ResolveMode(status.Platform, mysqlTarget(), backupCfg.Mode); err == nil {

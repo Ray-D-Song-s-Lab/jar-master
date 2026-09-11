@@ -1,6 +1,7 @@
 package mysqlbackuputil
 
 import (
+	"net"
 	"testing"
 
 	"jarmaster-go/util/dbutil"
@@ -40,6 +41,12 @@ func TestResolveMode(t *testing.T) {
 }
 
 func TestIsLocalTarget(t *testing.T) {
+	previous := localInterfaceAddrs
+	localInterfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("192.168.2.205")}}, nil
+	}
+	t.Cleanup(func() { localInterfaceAddrs = previous })
+
 	for _, host := range []string{"", "localhost", "127.0.0.1", "::1", "[::1]"} {
 		if !IsLocalTarget(dbutil.Target{Host: host}) {
 			t.Errorf("IsLocalTarget(%q) = false", host)
@@ -47,5 +54,21 @@ func TestIsLocalTarget(t *testing.T) {
 	}
 	if IsLocalTarget(dbutil.Target{Host: "192.168.1.10"}) {
 		t.Error("IsLocalTarget(remote IP) = true")
+	}
+	if !IsLocalTarget(dbutil.Target{Host: "192.168.2.205"}) {
+		t.Error("IsLocalTarget(local interface IP) = false")
+	}
+}
+
+func TestResolveModeTreatsLocalInterfaceAsPhysical(t *testing.T) {
+	previous := localInterfaceAddrs
+	localInterfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("192.168.2.205")}}, nil
+	}
+	t.Cleanup(func() { localInterfaceAddrs = previous })
+
+	mode, err := ResolveMode("linux", dbutil.Target{Host: "192.168.2.205"}, "auto")
+	if err != nil || mode != ModePhysical {
+		t.Fatalf("ResolveMode(local interface) = %q, %v; want physical", mode, err)
 	}
 }

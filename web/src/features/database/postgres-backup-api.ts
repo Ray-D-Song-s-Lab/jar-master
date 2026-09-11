@@ -14,6 +14,9 @@ export interface PostgresBackupStatus {
   lastFullAt: string
   lastIncrementalAt: string
   dirSizeBytes: number
+  dirSizeReady: boolean
+  dirSizeRefreshing: boolean
+  dirSizeUpdatedAt: string
   fullIntervalDays: number
   fullAtHour: number
   incrementalIntervalMinutes: number
