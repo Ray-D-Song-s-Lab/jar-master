@@ -157,6 +157,10 @@ api_expect_error() {
 
 api_login
 
+echo '==> disable database backup schedulers for deterministic headless setup'
+api_expect_ok 'mysql/backup/config/save' '{"enabled":false}' >/dev/null
+api_expect_ok 'postgres/backup/config/save' '{"enabled":false}' >/dev/null
+
 REDIS_PORT="$(random_port)"
 run_step "install redis" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install redis \

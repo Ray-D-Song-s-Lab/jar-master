@@ -339,6 +339,10 @@ Set-JarMasterHeadlessServiceEnvironment
 Wait-Http 'http://127.0.0.1:18555/'
 Login-Api
 
+Write-Host '==> disable database backup schedulers for deterministic headless setup'
+Invoke-Api 'mysql/backup/config/save' @{ enabled = $false } | Out-Null
+Invoke-Api 'postgres/backup/config/save' @{ enabled = $false; stopServiceOnRestore = $true } | Out-Null
+
 Write-Host '==> verify PostgreSQL Windows full/incremental/PITR/rollback integration'
 & (Join-Path $Root 'scripts/headless-test/run-windows-postgres.ps1') `
   -Root $Root `

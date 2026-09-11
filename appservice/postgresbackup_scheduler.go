@@ -1,7 +1,6 @@
 package appservice
 
 import (
-	"errors"
 	"time"
 
 	"jarmaster-go/db/postgresbackup"
@@ -31,35 +30,16 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 	cfg := configutil.GetPostgresBackupConfig()
 	if !cfg.Enabled {
 		retry.reset()
+		setPostgresWALSyncError(nil)
 		return
 	}
 	busy, _, _, _ := mysqlbackuputil.State().Snapshot()
 	if busy {
 		return
 	}
-	target := postgresTarget()
-	var walErr error
-	if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
-		active, selectErr := postgresbackup.SelectActiveSet()
-		if selectErr != nil || active == nil || active.ReplicationSlot == "" {
-			walErr = errors.New("没有可用于远程 WAL 接收的 active 备份集")
-		} else {
-			walErr = postgresbackuputil.SyncRemoteWAL(target, absoluteBackupDir(cfg.BackupDir), active.SetID, active.ReplicationSlot, nil)
-		}
-	} else {
-		walErr = postgresbackuputil.SyncWAL(target, absoluteBackupDir(cfg.BackupDir), nil)
-	}
-	if walErr != nil {
-		setPostgresWALSyncError(walErr)
-	} else {
-		setPostgresWALSyncError(nil)
-	}
-	busy, _, _, _ = mysqlbackuputil.State().Snapshot()
-	if busy {
-		return
-	}
 	lastFull := lastPostgresBackupTime(postgresbackup.RunTypeFull)
 	if lastFull.IsZero() {
+		setPostgresWALSyncError(nil)
 		if !retry.due(now) {
 			return
 		}
@@ -74,14 +54,13 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		}
 		return
 	}
+
 	activeSet, activeErr := postgresbackup.SelectActiveSet()
 	if activeErr != nil {
 		logutil.Error("scheduled PostgreSQL active backup set lookup: %v", activeErr)
-		if !retry.due(now) {
-			return
-		}
 	}
-	if activeErr != nil || activeSet == nil {
+	if activeErr != nil || !postgresWALSyncReady(lastFull, activeSet) {
+		setPostgresWALSyncError(nil)
 		if !retry.due(now) {
 			return
 		}
@@ -94,6 +73,23 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		} else {
 			retry.reset()
 		}
+		return
+	}
+
+	target := postgresTarget()
+	var walErr error
+	if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
+		walErr = postgresbackuputil.SyncRemoteWAL(target, absoluteBackupDir(cfg.BackupDir), activeSet.SetID, activeSet.ReplicationSlot, nil)
+	} else {
+		walErr = postgresbackuputil.SyncWAL(target, absoluteBackupDir(cfg.BackupDir), nil)
+	}
+	if walErr != nil {
+		setPostgresWALSyncError(walErr)
+	} else {
+		setPostgresWALSyncError(nil)
+	}
+	busy, _, _, _ = mysqlbackuputil.State().Snapshot()
+	if busy {
 		return
 	}
 	retry.reset()
@@ -109,6 +105,10 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 			logutil.Error("scheduled PostgreSQL incremental backup: %v", err)
 		}
 	}
+}
+
+func postgresWALSyncReady(lastFull time.Time, activeSet *postgresbackup.Set) bool {
+	return !lastFull.IsZero() && activeSet != nil && activeSet.ReplicationSlot != ""
 }
 
 func lastPostgresBackupTime(runType string) time.Time {

@@ -3,6 +3,8 @@ package appservice
 import (
 	"testing"
 	"time"
+
+	"jarmaster-go/db/postgresbackup"
 )
 
 func TestInitialFullRetryStateUsesSixExponentialRetries(t *testing.T) {
@@ -56,6 +58,18 @@ func TestMissingActiveChainCanRetryFullRebuild(t *testing.T) {
 	retry.reset()
 	if !retry.due(now) {
 		t.Fatal("successful full rebuild should reset the retry state")
+	}
+}
+
+func TestPostgresWALSyncWaitsForInitialActiveChain(t *testing.T) {
+	if postgresWALSyncReady(time.Time{}, nil) {
+		t.Fatal("initial PostgreSQL backup should not sync WAL without an active set")
+	}
+	if postgresWALSyncReady(time.Now(), &postgresbackup.Set{ReplicationSlot: ""}) {
+		t.Fatal("PostgreSQL WAL sync should require a replication slot")
+	}
+	if !postgresWALSyncReady(time.Now(), &postgresbackup.Set{ReplicationSlot: "jarmaster_test"}) {
+		t.Fatal("PostgreSQL WAL sync should proceed with a valid active set")
 	}
 }
 
