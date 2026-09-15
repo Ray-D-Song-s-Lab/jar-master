@@ -59,7 +59,9 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 	if activeErr != nil {
 		logutil.Error("scheduled PostgreSQL active backup set lookup: %v", activeErr)
 	}
-	if activeErr != nil || !postgresWALSyncReady(lastFull, activeSet) {
+	target := postgresTarget()
+	requiresReplicationSlot := postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows"
+	if activeErr != nil || !postgresWALSyncReady(lastFull, activeSet, requiresReplicationSlot) {
 		setPostgresWALSyncError(nil)
 		if !retry.due(now) {
 			return
@@ -76,7 +78,6 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		return
 	}
 
-	target := postgresTarget()
 	var walErr error
 	if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
 		walErr = postgresbackuputil.SyncRemoteWAL(target, absoluteBackupDir(cfg.BackupDir), activeSet.SetID, activeSet.ReplicationSlot, nil)
@@ -107,8 +108,8 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 	}
 }
 
-func postgresWALSyncReady(lastFull time.Time, activeSet *postgresbackup.Set) bool {
-	return !lastFull.IsZero() && activeSet != nil && activeSet.ReplicationSlot != ""
+func postgresWALSyncReady(lastFull time.Time, activeSet *postgresbackup.Set, requiresReplicationSlot bool) bool {
+	return !lastFull.IsZero() && activeSet != nil && (!requiresReplicationSlot || activeSet.ReplicationSlot != "")
 }
 
 func lastPostgresBackupTime(runType string) time.Time {

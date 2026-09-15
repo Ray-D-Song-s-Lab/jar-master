@@ -61,15 +61,18 @@ func TestMissingActiveChainCanRetryFullRebuild(t *testing.T) {
 	}
 }
 
-func TestPostgresWALSyncWaitsForInitialActiveChain(t *testing.T) {
-	if postgresWALSyncReady(time.Time{}, nil) {
+func TestPostgresWALSyncReadinessHonorsTargetType(t *testing.T) {
+	if postgresWALSyncReady(time.Time{}, nil, false) {
 		t.Fatal("initial PostgreSQL backup should not sync WAL without an active set")
 	}
-	if postgresWALSyncReady(time.Now(), &postgresbackup.Set{ReplicationSlot: ""}) {
-		t.Fatal("PostgreSQL WAL sync should require a replication slot")
+	if !postgresWALSyncReady(time.Now(), &postgresbackup.Set{ReplicationSlot: ""}, false) {
+		t.Fatal("local PostgreSQL WAL sync should not require a replication slot")
 	}
-	if !postgresWALSyncReady(time.Now(), &postgresbackup.Set{ReplicationSlot: "jarmaster_test"}) {
-		t.Fatal("PostgreSQL WAL sync should proceed with a valid active set")
+	if postgresWALSyncReady(time.Now(), &postgresbackup.Set{ReplicationSlot: ""}, true) {
+		t.Fatal("remote PostgreSQL WAL sync should require a replication slot")
+	}
+	if !postgresWALSyncReady(time.Now(), &postgresbackup.Set{ReplicationSlot: "jarmaster_test"}, true) {
+		t.Fatal("PostgreSQL WAL sync should proceed with a valid replication slot")
 	}
 }
 
