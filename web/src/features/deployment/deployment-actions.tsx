@@ -13,14 +13,13 @@ export interface DeploymentProject {
   depolyType: string
 }
 
-function UploadButton({ accept, onUpload }: { accept: string; onUpload: (file: File, onProgress: (percent: number) => void) => Promise<void> }) {
+function UploadButton({ accept, onUpload, onUploaded }: { accept: string; onUpload: (file: File, onProgress: (percent: number) => void) => Promise<void>; onUploaded: () => Promise<unknown> }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState<number>()
   const toast = useToast()
-  const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: (file: File) => onUpload(file, setProgress),
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['projects'] }); toast.success('上传成功'); setProgress(undefined) },
+    onSuccess: async () => { await onUploaded(); toast.success('上传成功'); setProgress(undefined) },
     onError: error => { toast.error(error.message); setProgress(undefined) },
   })
   return (
@@ -57,13 +56,14 @@ function LogModal({ projectID, onClose }: { projectID: string; onClose: () => vo
   )
 }
 
-function PreUploadModal({ projectID, onClose }: { projectID: string; onClose: () => void }) {
+function PreUploadModal({ projectID, depolyType, onClose }: { projectID: string; depolyType: string; onClose: () => void }) {
   const infoQuery = useQuery({ queryKey: ['deployment-info', projectID], queryFn: () => getDeploymentInfo(projectID) })
   const toast = useToast()
   const queryClient = useQueryClient()
+  const listQueryKey = depolyType === 'war' ? ['wars'] as const : ['projects'] as const
   const mutation = useMutation({
     mutationFn: () => deployAction('replaceStart', projectID),
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['projects'] }); toast.success('替换并启动成功'); onClose() },
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: listQueryKey }); toast.success('替换并启动成功'); onClose() },
     onError: error => toast.error(error.message),
   })
   return (
@@ -74,8 +74,8 @@ function PreUploadModal({ projectID, onClose }: { projectID: string; onClose: ()
           <Stack gap={3}>
             <InputGroup><InputGroup.Text>预上传文件</InputGroup.Text><Form.Control readOnly value={infoQuery.data.preFilePath} /></InputGroup>
             <InputGroup><InputGroup.Text>部署状态</InputGroup.Text><Form.Control readOnly value={infoQuery.data.status} /></InputGroup>
-            <UploadButton accept=".jar,.war" onUpload={(file, progress) => uploadPreDeployment(projectID, file, progress)} />
-            {infoQuery.data.status === '运行中' && <Button variant="danger" onClick={() => deployAction('stop', projectID).then(() => infoQuery.refetch())}>停止服务</Button>}
+            <UploadButton accept=".jar,.war" onUpload={(file, progress) => uploadPreDeployment(projectID, file, progress)} onUploaded={() => infoQuery.refetch()} />
+            {infoQuery.data.status === '运行中' && <Button variant="danger" onClick={() => deployAction('stop', projectID).then(async () => { await infoQuery.refetch(); await queryClient.invalidateQueries({ queryKey: listQueryKey }) })}>停止服务</Button>}
             {infoQuery.data.status === '已停止' && infoQuery.data.preFilePath !== '未上传' && <Button variant="primary" disabled={mutation.isPending} onClick={() => mutation.mutate()}>替换启动</Button>}
           </Stack>
         )}
@@ -118,9 +118,10 @@ export function DeploymentActions({ project }: { project: DeploymentProject }) {
   const [logOpen, setLogOpen] = useState(false)
   const [preUploadOpen, setPreUploadOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
+  const listQueryKey = project.depolyType === 'war' ? ['wars'] as const : ['projects'] as const
   const actionMutation = useMutation({
     mutationFn: (action: 'install' | 'start' | 'stop' | 'uninstall') => deployAction(action, project.projectID),
-    onSuccess: async (_, action) => { await queryClient.invalidateQueries({ queryKey: ['projects'] }); toast.success({ install: '安装成功', start: '启动成功', stop: '停止成功', uninstall: '卸载成功' }[action]) },
+    onSuccess: async (_, action) => { await queryClient.invalidateQueries({ queryKey: listQueryKey }); toast.success({ install: '安装成功', start: '启动成功', stop: '停止成功', uninstall: '卸载成功' }[action]) },
     onError: error => toast.error(error.message),
   })
   const status = project.projectStatus
@@ -128,7 +129,7 @@ export function DeploymentActions({ project }: { project: DeploymentProject }) {
   return (
     <>
       <Stack direction="horizontal" gap={2} className="mt-3 flex-wrap">
-        {(status === '未上传' || status === '未安装' || status === '已停止') && <UploadButton accept={project.depolyType === 'war' ? '.war' : '.jar'} onUpload={(file, progress) => uploadDeployment(project.projectID, file, progress)} />}
+        {(status === '未上传' || status === '未安装' || status === '已停止') && <UploadButton accept={project.depolyType === 'war' ? '.war' : '.jar'} onUpload={(file, progress) => uploadDeployment(project.projectID, file, progress)} onUploaded={() => queryClient.invalidateQueries({ queryKey: listQueryKey })} />}
         {status === '未安装' && <Button disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('install')}>安装</Button>}
         {status === '已停止' && (
           <>
@@ -146,7 +147,7 @@ export function DeploymentActions({ project }: { project: DeploymentProject }) {
         {project.lastDepolyDate && <Button onClick={() => setLogOpen(true)}>日志</Button>}
       </Stack>
       {logOpen && <LogModal projectID={project.projectID} onClose={() => setLogOpen(false)} />}
-      {preUploadOpen && <PreUploadModal projectID={project.projectID} onClose={() => setPreUploadOpen(false)} />}
+      {preUploadOpen && <PreUploadModal projectID={project.projectID} depolyType={project.depolyType} onClose={() => setPreUploadOpen(false)} />}
       {backupOpen && <BackupModal projectID={project.projectID} onClose={() => setBackupOpen(false)} />}
     </>
   )
