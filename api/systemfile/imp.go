@@ -32,19 +32,15 @@ func getFileRootPath() string {
 }
 
 // getWindowsDrives 返回Windows盘符列表，对应Java中 SystemFileListServlet 的特殊处理
-// 注意：fileName 末尾需要多个反斜杠（如 C:\\），因为前端JSON解析会转义，
-// 必须与Java版本 fs.getMount()+"\\" 保持一致
 func getWindowsDrives() []map[string]any {
 	drives := make([]map[string]any, 0)
 	for c := 'A'; c <= 'Z'; c++ {
 		drive := string(c) + ":\\"
 		if _, err := os.Stat(drive); err == nil {
-			// Java: fs.getMount()+"\\"  →  C:\\  (mount是C:\, 再加一个\变成C:\\)
-			driveWithEscape := drive + "\\"
-			hash := md5.Sum([]byte(driveWithEscape))
+			hash := md5.Sum([]byte(drive))
 			fileID := hex.EncodeToString(hash[:])
 			drives = append(drives, map[string]any{
-				"fileName":       driveWithEscape,
+				"fileName":       drive,
 				"fileID":         fileID,
 				"checkDir":       true,
 				"isHidden":       false,
@@ -57,18 +53,40 @@ func getWindowsDrives() []map[string]any {
 	return drives
 }
 
-// getCurrentPath 解析请求中的路径参数，对应Java的 prefix 参数
-// Java使用 basePath + prefix，Go端统一在内部拼接 basePath
-func getCurrentPath(paramMap map[string]any) string {
+// normalizeWindowsDrivePrefix 兼容前端从根目录进入盘符时产生的 /C:\... 路径。
+// UNC 和普通 Unix 路径不在这里改写。
+func normalizeWindowsDrivePrefix(prefix string) string {
+	candidate := strings.TrimLeft(prefix, `/\`)
+	if len(candidate) >= 2 && candidate[1] == ':' && ((candidate[0] >= 'A' && candidate[0] <= 'Z') || (candidate[0] >= 'a' && candidate[0] <= 'z')) {
+		return candidate
+	}
+	return prefix
+}
+
+func normalizePrefix(prefix string) string {
 	root := getFileRootPath()
-	prefix := stringutil.URLDecode(common.GetString(paramMap, "prefix"))
+	prefix = stringutil.URLDecode(prefix)
 	if prefix == "" {
 		return root
 	}
-	if root != "" && !strings.HasPrefix(prefix, root) {
+	if enviromentutil.GetDepolyPlatform() == enviromentutil.Windows {
+		prefix = normalizeWindowsDrivePrefix(prefix)
+	} else if !strings.HasPrefix(prefix, root) {
 		prefix = root + prefix
 	}
 	return filepath.Clean(prefix)
+}
+
+func isWindowsPathWithin(basePath, targetPath string) bool {
+	basePath = strings.TrimRight(strings.ToLower(basePath), `/\`) + `\`
+	targetPath = strings.TrimRight(strings.ToLower(targetPath), `/\`) + `\`
+	return strings.HasPrefix(targetPath, basePath)
+}
+
+// getCurrentPath 解析请求中的路径参数，对应Java的 prefix 参数
+// Java使用 basePath + prefix，Go端统一在内部拼接 basePath
+func getCurrentPath(paramMap map[string]any) string {
+	return normalizePrefix(common.GetString(paramMap, "prefix"))
 }
 
 // validatePath 校验完整路径是否在允许的目录范围内，防止路径遍历攻击
@@ -83,7 +101,7 @@ func validatePath(basePath, targetPath string) error {
 	}
 	// Windows 盘符根路径适配（如 C:\ 不能作为子路径前缀）
 	if enviromentutil.GetDepolyPlatform() == enviromentutil.Windows {
-		if !strings.EqualFold(absTarget, absBase) && !strings.HasPrefix(strings.ToLower(absTarget)+"\\", strings.ToLower(absBase)+"\\") {
+		if !isWindowsPathWithin(absBase, absTarget) {
 			return os.ErrPermission
 		}
 	} else {
@@ -215,15 +233,8 @@ func DeleteHandler(c *gin.Context) {
 // DownloadHandler 下载文件 - GET /api/system/file/download
 // 对应Java SystemFileDownLoadSerlvet: GET参数 prefix, fileName
 func DownloadHandler(c *gin.Context) {
-	downloadPrefix := stringutil.URLDecode(c.Query("prefix"))
+	downloadPrefix := normalizePrefix(c.Query("prefix"))
 	fileName := stringutil.URLDecode(c.Query("fileName"))
-	root := getFileRootPath()
-	if downloadPrefix == "" {
-		downloadPrefix = root
-	}
-	if root != "" && !strings.HasPrefix(downloadPrefix, root) {
-		downloadPrefix = root + downloadPrefix
-	}
 	if fileName == "" {
 		c.String(400, "参数 fileName 不能为空")
 		return
@@ -248,15 +259,8 @@ func UploadHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("获取上传文件失败").WriteJSON(c)
 		return
 	}
-	uploadPrefix := stringutil.URLDecode(c.PostForm("prefix"))
+	uploadPrefix := normalizePrefix(c.PostForm("prefix"))
 	autounzip := c.PostForm("autounzip") // 对应Java的autounzip参数，不为空则自动解压
-	root := getFileRootPath()
-	if uploadPrefix == "" {
-		uploadPrefix = root
-	}
-	if root != "" && !strings.HasPrefix(uploadPrefix, root) {
-		uploadPrefix = root + uploadPrefix
-	}
 	if err := os.MkdirAll(uploadPrefix, os.ModePerm); err != nil {
 		resultutil.ErrorResultWithMsg("创建目录失败").WriteJSON(c)
 		return
