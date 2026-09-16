@@ -28,6 +28,7 @@ import (
 	"jarmaster-go/util/resourceutil"
 	"jarmaster-go/util/routeutil"
 	"jarmaster-go/util/sessionutil"
+	"jarmaster-go/util/updater"
 )
 
 func main() {
@@ -65,6 +66,16 @@ func main() {
 		os.Exit(1)
 	} else if relaunched {
 		return
+	}
+	if autoInit {
+		upgraded, upgradeErr := updater.RunInteractiveUpgrade()
+		if upgradeErr != nil {
+			fmt.Fprintln(os.Stderr, upgradeErr)
+			os.Exit(1)
+		}
+		if upgraded {
+			return
+		}
 	}
 
 	// 服务配置（WorkingDirectory 会在 install 时写入系统服务配置）
