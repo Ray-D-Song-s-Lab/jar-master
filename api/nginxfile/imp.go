@@ -2,8 +2,11 @@ package nginxfile
 
 import (
 	"errors"
+	"fmt"
 	"jarmaster-go/api/common"
 	"jarmaster-go/api/nginx"
+	"jarmaster-go/component/chrootnginx"
+	"jarmaster-go/component/nginxsvc"
 	"jarmaster-go/util/enviromentutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
@@ -91,16 +94,49 @@ func safeNginxJoin(basePath, fileName string) (string, error) {
 	return fullPath, nil
 }
 
-func createNginxDirectory(currentPath, fileName string) error {
+func createNginxDirectory(currentPath, fileName string) (string, error) {
 	fileName = strings.TrimSpace(fileName)
 	if fileName == "" || fileName == "." || fileName == ".." || strings.ContainsAny(fileName, `/\\`) {
-		return os.ErrInvalid
+		return "", os.ErrInvalid
 	}
 	fullPath, err := safeNginxJoin(currentPath, fileName)
 	if err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(fullPath, os.ModePerm); err != nil {
+		return "", err
+	}
+	return fullPath, nil
+}
+
+func ensureNginxContentReadable(root, targetPath string) error {
+	return ensureNginxContentReadableForLayout(root, nginx.Layout(), targetPath)
+}
+
+func ensureNginxContentReadableForLayout(root string, layout nginxsvc.Layout, targetPath string) error {
+	if root == rootCerts || layout.Mode != nginxsvc.ModeChroot {
+		return nil
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(layout.WwwDir)
+	if err != nil {
 		return err
 	}
-	return os.Mkdir(fullPath, os.ModePerm)
+	resolvedTarget, err := filepath.EvalSymlinks(targetPath)
+	if err != nil {
+		return err
+	}
+	if err := validateNginxPath(resolvedRoot, resolvedTarget); err != nil {
+		return err
+	}
+	if err := chrootnginx.MakePublicReadable(targetPath); err != nil {
+		return fmt.Errorf("设置 Nginx 资源权限 %s: %w", targetPath, err)
+	}
+	return nil
+}
+
+func writeNginxPermissionError(c *gin.Context, err error) {
+	logutil.Error("Nginx content permission repair failed: %v", err)
+	resultutil.ErrorResultWithMsg("文件已写入，但设置 Nginx 读取权限失败").WriteJSON(c)
 }
 
 // ListHandler Nginx文件列表 - POST /api/nginx/file/list
@@ -146,6 +182,7 @@ func DetailHandler(c *gin.Context) {
 // 对应Java NginxFileUpdateServlet: 接受 prefix, fileName, fileContent
 func UpdateHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)
+	root := common.GetString(paramMap, "root")
 	currentPath := getNginxCurrentPath(paramMap)
 	fileName := stringutil.URLDecode(common.GetString(paramMap, "fileName"))
 	fileContent := common.GetString(paramMap, "fileContent")
@@ -161,6 +198,10 @@ func UpdateHandler(c *gin.Context) {
 	if err := fileutil.WriteFileManage(fullPath, fileContent); err != nil {
 		logutil.Error("NginxFileUpdateHandler error: %v", err)
 		resultutil.ErrorResultWithMsg("修改文件失败").WriteJSON(c)
+		return
+	}
+	if err := ensureNginxContentReadable(root, fullPath); err != nil {
+		writeNginxPermissionError(c, err)
 		return
 	}
 	resultutil.OkResult().WriteJSON(c)
@@ -218,9 +259,10 @@ func UploadHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("获取上传文件失败").WriteJSON(c)
 		return
 	}
+	root := c.PostForm("root")
 	uploadPrefix := stringutil.URLDecode(c.PostForm("prefix"))
 	autounzip := c.PostForm("autounzip") // 对应Java的autounzip参数，不为空则自动解压
-	uploadPrefix = resolvePrefix(getNginxRootPath(c.PostForm("root")), uploadPrefix)
+	uploadPrefix = resolvePrefix(getNginxRootPath(root), uploadPrefix)
 	if err := os.MkdirAll(uploadPrefix, os.ModePerm); err != nil {
 		resultutil.ErrorResultWithMsg("创建目录失败").WriteJSON(c)
 		return
@@ -235,6 +277,7 @@ func UploadHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("上传文件失败").WriteJSON(c)
 		return
 	}
+	permissionTarget := targetPath
 	// 如果传递了autounzip参数，自动解压ZIP文件
 	if autounzip != "" {
 		if err := ziputil.Unzip(targetPath, uploadPrefix); err != nil {
@@ -244,6 +287,11 @@ func UploadHandler(c *gin.Context) {
 		}
 		// 解压后删除原始ZIP文件，与Java行为一致
 		os.Remove(targetPath)
+		permissionTarget = uploadPrefix
+	}
+	if err := ensureNginxContentReadable(root, permissionTarget); err != nil {
+		writeNginxPermissionError(c, err)
+		return
 	}
 	resultutil.OkResult().WriteJSON(c)
 }
@@ -255,7 +303,8 @@ func AddHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("仅支持创建文件夹").WriteJSON(c)
 		return
 	}
-	if err := createNginxDirectory(getNginxCurrentPath(paramMap), stringutil.URLDecode(common.GetString(paramMap, "fileName"))); err != nil {
+	createdPath, err := createNginxDirectory(getNginxCurrentPath(paramMap), stringutil.URLDecode(common.GetString(paramMap, "fileName")))
+	if err != nil {
 		if errors.Is(err, os.ErrInvalid) {
 			resultutil.ErrorResultWithMsg("非法文件夹名称").WriteJSON(c)
 		} else {
@@ -264,12 +313,17 @@ func AddHandler(c *gin.Context) {
 		}
 		return
 	}
+	if err := ensureNginxContentReadable(common.GetString(paramMap, "root"), createdPath); err != nil {
+		writeNginxPermissionError(c, err)
+		return
+	}
 	resultutil.OkResult().WriteJSON(c)
 }
 
 // ZipHandler 压缩Nginx文件 - POST /api/nginx/file/zip
 func ZipHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)
+	root := common.GetString(paramMap, "root")
 	currentPath := getNginxCurrentPath(paramMap)
 	fileName := stringutil.URLDecode(common.GetString(paramMap, "fileName"))
 	if fileName == "" {
@@ -291,7 +345,9 @@ func ZipHandler(c *gin.Context) {
 	}
 	tag := time.Now().Format("[2006_01_02][150405]") // 对应Java SimpleDateFormat("[yyyy_MM_dd][HHmmss]")
 	destZipPath := filepath.Join(currentPath, fileName+"_backup_"+tag+".zip")
-	ziputil.AsyncZip(fullPath, destZipPath, zipGuid)
+	ziputil.AsyncZipWithFinalizer(fullPath, destZipPath, zipGuid, func() error {
+		return ensureNginxContentReadable(root, destZipPath)
+	})
 	result := resultutil.OkResult()
 	result.Add("obj", zipGuid)
 	result.WriteJSON(c)
@@ -300,6 +356,7 @@ func ZipHandler(c *gin.Context) {
 // UnzipHandler 解压ZIP文件到Nginx目录 - POST /api/nginx/file/unzip
 func UnzipHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)
+	root := common.GetString(paramMap, "root")
 	currentPath := getNginxCurrentPath(paramMap)
 	fileName := stringutil.URLDecode(common.GetString(paramMap, "fileName"))
 	if fileName == "" {
@@ -316,7 +373,9 @@ func UnzipHandler(c *gin.Context) {
 		return
 	}
 	guid := uuid.New().String()
-	ziputil.AsyncUnzip(fullPath, currentPath, guid)
+	ziputil.AsyncUnzipWithFinalizer(fullPath, currentPath, guid, func() error {
+		return ensureNginxContentReadable(root, currentPath)
+	})
 	result := resultutil.OkResult()
 	result.Add("obj", guid)
 	result.WriteJSON(c)

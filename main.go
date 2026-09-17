@@ -14,6 +14,7 @@ import (
 	"github.com/kardianos/service"
 	"jarmaster-go/appservice"
 	"jarmaster-go/cli"
+	"jarmaster-go/component/chrootnginx"
 	"jarmaster-go/component/jreinstall"
 	"jarmaster-go/filter"
 	"jarmaster-go/svc"
@@ -179,6 +180,9 @@ func main() {
 func initApp() {
 	resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 	configutil.Init()
+	if err := chrootnginx.Kind.RepairWwwPermissions(); err != nil {
+		logutil.Error("Nginx static content permission repair failed: %v", err)
+	}
 	loglistenerutil.InitLogListenter()
 	databaseutil.InitDataBase()
 	appservice.InitBackupDirSizeScanner()

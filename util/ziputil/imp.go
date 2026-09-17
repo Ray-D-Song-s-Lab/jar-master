@@ -72,11 +72,13 @@ func GetProgress(guid string) int {
 func writeProgressFile(guid string, pb *ProgressBean) {
 	initProgressDir()
 	percentage := int64(0)
-	if pb.TotalSize > 0 {
-		percentage = int64(pb.CurrentSize * 100 / pb.TotalSize)
-	}
-	if percentage > 100 {
+	if pb.Finished {
 		percentage = 100
+	} else if pb.TotalSize > 0 {
+		percentage = int64(pb.CurrentSize * 100 / pb.TotalSize)
+		if percentage >= 100 {
+			percentage = 99
+		}
 	}
 	content := fmt.Sprintf("%.0f|%d|%.0f|%d",
 		pb.CurrentSize,
@@ -102,6 +104,13 @@ func CleanupProgress(guid string) {
 
 // AsyncZip 异步压缩文件/目录（对应Java ZipUtil.compress）
 func AsyncZip(sourcePath, destZipPath, guid string) {
+	AsyncZipWithFinalizer(sourcePath, destZipPath, guid, nil)
+}
+
+// AsyncZipWithFinalizer runs finalizer after the archive has been written and
+// before progress reaches 100. It is used when a caller must finish an
+// operation such as applying permissions before publishing completion.
+func AsyncZipWithFinalizer(sourcePath, destZipPath, guid string, finalizer func() error) {
 	go func() {
 		pb := &ProgressBean{}
 
@@ -110,6 +119,9 @@ func AsyncZip(sourcePath, destZipPath, guid string) {
 		writeProgressFile(guid, pb)
 
 		err := doZip(sourcePath, destZipPath, guid, pb)
+		if err == nil && finalizer != nil {
+			err = finalizer()
+		}
 		if err != nil {
 			logutil.Error("AsyncZip error: %v, sourcePath: %s", err, sourcePath)
 		}
@@ -193,11 +205,20 @@ func doZip(sourcePath, destZipPath, guid string, pb *ProgressBean) error {
 
 // AsyncUnzip 异步解压ZIP文件（对应Java ZipUtil.decompress）
 func AsyncUnzip(zipPath, destPath, guid string) {
+	AsyncUnzipWithFinalizer(zipPath, destPath, guid, nil)
+}
+
+// AsyncUnzipWithFinalizer runs finalizer after extraction and before progress
+// reaches 100.
+func AsyncUnzipWithFinalizer(zipPath, destPath, guid string, finalizer func() error) {
 	go func() {
 		pb := &ProgressBean{}
 		writeProgressFile(guid, pb)
 
 		err := doUnzip(zipPath, destPath, guid, pb)
+		if err == nil && finalizer != nil {
+			err = finalizer()
+		}
 		if err != nil {
 			logutil.Error("AsyncUnzip error: %v, zipPath: %s", err, zipPath)
 		}
