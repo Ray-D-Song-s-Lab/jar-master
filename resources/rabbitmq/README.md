@@ -1,6 +1,6 @@
 # RabbitMQ 安装包约定
 
-Linux amd64 使用 [chroot-rabbitmq](https://github.com/Ray-D-Song/chroot-rabbitmq) `v0.1.2` 发行包（RabbitMQ 4.2.0，默认启用 `rabbitmq_delayed_message_exchange`）。执行：
+Linux amd64 使用 [chroot-rabbitmq](https://github.com/Ray-D-Song/chroot-rabbitmq) `v0.1.4` 发行包（RabbitMQ 4.2.0，默认启用 `rabbitmq_delayed_message_exchange`）。执行：
 
 ```bash
 task fetch-db-res -- --only=rabbitmq
