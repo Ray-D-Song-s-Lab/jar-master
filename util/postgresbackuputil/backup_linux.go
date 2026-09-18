@@ -43,6 +43,7 @@ type manifest struct {
 var runPGBackupCommand = runWrapperCommand
 var walFilePattern = regexp.MustCompile(`^(?:[0-9A-Fa-f]{24}|[0-9A-Fa-f]{8}\.history)$`)
 var walSyncMu sync.Mutex
+var chownWALTree = chownPostgresTree
 
 func wrapperPath() string {
 	return filepath.Join(chrootdb.Postgres.InstallPath(), "bin", "chroot-pg-backup")
@@ -419,29 +420,50 @@ func syncWAL(_ dbutil.Target, backupDir string, logFn func(string)) error {
 	walSyncMu.Lock()
 	defer walSyncMu.Unlock()
 	source := filepath.Join(chrootdb.Postgres.DataPath(), "wal-archive")
+	return syncWALDirs(source, WALDir(backupDir), logFn)
+}
+
+func syncWALDirs(source, destination string, logFn func(string)) error {
 	entries, err := os.ReadDir(source)
 	if err != nil {
 		return fmt.Errorf("读取 WAL archive 失败: %w", err)
 	}
-	destination := WALDir(backupDir)
-	if err := os.MkdirAll(destination, 0750); err != nil {
+	if _, err := os.Stat(destination); os.IsNotExist(err) {
+		if err := os.MkdirAll(destination, 0750); err != nil {
+			return err
+		}
+		if err := chownWALTree(destination); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
+	var syncedSources []string
 	for _, entry := range entries {
 		if entry.IsDir() || !walFilePattern.MatchString(entry.Name()) {
 			continue
 		}
 		src := filepath.Join(source, entry.Name())
 		dst := filepath.Join(destination, entry.Name())
-		if _, err := os.Stat(dst); err == nil {
+		srcInfo, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if dstInfo, err := os.Stat(dst); err == nil {
+			if srcInfo.Size() == dstInfo.Size() {
+				syncedSources = append(syncedSources, src)
+				continue
+			}
 			same, compareErr := sameFileContent(src, dst)
 			if compareErr != nil {
 				return compareErr
 			}
-			if !same {
-				return fmt.Errorf("WAL 文件内容不一致，拒绝覆盖: %s", entry.Name())
+			if same {
+				return fmt.Errorf("WAL 文件大小不一致，拒绝覆盖: %s", entry.Name())
 			}
-			continue
+			return fmt.Errorf("WAL 文件内容不一致，拒绝覆盖: %s", entry.Name())
+		} else if !os.IsNotExist(err) {
+			return err
 		}
 		if logFn != nil {
 			logFn("同步 WAL: " + entry.Name())
@@ -449,8 +471,17 @@ func syncWAL(_ dbutil.Target, backupDir string, logFn func(string)) error {
 		if err := copyImmutable(src, dst); err != nil {
 			return err
 		}
+		if err := chownWALTree(dst); err != nil {
+			return err
+		}
+		syncedSources = append(syncedSources, src)
 	}
-	return chownPostgresTree(destination)
+	for _, src := range syncedSources {
+		if err := os.Remove(src); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func copyImmutable(src, dst string) error {
@@ -490,7 +521,7 @@ func sameFileContent(left, right string) (bool, error) {
 	return leftHash == rightHash, nil
 }
 
-func sha256File(path string) (string, error) {
+var sha256File = func(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err

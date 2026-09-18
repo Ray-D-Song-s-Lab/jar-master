@@ -317,7 +317,11 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	set.ReplicationSlot = result.ReplicationSlot
 	set.WALHealthy = true
 	postgresbackup.UpdateSet(*set)
-	return enforcePostgresRetention(cfg)
+	if err := enforcePostgresRetention(cfg); err != nil {
+		return err
+	}
+	prunePostgresWAL(target, cfg)
+	return nil
 }
 
 func runPostgresIncremental(target dbutil.Target, cfg configutil.PostgresBackupConfig, logFn func(string)) error {
@@ -705,6 +709,40 @@ func enforcePostgresRetention(cfg configutil.PostgresBackupConfig) error {
 		}
 	}
 	return nil
+}
+
+func prunePostgresWAL(target dbutil.Target, cfg configutil.PostgresBackupConfig) {
+	if postgresbackuputil.PlatformName() != "linux" || postgresbackuputil.IsRemoteTarget(target) {
+		return
+	}
+	sets, err := postgresbackup.SelectSetsOrdered("1=1", "StartedAt asc")
+	if err != nil {
+		logutil.Warn("读取 PostgreSQL 备份集以清理 WAL 失败，保留全部 WAL: %v", err)
+		return
+	}
+	if len(sets) == 0 {
+		return
+	}
+	runs, err := postgresbackup.SelectRuns(sets[0].SetID)
+	if err != nil {
+		logutil.Warn("读取最早 PostgreSQL 备份链以清理 WAL 失败，保留全部 WAL: %v", err)
+		return
+	}
+	for _, run := range runs {
+		if run.Type != postgresbackup.RunTypeFull || run.Status != postgresbackup.RunStatusSuccess {
+			continue
+		}
+		cutoff, err := postgresbackuputil.WALCutoffFromBackupLabel(filepath.Join(run.Path, "backup_label"))
+		if err != nil {
+			logutil.Warn("无法读取最早 PostgreSQL 备份链的 WAL 边界，保留全部 WAL: %v", err)
+			return
+		}
+		if err := postgresbackuputil.PruneWALBefore(postgresbackuputil.WALDir(absoluteBackupDir(cfg.BackupDir)), cutoff); err != nil {
+			logutil.Warn("清理 PostgreSQL 过期 WAL 失败，保留其余 WAL: %v", err)
+		}
+		return
+	}
+	logutil.Warn("最早 PostgreSQL 备份链没有成功的全量备份，保留全部 WAL")
 }
 
 func ShouldRunPostgresFull(now time.Time, cfg configutil.PostgresBackupConfig, lastFull time.Time) bool {
