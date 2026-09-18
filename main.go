@@ -102,10 +102,11 @@ func main() {
 
 	// 无头组件安装与 Jar 启动：与 HTTP 共用 appservice，不启动 Web 服务。
 	if cli.RunHeadless(commandArgs, func() error {
-		return initHeadlessComponentResources()
+		return initHeadlessRuntimeResources()
 	}, func() error {
-		resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
-		configutil.Init()
+		if err := initHeadlessRuntimeResources(); err != nil {
+			return err
+		}
 		databaseutil.InitDataBase()
 		return nil
 	}) {
@@ -174,15 +175,15 @@ func main() {
 	}
 }
 
-func initHeadlessComponentResources() error {
+func initHeadlessRuntimeResources() error {
 	resourcesPath := filepath.Join("run", "resources")
 	if runtime.GOOS == "windows" && headlessResourcesReady(resourcesPath) {
-		logutil.Info("Headless component install: reuse existing runtime resources, skip overwrite: %s", resourcesPath)
+		logutil.Info("Headless command: reuse existing runtime resources, skip overwrite: %s", resourcesPath)
 		configutil.Init()
 		return nil
 	}
 	if runtime.GOOS == "windows" {
-		logutil.Info("Headless component install: runtime resources are missing, initialize: %s", resourcesPath)
+		logutil.Info("Headless command: runtime resources are missing, initialize: %s", resourcesPath)
 	}
 	resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 	configutil.Init()
