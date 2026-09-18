@@ -11,6 +11,10 @@ func TestSnapshotForFiltersJobFamily(t *testing.T) {
 		t.Fatal("expected MySQL job to start")
 	}
 	state.SetMessage("执行全量备份")
+	busyKind, startedAt, busyMessage := state.BusyDetails()
+	if busyKind != "mysql-full" || startedAt.IsZero() || busyMessage != "执行全量备份" {
+		t.Fatalf("busy details = %q, %v, %q", busyKind, startedAt, busyMessage)
+	}
 
 	busy, kind, message, lastError := state.SnapshotFor("mysql-")
 	if !busy || kind != "full" || message != "执行全量备份" || lastError != "" {

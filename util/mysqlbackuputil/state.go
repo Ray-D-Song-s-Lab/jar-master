@@ -3,6 +3,7 @@ package mysqlbackuputil
 import (
 	"strings"
 	"sync"
+	"time"
 )
 
 // JobState tracks the in-process backup/restore worker.
@@ -13,6 +14,7 @@ type JobState struct {
 	message   string
 	lastError string
 	lastJob   string
+	startedAt time.Time
 }
 
 var globalState JobState
@@ -31,6 +33,7 @@ func (s *JobState) TryBegin(kind string) bool {
 	s.kind = kind
 	s.message = ""
 	s.lastError = ""
+	s.startedAt = time.Now()
 	return true
 }
 
@@ -40,9 +43,17 @@ func (s *JobState) Finish(err error) {
 	s.busy = false
 	s.lastJob = s.kind
 	s.kind = ""
+	s.startedAt = time.Time{}
 	if err != nil {
 		s.lastError = err.Error()
 	}
+}
+
+// BusyDetails identifies the in-process job blocking another backup request.
+func (s *JobState) BusyDetails() (kind string, startedAt time.Time, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kind, s.startedAt, s.message
 }
 
 // LastErrorFor returns the most recent error for a job family. PostgreSQL and

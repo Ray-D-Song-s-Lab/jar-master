@@ -232,6 +232,8 @@ func RunPostgresBackup(runType string, manual bool) error {
 	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("postgres-" + runType) {
+		kind, startedAt, message := state.BusyDetails()
+		logutil.Warn("拒绝 PostgreSQL %s：已有任务正在运行（类型=%s，开始时间=%s，阶段=%s）", runType, kind, startedAt.Format(time.RFC3339), message)
 		return errBackupJobBusy
 	}
 	defer func() {
@@ -535,6 +537,8 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("postgres-restore") {
+		kind, startedAt, message := state.BusyDetails()
+		logutil.Warn("拒绝 PostgreSQL 恢复：已有任务正在运行（类型=%s，开始时间=%s，阶段=%s）", kind, startedAt.Format(time.RFC3339), message)
 		return nil, nil, errBackupJobBusy
 	}
 	defer func() {
