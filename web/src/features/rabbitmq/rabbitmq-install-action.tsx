@@ -105,9 +105,11 @@ export function RabbitmqInstallAction({
           currentPath={status.installPath}
           defaultPath={status.defaultInstallPath}
           submitLabel={submitLabel}
+          showUser={false}
+          passwordLabel="admin 初始密码"
           passwordHint="将写入 rabbitmq.conf 的 default_user / default_pass；留空则使用当前发行包默认密码。"
           onCancel={() => setOptionsOpen(false)}
-          onSubmit={options => submit({ installPath: options.installPath, user: options.user, password: options.password, bindAddress: options.listen })}
+          onSubmit={options => submit({ installPath: options.installPath, password: options.password, bindAddress: options.listen })}
         />
       )}
     </div>

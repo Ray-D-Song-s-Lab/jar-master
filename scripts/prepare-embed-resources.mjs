@@ -12,7 +12,7 @@ const passwordSections = new Set(['redis', 'mysql', 'postgres', 'rabbitmq'])
 
 export function defaultPasswordFromEnv(env = process.env) {
   const password = env.DEFAULT_PWD
-  if (!password) return ''
+  if (!password) throw new Error('缺少 DEFAULT_PWD；构建发行包必须提供组件默认密码')
   if (password.length < 8 || password.length > 64) {
     throw new Error('DEFAULT_PWD 长度必须在 8 到 64 个字符之间')
   }

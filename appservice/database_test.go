@@ -93,14 +93,20 @@ func TestInstallPasswordPrefersExplicitPassword(t *testing.T) {
 	}
 }
 
-func TestChrootRabbitMQInstallPasswordKeepsLegacyGuestBehavior(t *testing.T) {
-	if got := chrootRabbitMQInstallPassword("", "guest"); got != "" {
-		t.Fatalf("legacy guest password = %q, want empty installer override", got)
+func TestRabbitMQInstallPasswordRequiresConfiguredOrExplicitPassword(t *testing.T) {
+	if got := (configutil.RabbitMQConfig{}).UserOrDefault(); got != "admin" {
+		t.Fatalf("default user = %q, want admin", got)
 	}
-	if got := chrootRabbitMQInstallPassword("", "DefaultPwd1!"); got != "DefaultPwd1!" {
-		t.Fatalf("configured password = %q", got)
+	if got := (configutil.RabbitMQConfig{}).PasswordOrDefault(); got != "" {
+		t.Fatalf("empty default password = %q, want empty", got)
 	}
-	if got := chrootRabbitMQInstallPassword("ExplicitPwd1!", "DefaultPwd1!"); got != "ExplicitPwd1!" {
-		t.Fatalf("explicit password = %q", got)
+	if _, err := rabbitMQInstallPassword("", ""); err == nil {
+		t.Fatal("empty password should be rejected")
+	}
+	if got, err := rabbitMQInstallPassword("", "DefaultPwd1!"); err != nil || got != "DefaultPwd1!" {
+		t.Fatalf("configured password = %q, err = %v", got, err)
+	}
+	if got, err := rabbitMQInstallPassword("ExplicitPwd1!", "DefaultPwd1!"); err != nil || got != "ExplicitPwd1!" {
+		t.Fatalf("explicit password = %q, err = %v", got, err)
 	}
 }

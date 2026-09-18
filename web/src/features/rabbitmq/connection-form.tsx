@@ -22,7 +22,7 @@ export function ConnectionForm({ status }: { status: RabbitmqStatus }) {
       host: status.host || 'localhost',
       port: Number(status.port) || 5672,
       managementPort: Number(status.managementPort) || 15672,
-      user: status.user || 'guest',
+      user: status.user || 'admin',
       password: '',
       vhost: status.vhost || '/',
     },
@@ -122,7 +122,7 @@ export function ConnectionForm({ status }: { status: RabbitmqStatus }) {
         <Form.Label>虚拟主机</Form.Label>
         <Form.Control placeholder="/" {...register('vhost')} />
         <Form.Text className="text-secondary">
-          默认账号 guest 只允许本机访问，管理远程 broker 需改用自建账号。
+          内置 RabbitMQ 默认账号为 admin；管理外部 broker 时可填写其自建账号。
         </Form.Text>
       </Form.Group>
       <Button type="submit" variant="primary" className="w-100" disabled={saveMutation.isPending}>

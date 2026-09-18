@@ -71,6 +71,6 @@ rabbitmq:
   confPath:
   logPath:
   bindAddress: 0.0.0.0
-  user: guest
-  password: guest
+  user: admin
+  password:
   vhost: /

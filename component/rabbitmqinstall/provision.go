@@ -1,13 +1,9 @@
 package rabbitmqinstall
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
 	"jarmaster-go/util/configutil"
 	"net"
 	"net/http"
-	"net/url"
 	"time"
 )
 
@@ -22,8 +18,8 @@ const (
 
 // provisionUser makes sure the configured account can reach the management
 // API. On a first install the account already exists because rabbitmq.conf set
-// default_user, but reinstalling over an existing mnesia database keeps the old
-// users, so the account is created through the API using guest as a fallback.
+// default_user. Existing instances must already have the configured admin
+// account; old accounts are not migrated.
 //
 // Failures are reported but never abort the install: the broker itself is up,
 // and the RabbitMQ page shows a dedicated "management unreachable" panel with
@@ -44,25 +40,7 @@ func provisionUser(i *installer, cfg configutil.RabbitMQConfig) {
 		return
 	}
 
-	if user == "guest" {
-		i.progress("警告: 管理接口拒绝了账号 %s，请检查 rabbitmq.conf 中的凭据", user)
-		return
-	}
-
-	i.progress("账号 %s 尚不存在，尝试用 guest 创建", user)
-	if !pingManagement(base, "guest", "guest") {
-		i.progress("警告: 账号 %s 与 guest 均无法登录管理接口，请手工执行 rabbitmqctl add_user 后重试", user)
-		return
-	}
-	if err := createUser(base, user, password, cfg.VHostOrDefault()); err != nil {
-		i.progress("警告: 创建管理账号失败: %v", err)
-		return
-	}
-	if !pingManagement(base, user, password) {
-		i.progress("警告: 账号 %s 已创建但仍无法登录管理接口", user)
-		return
-	}
-	i.progress("已创建管理账号 %s 并授予虚拟主机 %s 的全部权限", user, cfg.VHostOrDefault())
+	i.progress("警告: 管理接口无法使用账号 %s 登录；已有实例不会迁移旧账号，请确认 admin 密码后重试", user)
 }
 
 func waitForManagementPort(i *installer, port string) bool {
@@ -81,56 +59,17 @@ func waitForManagementPort(i *installer, port string) bool {
 	return false
 }
 
-func managementRequest(method, urlStr, user, password string, body any) (int, error) {
-	var payload *bytes.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return 0, err
-		}
-		payload = bytes.NewReader(encoded)
-	} else {
-		payload = bytes.NewReader(nil)
-	}
-	req, err := http.NewRequest(method, urlStr, payload)
+func pingManagement(base, user, password string) bool {
+	req, err := http.NewRequest(http.MethodGet, base+"/api/whoami", nil)
 	if err != nil {
-		return 0, err
+		return false
 	}
 	req.SetBasicAuth(user, password)
-	req.Header.Set("Content-Type", "application/json")
-
 	client := &http.Client{Timeout: managementTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, err
+		return false
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode, nil
-}
-
-func pingManagement(base, user, password string) bool {
-	status, err := managementRequest(http.MethodGet, base+"/api/whoami", user, password, nil)
-	return err == nil && status >= 200 && status < 300
-}
-
-func createUser(base, user, password, vhost string) error {
-	status, err := managementRequest(http.MethodPut, base+"/api/users/"+url.PathEscape(user),
-		"guest", "guest", map[string]any{"password": password, "tags": "administrator"})
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		return fmt.Errorf("创建用户返回 %d", status)
-	}
-
-	permissions := base + "/api/permissions/" + url.PathEscape(vhost) + "/" + url.PathEscape(user)
-	status, err = managementRequest(http.MethodPut, permissions, "guest", "guest",
-		map[string]any{"configure": ".*", "write": ".*", "read": ".*"})
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		return fmt.Errorf("授权返回 %d", status)
-	}
-	return nil
+	return resp.StatusCode >= 200 && resp.StatusCode < 300
 }

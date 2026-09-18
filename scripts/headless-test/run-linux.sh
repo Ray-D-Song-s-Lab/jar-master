@@ -38,6 +38,7 @@ export LANG=C LC_ALL=C
 TEST_ID="$(test_id)"
 INSTALL_DIR="/opt/jarmaster-headless-$TEST_ID"
 DB_PASSWORD='HeadlessPass1'
+: "${DEFAULT_PWD:?DEFAULT_PWD is required for the bundled RabbitMQ default password}"
 JAR_SERVICE="headless-hello-$TEST_ID"
 JAR_DIR="/var/lib/jarmaster-jar-$TEST_ID"
 HELLO_JAR="$ROOT/scripts/headless-test/fixtures/hello.jar"
@@ -202,13 +203,14 @@ run_step "install rabbitmq" \
     --log-path '/var/log/chroot-rabbitmq-test-$TEST_ID' \
     --port '$RABBITMQ_PORT' \
     --management-port '$RABBITMQ_MGMT_PORT' \
-    --bind-address '127.0.0.1' \
-    --password '$DB_PASSWORD'"
+    --bind-address '127.0.0.1'"
 echo '==> verify rabbitmq service is active'
 systemctl is-active --quiet chroot-rabbitmq
 echo '==> verify rabbitmq AMQP listener'
 ss -ltn | grep ":$RABBITMQ_PORT" >/dev/null || { dump_service chroot-rabbitmq; exit 1; }
 source "/etc/chroot-rabbitmq-test-$TEST_ID/credentials"
+[[ "$RABBITMQ_USER" == 'admin' ]] || { echo "unexpected RabbitMQ user: $RABBITMQ_USER" >&2; exit 1; }
+[[ "$RABBITMQ_PASSWORD" == "$DEFAULT_PWD" ]] || { echo 'RabbitMQ password did not use DEFAULT_PWD' >&2; exit 1; }
 echo '==> verify rabbitmq management API'
 curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "http://127.0.0.1:$RABBITMQ_MGMT_PORT/api/overview" >/dev/null
 RABBIT_URL="http://127.0.0.1:$RABBITMQ_MGMT_PORT/api"

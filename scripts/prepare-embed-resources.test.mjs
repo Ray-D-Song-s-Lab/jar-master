@@ -11,7 +11,7 @@ mysql:
 postgres:
   password:
 rabbitmq:
-  password: guest
+  password:
 `
 
 test('DEFAULT_PWD injection updates only component passwords', () => {
@@ -20,9 +20,8 @@ test('DEFAULT_PWD injection updates only component passwords', () => {
   assert.equal((updated.match(/password: "DefaultPwd1!"/g) ?? []).length, 4)
 })
 
-test('missing DEFAULT_PWD leaves application.yml unchanged', () => {
-  assert.equal(defaultPasswordFromEnv({}), '')
-  assert.equal(injectDefaultPassword(applicationYml, ''), applicationYml)
+test('missing DEFAULT_PWD rejects the build', () => {
+  assert.throws(() => defaultPasswordFromEnv({}), /缺少 DEFAULT_PWD/)
 })
 
 test('DEFAULT_PWD rejects values unsupported by component installers', () => {

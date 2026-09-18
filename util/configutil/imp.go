@@ -68,20 +68,16 @@ func (c RabbitMQConfig) InstallRootOrDefault(fallback string) string {
 	return fallback
 }
 
-// UserOrDefault returns the configured broker account, falling back to guest.
+// UserOrDefault returns the configured broker account, falling back to admin.
 func (c RabbitMQConfig) UserOrDefault() string {
 	if c.User == "" {
-		return "guest"
+		return "admin"
 	}
 	return c.User
 }
 
-// PasswordOrDefault returns the configured broker password, falling back to
-// guest so a default install stays usable.
+// PasswordOrDefault returns the configured broker password.
 func (c RabbitMQConfig) PasswordOrDefault() string {
-	if c.Password == "" {
-		return "guest"
-	}
 	return c.Password
 }
 

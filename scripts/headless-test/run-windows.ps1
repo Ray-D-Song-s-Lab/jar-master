@@ -9,6 +9,8 @@ $InstallDir = "C:\jarmaster-headless-$TestId"
 $JarService = "headless-hello-$TestId"
 $JarDir = "C:\jarmaster-jar-$TestId"
 $DbPassword = 'HeadlessPass1'
+$RabbitMQPassword = $env:DEFAULT_PWD
+if ([string]::IsNullOrWhiteSpace($RabbitMQPassword)) { throw 'DEFAULT_PWD is required for the bundled RabbitMQ default password' }
 $RedisPort = Get-Random -Minimum 20000 -Maximum 40000
 $RedisInstall = "C:\jarmaster-redis-headless-$TestId"
 $NginxPort = Get-Random -Minimum 20000 -Maximum 40000
@@ -414,10 +416,12 @@ if ((Invoke-RedisCommand $RedisPort $DbPassword @('GET', 'headless-redis')) -ne 
 
 Write-Host '==> install rabbitmq'
 Push-Location $InstallDir
-& .\jarmaster.exe install rabbitmq --user headless --password $DbPassword
+& .\jarmaster.exe install rabbitmq
 Pop-Location
 $rabbit = Get-NetTCPConnection -LocalPort 5672 -ErrorAction SilentlyContinue
 if (-not $rabbit) { throw 'RabbitMQ did not listen on 5672' }
+$rabbitCredentials = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("admin:$RabbitMQPassword"))
+Invoke-WebRequest -Uri 'http://127.0.0.1:15672/api/overview' -Headers @{ Authorization = "Basic $rabbitCredentials" } -UseBasicParsing -TimeoutSec 10 | Out-Null
 
 Write-Host '==> deploy jar'
 $DeployPort = Get-Random -Minimum 30000 -Maximum 50000

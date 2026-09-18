@@ -35,7 +35,7 @@ type Result struct {
 	DelayedPluginEnabled bool
 }
 
-type RabbitMQRequest struct{ InstallPath, DataPath, ConfPath, LogPath, Port, ManagementPort, BindAddress, User, Password string }
+type RabbitMQRequest struct{ InstallPath, DataPath, ConfPath, LogPath, Port, ManagementPort, BindAddress, Password string }
 type NginxRequest struct{ InstallPath, ConfDir, CertsDir, WwwDir, LogDir, Port string }
 type RedisRequest struct{ InstallPath, DataPath, Port, Listen, User, Password string }
 
@@ -44,7 +44,8 @@ var rabbitMQGate, nginxGate, redisGate sync.Mutex
 func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error) {
 	rabbitMQGate.Lock()
 	defer rabbitMQGate.Unlock()
-	if !configutil.GetRabbitMQConfig().Open {
+	cfg := configutil.GetRabbitMQConfig()
+	if !cfg.Open {
 		return Result{}, errors.New("rabbitmq 管理未开启")
 	}
 	if runtime.GOOS == "linux" {
@@ -53,7 +54,6 @@ func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error)
 	if !rabbitmqinstall.CanInstall() {
 		return Result{}, fmt.Errorf("当前系统不支持自动安装 RabbitMQ（%s）", rabbitmqinstall.TargetName())
 	}
-	cfg := configutil.GetRabbitMQConfig()
 	path := first(request.InstallPath, cfg.InstallPath)
 	if path != "" {
 		var err error
@@ -62,7 +62,11 @@ func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error)
 			return Result{}, err
 		}
 	}
-	if err := configutil.UpdateRabbitMQInstall(path, first(request.User, cfg.User), first(request.Password, cfg.Password)); err != nil {
+	password, err := rabbitMQInstallPassword(request.Password, cfg.Password)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := configutil.UpdateRabbitMQInstall(path, "admin", password); err != nil {
 		return Result{}, fmt.Errorf("保存安装配置失败: %w", err)
 	}
 	var output strings.Builder
@@ -74,7 +78,7 @@ func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error)
 		}
 	}
 	message("已接收安装请求，开始准备 RabbitMQ...")
-	_, err := rabbitmqinstall.InstallWithUserProgress(message)
+	_, err = rabbitmqinstall.InstallWithUserProgress(message)
 	result := Result{Output: output.String()}
 	if err != nil {
 		return result, err
@@ -89,21 +93,24 @@ func InstallRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error)
 
 func installChrootRabbitMQ(request RabbitMQRequest, progress Progress) (Result, error) {
 	cfg := configutil.GetRabbitMQConfig()
-	password := chrootRabbitMQInstallPassword(request.Password, cfg.Password)
 	options, err := chrootrabbitmq.ResolveOptions(chrootrabbitmq.Options{
-		InstallPath: first(request.InstallPath, cfg.InstallPath), DataPath: first(request.DataPath, cfg.DataPath), ConfPath: first(request.ConfPath, cfg.ConfPath), LogPath: first(request.LogPath, cfg.LogPath), Port: first(request.Port, cfg.Port), ManagementPort: first(request.ManagementPort, cfg.ManagementPort), BindAddress: first(request.BindAddress, cfg.BindAddress), Password: password,
+		InstallPath: first(request.InstallPath, cfg.InstallPath), DataPath: first(request.DataPath, cfg.DataPath), ConfPath: first(request.ConfPath, cfg.ConfPath), LogPath: first(request.LogPath, cfg.LogPath), Port: first(request.Port, cfg.Port), ManagementPort: first(request.ManagementPort, cfg.ManagementPort), BindAddress: first(request.BindAddress, cfg.BindAddress), Password: request.Password,
 	})
 	if err != nil {
 		return Result{}, err
 	}
+	password, err := rabbitMQInstallPassword(request.Password, cfg.Password)
+	if err != nil {
+		return Result{}, err
+	}
+	options.Password = password
 	if err := chrootrabbitmq.CheckPortConflicts(options.Port, options.ManagementPort); err != nil {
 		return Result{}, err
 	}
-	// The upstream chroot bundle always provisions admin; the request's user is
-	// intentionally ignored so Linux and Windows keep their distinct contracts.
+	// Both bundled installers provision the fixed admin account.
 	cfg.InstallPath, cfg.DataPath, cfg.ConfPath, cfg.LogPath, cfg.BindAddress = options.InstallPath, options.DataPath, options.ConfPath, options.LogPath, options.BindAddress
 	cfg.Port, cfg.ManagementPort, cfg.User = options.Port, options.ManagementPort, chrootrabbitmq.DefaultUser
-	cfg.Password = password
+	cfg.Password = options.Password
 	if err := configutil.UpdateRabbitMQInstallOptions(cfg); err != nil {
 		return Result{}, fmt.Errorf("保存安装配置失败: %w", err)
 	}
@@ -359,13 +366,10 @@ func installPassword(request, configured string) string {
 	return first(request, configured)
 }
 
-func chrootRabbitMQInstallPassword(request, configured string) string {
-	if password := strings.TrimSpace(request); password != "" {
-		return password
+func rabbitMQInstallPassword(request, configured string) (string, error) {
+	password := first(request, configured)
+	if err := chrootrabbitmq.ValidatePassword(password); err != nil {
+		return "", fmt.Errorf("RabbitMQ 默认密码无效: %w", err)
 	}
-	configured = strings.TrimSpace(configured)
-	if chrootrabbitmq.ValidatePassword(configured) == nil {
-		return configured
-	}
-	return ""
+	return password, nil
 }

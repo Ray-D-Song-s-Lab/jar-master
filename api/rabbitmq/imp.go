@@ -196,7 +196,7 @@ func InstallStreamHandler(c *gin.Context) {
 }
 
 func rabbitMQRequest(param map[string]interface{}) appservice.RabbitMQRequest {
-	return appservice.RabbitMQRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), DataPath: strings.TrimSpace(common.GetString(param, "dataPath")), ConfPath: strings.TrimSpace(common.GetString(param, "confPath")), LogPath: strings.TrimSpace(common.GetString(param, "logPath")), Port: strings.TrimSpace(common.GetString(param, "port")), ManagementPort: strings.TrimSpace(common.GetString(param, "managementPort")), BindAddress: strings.TrimSpace(common.GetString(param, "bindAddress")), User: strings.TrimSpace(common.GetString(param, "user")), Password: common.GetString(param, "password")}
+	return appservice.RabbitMQRequest{InstallPath: strings.TrimSpace(common.GetString(param, "installPath")), DataPath: strings.TrimSpace(common.GetString(param, "dataPath")), ConfPath: strings.TrimSpace(common.GetString(param, "confPath")), LogPath: strings.TrimSpace(common.GetString(param, "logPath")), Port: strings.TrimSpace(common.GetString(param, "port")), ManagementPort: strings.TrimSpace(common.GetString(param, "managementPort")), BindAddress: strings.TrimSpace(common.GetString(param, "bindAddress")), Password: common.GetString(param, "password")}
 }
 
 // ConnectionSaveHandler POST /api/rabbitmq/connection/save
@@ -228,7 +228,7 @@ func ConnectionSaveHandler(c *gin.Context) {
 		return
 	}
 	if user == "" {
-		user = "guest"
+		user = "admin"
 	}
 	if vhost == "" {
 		vhost = "/"

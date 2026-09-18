@@ -77,7 +77,7 @@ function ManagementUnavailablePanel({ status }: { status: RabbitmqStatus }) {
             <ol className="mb-0 ps-3">
               <li>确认 rabbitmq_management 插件已启用（rabbitmq-plugins enable rabbitmq_management）</li>
               <li>确认管理端口（默认 15672）已监听且未被防火墙拦截</li>
-              <li>确认用户名与密码正确；默认的 guest 账号只允许从本机访问</li>
+              <li>确认用户名与密码正确；内置 RabbitMQ 默认账号为 admin</li>
               <li>插件启用后管理端口可能比 AMQP 端口晚就绪，可稍候重试</li>
             </ol>
           </Alert>

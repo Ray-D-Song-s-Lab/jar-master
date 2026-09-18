@@ -20,6 +20,8 @@ export function InstallOptionsModal({
   bindAddress,
   bindAddressHint,
   requirePasswordWithUser = false,
+  showUser = true,
+  passwordLabel = '密码',
   submitLabel,
   onCancel,
   onSubmit,
@@ -37,8 +39,10 @@ export function InstallOptionsModal({
   bindAddress?: string
   /** Explanation shown below the optional bind address field. */
   bindAddressHint?: string
-  /** Redis 的 ACL 用户必须带密码，RabbitMQ 则可以只留默认 guest */
+  /** Redis 的 ACL 用户必须带密码。 */
   requirePasswordWithUser?: boolean
+  showUser?: boolean
+  passwordLabel?: string
   submitLabel: string
   onCancel: () => void
   onSubmit: (options: InstallOptions) => void
@@ -107,12 +111,12 @@ export function InstallOptionsModal({
               </Form.Text>
             </Form.Group>
           )}
-          <Form.Group className="mb-3">
+          {showUser && <Form.Group className="mb-3">
             <Form.Label>用户名</Form.Label>
             <Form.Control autoComplete="off" placeholder="留空使用默认账号" {...register('user')} />
-          </Form.Group>
+          </Form.Group>}
           <Form.Group className="mb-3">
-            <Form.Label>密码</Form.Label>
+            <Form.Label>{passwordLabel}</Form.Label>
             <Form.Control
               type="password"
               autoComplete="new-password"

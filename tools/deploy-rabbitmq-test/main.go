@@ -87,8 +87,6 @@ rabbitmq:
   open: true
   host: 127.0.0.1
   port: 5672
-  username: guest
-  password: guest
 '''
 p.write_text(text, encoding='utf-8')
 print('updated custom yml')
