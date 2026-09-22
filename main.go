@@ -71,6 +71,7 @@ func main() {
 	if autoInit {
 		upgraded, upgradeErr := updater.RunInteractiveUpgrade()
 		if upgradeErr != nil {
+			cli.ShowAutoInitResult(false, upgradeErr.Error())
 			fmt.Fprintln(os.Stderr, upgradeErr)
 			os.Exit(1)
 		}
