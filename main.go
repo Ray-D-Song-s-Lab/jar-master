@@ -117,6 +117,9 @@ func main() {
 	if len(commandArgs) > 0 {
 		action := commandArgs[0]
 		if action == "init" || action == "install" {
+			if warning := privilegeutil.LinuxInstallDirWarning(); warning != "" {
+				fmt.Fprintln(os.Stderr, warning)
+			}
 			if pathErr := privilegeutil.ValidateServiceInstallPath(); pathErr != nil {
 				if autoInit {
 					cli.ShowAutoInitResult(false, pathErr.Error())
@@ -126,6 +129,13 @@ func main() {
 			}
 		}
 		if action == "init" {
+			if diskErr := cli.ConfirmRootDiskSpace(); diskErr != nil {
+				if autoInit {
+					cli.ShowAutoInitResult(false, diskErr.Error())
+				}
+				fmt.Fprintln(os.Stderr, diskErr)
+				os.Exit(1)
+			}
 			address, initErr := cli.RunInit(s, func() error {
 				resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 				message, err := jreinstall.Install()
@@ -161,6 +171,10 @@ func main() {
 		}
 		fmt.Printf("Service %s successful\n", action)
 		return
+	}
+
+	if service.Interactive() {
+		fmt.Fprintln(os.Stderr, cli.DirectRunWarning())
 	}
 
 	if err := privilegeutil.RequireLinuxRoot(); err != nil {

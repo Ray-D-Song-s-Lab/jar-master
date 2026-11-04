@@ -3,8 +3,8 @@
 ## 1. 安装与访问
 
 - [ ] **Windows 初始化：**双击 `jarmaster-windows-amd64.exe`，在 UAC 窗口选择“是”。等待提示“JarMaster 服务已启动”，在浏览器打开 `http://127.0.0.1:18555/`。
-- [ ] **Linux 初始化：**将 `jarmaster-linux-amd64` 或 `jarmaster-linux-arm64` 放入专用目录（建议 `/opt/jarmaster`），执行 `chmod +x ./jarmaster-linux-amd64`，再执行 `sudo ./jarmaster-linux-amd64 init`。命令提示服务已启动后，在浏览器打开 `http://127.0.0.1:18555/`。
-- [ ] Linux 普通用户可以完成上述初始化；SELinux 限制路径时，命令会提示将程序迁移到 `/opt/jarmaster` 后重试。
+- [ ] **Linux 初始化：**将 `jarmaster-linux-amd64` 或 `jarmaster-linux-arm64` 放到 `/opt/jarmaster`（例如 `sudo install -d -m 755 /opt/jarmaster && sudo install -m 755 ./jarmaster-linux-amd64 /opt/jarmaster/`），执行 `chmod +x`，再执行 `sudo ./jarmaster-linux-amd64 init`。根目录可用容量小于 200 GiB 时需输入 Y/N 确认。不要直接运行二进制；直接运行会警告未注册为服务。命令提示服务已启动后，在浏览器打开 `http://127.0.0.1:18555/`。
+- [ ] Linux 普通用户可以完成上述初始化；可执行文件不在 `/opt/jarmaster` 时会提示迁移；SELinux 限制路径时，命令会要求将程序迁移到 `/opt/jarmaster` 后重试。
 - [ ] 再次执行 Windows 双击或 Linux `sudo ./jarmaster-linux-amd64 init`，服务保持可访问且不会出现重复安装错误。
 - [ ] 能使用初始管理员账号登录，修改密码、退出并重新登录均正常。
 - [ ] 浏览器标签显示 `JarMaster`；修改端口或 context path 后可通过新地址访问。
