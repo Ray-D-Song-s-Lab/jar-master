@@ -2,13 +2,22 @@ name: Headless test
 
 on:
   workflow_dispatch:
+    inputs:
+      selinux_home:
+        description: Run home-layout verification on a dedicated AlmaLinux 9 SELinux runner
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   headless-linux-ubuntu:
-    name: Headless test on Ubuntu
+    name: Headless test on Ubuntu (${{ matrix.layout }})
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [legacy, home]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 90
     env:
@@ -17,7 +26,29 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/prepare-headless-linux
       - name: Run Linux headless test
-        run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --binary build/jarmaster-linux-amd64
+        run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --layout '${{ matrix.layout }}' --binary build/jarmaster-linux-amd64
+
+  headless-linux-selinux:
+    name: Home layout on AlmaLinux 9 with SELinux Enforcing
+    if: ${{ inputs.selinux_home }}
+    runs-on: [self-hosted, linux, x64, jarmaster-alma9-selinux]
+    timeout-minutes: 120
+    env:
+      DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require enforcing SELinux and a separate executable home filesystem
+        run: |
+          test "$(getenforce)" = Enforcing
+          test "$(stat -c %d /home)" != "$(stat -c %d /)"
+          command -v semanage
+          command -v restorecon
+          command -v matchpathcon
+          command -v jq
+          command -v sqlite3
+      - uses: ./.github/actions/prepare-headless-linux
+      - name: Run home layout headless test
+        run: sudo -E bash scripts/headless-test/run-linux.sh --platform alma9 --layout home --binary build/jarmaster-linux-amd64
 
   headless-linux-centos7:
     name: Headless test on CentOS 7.6 (temporarily skipped)

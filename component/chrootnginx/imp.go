@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"jarmaster-go/component/chrootbundle"
 	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/pathutil"
 	"os/exec"
 	"path/filepath"
@@ -72,11 +73,11 @@ type Options struct {
 // Defaults returns the upstream layout.
 func (c Component) Defaults() Options {
 	return Options{
-		InstallPath: c.DefaultPrefix,
-		ConfDir:     c.DefaultConfDir,
-		CertsDir:    c.DefaultCertsDir,
-		WwwDir:      c.DefaultWwwDir,
-		LogDir:      c.DefaultLogDir,
+		InstallPath: installlayout.Path(c.DefaultPrefix, "components", c.Name),
+		ConfDir:     installlayout.Path(c.DefaultConfDir, "conf", c.Name, "conf.d"),
+		CertsDir:    installlayout.Path(c.DefaultCertsDir, "conf", c.Name, "certs"),
+		WwwDir:      installlayout.Path(c.DefaultWwwDir, "data", c.Name, "www"),
+		LogDir:      installlayout.Path(c.DefaultLogDir, "logs", c.Name),
 		Port:        c.DefaultPort,
 	}
 }
@@ -85,12 +86,13 @@ func (c Component) Defaults() Options {
 // last install recorded and falling back to the upstream defaults.
 func (c Component) Current() Options {
 	cfg := configutil.GetNginxConfig()
+	defaults := c.Defaults()
 	return Options{
-		InstallPath: cfg.InstallPathOrDefault(c.DefaultPrefix),
-		ConfDir:     cfg.ConfPathOrDefault(c.DefaultConfDir),
-		CertsDir:    cfg.CertsPathOrDefault(c.DefaultCertsDir),
-		WwwDir:      cfg.WwwPathOrDefault(c.DefaultWwwDir),
-		LogDir:      cfg.LogPathOrDefault(c.DefaultLogDir),
+		InstallPath: cfg.InstallPathOrDefault(defaults.InstallPath),
+		ConfDir:     cfg.ConfPathOrDefault(defaults.ConfDir),
+		CertsDir:    cfg.CertsPathOrDefault(defaults.CertsDir),
+		WwwDir:      cfg.WwwPathOrDefault(defaults.WwwDir),
+		LogDir:      cfg.LogPathOrDefault(defaults.LogDir),
 		Port:        cfg.PortOrDefault(c.DefaultPort),
 	}
 }

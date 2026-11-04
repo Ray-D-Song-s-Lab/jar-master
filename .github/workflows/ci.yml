@@ -32,3 +32,5 @@ jobs:
       - name: Fetch runtime resources required by Go tests
         run: task fetch-runtime-resources
       - run: go test ./...
+      - name: Verify root-owned home layout initialization
+        run: sudo env "PATH=$PATH" go test . ./util/installlayout -run 'Test(HomeLayoutDefaultsAndExplicitPaths|InitializeHomeProcess)' -count=1 -v

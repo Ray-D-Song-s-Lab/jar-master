@@ -4,6 +4,7 @@ package privilegeutil
 
 import (
 	"fmt"
+	"jarmaster-go/util/installlayout"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,12 @@ import (
 // SELinux normally labels as user home content. systemd cannot execute these
 // files while SELinux is Enforcing.
 func ValidateServiceInstallPath() error {
+	if root := installlayout.Root(); root != "" {
+		if err := installlayout.CheckService("jarmaster", root); err != nil {
+			return err
+		}
+		return installlayout.Prepare(root)
+	}
 	if !isSELinuxEnforcing() {
 		return nil
 	}

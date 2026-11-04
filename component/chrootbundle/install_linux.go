@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/privilegeutil"
 	"os"
@@ -33,6 +34,16 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	if !privilegeutil.IsRoot() {
 		return fmt.Errorf("安装 %s 需要 root 权限，请以 root 运行 JarMaster", b.Label)
 	}
+	if installlayout.Root() != "" {
+		installArgs := args("")
+		for i, arg := range installArgs {
+			if arg == "--prefix" && i+1 < len(installArgs) {
+				if err := installlayout.CheckService(b.ServiceName, installArgs[i+1]); err != nil {
+					return err
+				}
+			}
+		}
+	}
 
 	bundle, err := b.BundlePath()
 	if err != nil {
@@ -53,6 +64,11 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	packageDir, err := findPackageDir(extractDir)
 	if err != nil {
 		return err
+	}
+	if installlayout.Root() != "" {
+		if _, err := os.Stat(filepath.Join(packageDir, "install-layout.sh")); err != nil {
+			return fmt.Errorf("%s 安装包不支持 /home 集中布局，请更新组件安装包后重试", b.Label)
+		}
 	}
 
 	emit("执行 %s 安装脚本，这一步会复制 rootfs 并注册 systemd 服务，请耐心等待...", b.Label)

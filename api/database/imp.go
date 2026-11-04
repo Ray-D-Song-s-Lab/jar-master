@@ -53,9 +53,9 @@ func StatusHandler(k chrootdb.Kind) gin.HandlerFunc {
 		result.Add("target", chrootdb.TargetName())
 		result.Add("installPath", k.InstallPath())
 		result.Add("dataPath", k.DataPath())
-		result.Add("defaultInstallPath", k.DefaultPrefix)
-		result.Add("defaultDataPath", k.DefaultDataDir)
-		result.Add("credentialsPath", k.CredentialsPath)
+		result.Add("defaultInstallPath", k.DefaultInstallPath())
+		result.Add("defaultDataPath", k.DefaultDataPath())
+		result.Add("credentialsPath", k.CredentialsFile())
 		result.Add("bundleVersion", manifest.BundleVersion)
 		result.Add("engineVersion", manifest.EngineVersion)
 		result.WriteJSON(c)
@@ -90,7 +90,7 @@ func CredentialsHandler(k chrootdb.Kind) gin.HandlerFunc {
 		result.Add("user", credentials.User)
 		result.Add("password", credentials.Password)
 		result.Add("port", credentials.Port)
-		result.Add("credentialsPath", k.CredentialsPath)
+		result.Add("credentialsPath", k.CredentialsFile())
 		result.WriteJSON(c)
 	}
 }

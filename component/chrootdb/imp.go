@@ -10,6 +10,7 @@ package chrootdb
 import (
 	"jarmaster-go/component/chrootbundle"
 	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/installlayout"
 	"runtime"
 	"strings"
 )
@@ -135,15 +136,24 @@ func BundleName() string {
 
 // InstallPath returns the configured rootfs prefix of the component.
 func (k Kind) InstallPath() string {
-	return configutil.GetDatabaseConfig(k.Section).InstallPathOrDefault(k.DefaultPrefix)
+	return configutil.GetDatabaseConfig(k.Section).InstallPathOrDefault(k.DefaultInstallPath())
 }
+
+func (k Kind) DefaultInstallPath() string {
+	return installlayout.Path(k.DefaultPrefix, "components", k.Name)
+}
+func (k Kind) DefaultDataPath() string { return installlayout.Path(k.DefaultDataDir, "data", k.Name) }
+func (k Kind) CredentialsFile() string {
+	return installlayout.Path(k.CredentialsPath, "conf", k.Name, "credentials")
+}
+func (k Kind) ConfDir() string { return installlayout.Path(k.DefaultConfDir, "conf", k.Name, "conf") }
 
 // DataPath returns the configured persistent data directory.
 func (k Kind) DataPath() string {
 	if runtime.GOOS == "windows" && k.Name == Postgres.Name {
 		return strings.TrimSpace(configutil.GetDatabaseConfig(k.Section).DataPath)
 	}
-	return configutil.GetDatabaseConfig(k.Section).DataPathOrDefault(k.DefaultDataDir)
+	return configutil.GetDatabaseConfig(k.Section).DataPathOrDefault(k.DefaultDataPath())
 }
 
 // EffectiveServiceName returns the configured native service for a Windows
@@ -204,11 +214,11 @@ func (k Kind) installArgs(script string, options InstallOptions) []string {
 	}
 	prefix := strings.TrimSpace(options.InstallPath)
 	if prefix == "" {
-		prefix = k.DefaultPrefix
+		prefix = k.DefaultInstallPath()
 	}
 	dataDir := strings.TrimSpace(options.DataPath)
 	if dataDir == "" {
-		dataDir = k.DefaultDataDir
+		dataDir = k.DefaultDataPath()
 	}
 	args := []string{
 		script,
@@ -217,10 +227,10 @@ func (k Kind) installArgs(script string, options InstallOptions) []string {
 		"--port", port,
 		k.ListenFlag, listen,
 		"--service-name", k.ServiceName,
-		"--credentials-file", k.CredentialsPath,
+		"--credentials-file", k.CredentialsFile(),
 	}
 	if k.ConfDirFlag != "" {
-		args = append(args, k.ConfDirFlag, k.DefaultConfDir)
+		args = append(args, k.ConfDirFlag, k.ConfDir())
 	}
 	return args
 }

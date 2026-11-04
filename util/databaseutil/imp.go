@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	convertutil "jarmaster-go/util/converutil"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
 	_ "modernc.org/sqlite" // SQLite 驱动
 	"os"
@@ -47,6 +48,12 @@ func GetConnection() (*sql.DB, error) {
 		}
 
 		dbPath := dir + "/manage.db"
+		if installlayout.Root() != "" {
+			if e := os.Chmod(dir, 0700); e != nil {
+				err = e
+				return
+			}
+		}
 		db, err = sql.Open("sqlite", dbPath+"?_journal_mode=WAL&_foreign_keys=on")
 		if err != nil {
 			err = fmt.Errorf("打开数据库失败: %w", err)

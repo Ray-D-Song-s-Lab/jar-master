@@ -21,10 +21,10 @@ const credentialsPortKeySuffix = "_PORT"
 
 // ReadCredentials parses the credentials file of the component.
 func (k Kind) ReadCredentials() (Credentials, error) {
-	file, err := os.Open(k.CredentialsPath)
+	file, err := os.Open(k.CredentialsFile())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return Credentials{}, fmt.Errorf("%s 凭据文件不存在: %s", k.Label, k.CredentialsPath)
+			return Credentials{}, fmt.Errorf("%s 凭据文件不存在: %s", k.Label, k.CredentialsFile())
 		}
 		return Credentials{}, fmt.Errorf("读取 %s 凭据文件失败: %w", k.Label, err)
 	}
@@ -55,7 +55,7 @@ func (k Kind) ReadCredentials() (Credentials, error) {
 		credentials.User = k.DefaultUser
 	}
 	if credentials.User == "" || credentials.Password == "" {
-		return Credentials{}, fmt.Errorf("%s 凭据文件缺少账号或密码: %s", k.Label, k.CredentialsPath)
+		return Credentials{}, fmt.Errorf("%s 凭据文件缺少账号或密码: %s", k.Label, k.CredentialsFile())
 	}
 	return credentials, nil
 }
@@ -64,7 +64,7 @@ func (k Kind) ReadCredentials() (Credentials, error) {
 // change so that reinstalling on top of an existing data directory, which
 // requires a matching credentials file, keeps working.
 func (k Kind) WriteCredentials(credentials Credentials) error {
-	if err := os.MkdirAll(filepath.Dir(k.CredentialsPath), 0750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(k.CredentialsFile()), 0750); err != nil {
 		return fmt.Errorf("创建 %s 凭据目录失败: %w", k.Label, err)
 	}
 	var content string
@@ -74,7 +74,7 @@ func (k Kind) WriteCredentials(credentials Credentials) error {
 	content += fmt.Sprintf("%s=%s\n%s=%s\n",
 		k.CredPasswordKey, credentials.Password,
 		k.credentialsPortKey(), credentials.Port)
-	if err := os.WriteFile(k.CredentialsPath, []byte(content), 0600); err != nil {
+	if err := os.WriteFile(k.CredentialsFile(), []byte(content), 0600); err != nil {
 		return fmt.Errorf("写入 %s 凭据文件失败: %w", k.Label, err)
 	}
 	return nil

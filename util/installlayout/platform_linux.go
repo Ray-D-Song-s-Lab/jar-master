@@ -1,0 +1,247 @@
+//go:build linux
+
+package installlayout
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+)
+
+func validateRoot(root string) error {
+	if !regexp.MustCompile(`^/home/[a-zA-Z0-9_./-]+$`).MatchString(root) || filepath.Clean(root) != root {
+		return fmt.Errorf("专用安装路径只能包含 ASCII 字母、数字、点、下划线与连字符: %s", root)
+	}
+	for path := root; ; path = filepath.Dir(path) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || stat.Uid != 0 || info.Mode().Perm()&0022 != 0 || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("专用安装目录及父目录必须由 root 管理且不可被其他用户改写: %s；建议使用 /home/jarmaster，不会自动修改个人家目录权限", path)
+		}
+		if path == "/" {
+			break
+		}
+	}
+	return nil
+}
+
+func validateOwnedFile(path string, private bool) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 || (private && info.Mode().Perm()&0077 != 0) {
+		return fmt.Errorf("安装程序及布局记录必须是 root 管理的普通文件，布局记录须仅 root 可读写: %s", path)
+	}
+	return nil
+}
+
+func output(name string, args ...string) (string, error) {
+	data, err := exec.Command(name, args...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%s 执行失败: %w: %s", name, err, strings.TrimSpace(string(data)))
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+func CheckService(name, root string) error {
+	_, err := serviceInstalled(name, root)
+	return err
+}
+
+func serviceInstalled(name, root string) (bool, error) {
+	data, err := output("systemctl", "show", name+".service", "--property=LoadState,ExecStart,WorkingDirectory,ProtectHome,InaccessiblePaths,ReadOnlyPaths")
+	if err != nil {
+		return false, err
+	}
+	if err := checkServiceProperties(name, root, data); err != nil {
+		return false, err
+	}
+	return !strings.Contains("\n"+data+"\n", "\nLoadState=not-found\n"), nil
+}
+
+func checkServiceProperties(name, root, data string) error {
+	props := map[string]string{}
+	for _, line := range strings.Split(data, "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		props[key] = value
+	}
+	if props["LoadState"] == "not-found" {
+		return nil
+	}
+	if props["LoadState"] != "loaded" {
+		return fmt.Errorf("无法确认服务 %s 的安装位置: %s", name, props["LoadState"])
+	}
+	// systemctl's serialized command includes path= before argv[]. Match the
+	// executable, not an argument which might happen to contain the new root.
+	executable := regexp.MustCompile(`(?:^|[ {;])path=([^ ;}]+)`).FindStringSubmatch(props["ExecStart"])
+	if len(executable) != 2 || !strings.HasPrefix(executable[1], root+"/") {
+		return fmt.Errorf("同名服务 %s 已安装在其他位置，拒绝接管: %s", name, props["ExecStart"])
+	}
+	if protect := props["ProtectHome"]; protect != "" && protect != "no" && protect != "false" {
+		return fmt.Errorf("服务 %s 的 ProtectHome=%s 阻止 /home 安装，请检查该服务的 systemd 配置", name, protect)
+	}
+	for _, key := range []string{"InaccessiblePaths", "ReadOnlyPaths"} {
+		for _, path := range strings.Fields(props[key]) {
+			path = strings.TrimLeft(path, "-+")
+			if path == "/" || root == path || strings.HasPrefix(root, path+"/") || strings.HasPrefix(path, root+"/") {
+				return fmt.Errorf("服务 %s 的 %s=%s 限制安装目录", name, key, path)
+			}
+		}
+	}
+	return nil
+}
+
+func selinuxEnabled() (bool, error) {
+	data, err := exec.Command("getenforce").Output()
+	if err == nil {
+		value := strings.TrimSpace(string(data))
+		if value == "Disabled" {
+			return false, nil
+		}
+		if value == "Enforcing" || value == "Permissive" {
+			return true, nil
+		}
+		return false, fmt.Errorf("无法识别 SELinux 状态: %s", value)
+	}
+	if !errors.Is(err, exec.ErrNotFound) {
+		return false, fmt.Errorf("无法读取 SELinux 状态: %w", err)
+	}
+	if _, statErr := os.Stat("/sys/fs/selinux/enforce"); statErr == nil {
+		return false, fmt.Errorf("SELinux 已启用，但无法运行 getenforce: %w", err)
+	} else if !os.IsNotExist(statErr) {
+		return false, statErr
+	}
+	return false, nil
+}
+
+// Prepare is used for explicit installation, never for a periodic task.
+func Prepare(root string) error {
+	if err := validateRoot(root); err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(exe, root+"/") {
+		return fmt.Errorf("程序不在安装根目录内: %s", exe)
+	}
+	if err := validateOwnedFile(exe, false); err != nil {
+		return err
+	}
+	mount, err := output("findmnt", "--noheadings", "--output", "TARGET,SOURCE,FSTYPE,OPTIONS", "--target", root)
+	if err != nil {
+		return err
+	}
+	fields := strings.Fields(mount)
+	if len(fields) != 4 {
+		return fmt.Errorf("无法解析安装分区: %s", mount)
+	}
+	if err := checkMount(fields[2], fields[3]); err != nil {
+		return err
+	}
+	var space syscall.Statfs_t
+	if err := syscall.Statfs(root, &space); err != nil {
+		return err
+	}
+	if space.Bavail == 0 {
+		return fmt.Errorf("安装分区无可用空间: %s", root)
+	}
+	fmt.Printf("安装目录 %s；分区 %s (%s)，可用 %.2f GiB\n", root, fields[0], fields[1], float64(space.Bavail)*float64(space.Bsize)/(1<<30))
+	var rootStat, targetStat syscall.Stat_t
+	if syscall.Stat("/", &rootStat) == nil && syscall.Stat(root, &targetStat) == nil && rootStat.Dev == targetStat.Dev {
+		fmt.Println("提示：安装目录与 / 位于同一分区，使用 /home 不会增加可用容量。")
+	}
+	enabled, err := selinuxEnabled()
+	if err != nil || !enabled {
+		return err
+	}
+	for _, name := range []string{"semanage", "restorecon", "matchpathcon"} {
+		if _, err := exec.LookPath(name); err != nil {
+			return fmt.Errorf("SELinux 已启用，需要 %s；请安装 policycoreutils-python-utils（CentOS 7 为 policycoreutils-python）及 policycoreutils 后重试", name)
+		}
+	}
+	for path := filepath.Dir(root); path != "/home" && path != "/"; path = filepath.Dir(path) {
+		context, err := output("ls", "-Zd", path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(context, ":user_home_dir_t:") || strings.Contains(context, ":user_home_t:") {
+			return fmt.Errorf("父目录仍为个人家目录 SELinux 标签: %s；请使用 /home/jarmaster 等专用目录，不会修改个人家目录标签", path)
+		}
+	}
+	if err := ensureRule(regexp.QuoteMeta(root)+"(/.*)?", "usr_t"); err != nil {
+		return err
+	}
+	if err := ensureRule(regexp.QuoteMeta(exe), "bin_t"); err != nil {
+		return err
+	}
+	for _, path := range []string{root, exe} {
+		if err := Relabel(path, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkMount(fs, options string) error {
+	if fs == "nfs" || fs == "nfs4" || fs == "cifs" {
+		return fmt.Errorf("集中安装需要本地支持 SELinux 标签的文件系统，当前为 %s", fs)
+	}
+	for _, option := range strings.Split(options, ",") {
+		if option == "noexec" || option == "ro" || strings.HasPrefix(option, "context=") {
+			return fmt.Errorf("安装分区选项 %s 不支持程序及 chroot 执行；请使用可执行、可写且支持逐文件标签的分区", option)
+		}
+	}
+	return nil
+}
+
+func ensureRule(pattern, label string) error {
+	current, err := output("semanage", "fcontext", "-l", "-C")
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(current, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && fields[0] == pattern {
+			parts := strings.Split(fields[len(fields)-1], ":")
+			if len(parts) >= 3 && parts[2] == label {
+				return nil
+			}
+			return fmt.Errorf("SELinux 本地规则冲突，不会覆盖: %s", line)
+		}
+	}
+	_, err = output("semanage", "fcontext", "-a", "-t", label, pattern)
+	return err
+}
+
+func Relabel(path string, recursive bool) error {
+	enabled, err := selinuxEnabled()
+	if err != nil || !enabled {
+		return err
+	}
+	args := []string{"-F"}
+	if recursive {
+		args = append(args, "-R")
+	}
+	args = append(args, path)
+	if _, err := output("restorecon", args...); err != nil {
+		return err
+	}
+	_, err = output("matchpathcon", "-V", path)
+	return err
+}

@@ -8,6 +8,7 @@ import (
 	"jarmaster-go/db/project"
 	"jarmaster-go/util/cmdutil"
 	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/stringutil"
 	"os"
@@ -215,6 +216,13 @@ func (s *LinuxDepolyService) initDepolyServiceFile(entity *project.Project) {
 	fileContent = strings.ReplaceAll(fileContent, "[serviceName]", entity.ServiceName)
 
 	// 处理依赖服务
+	if installlayout.Root() != "" {
+		jarPath, _ := filepath.Abs(entity.JarPackagePath)
+		javaPath, err := jreinstall.ResolveJava(entity.JavaRuntime, entity.JavaHome)
+		if err == nil {
+			fileContent = strings.Replace(fileContent, "After=network.target", "After=network.target\nRequiresMountsFor="+systemdPath(jarPath)+" "+systemdPath(javaPath), 1)
+		}
+	}
 	if !stringutil.IsEmpty(entity.DependService) {
 		serviceList := strings.Split(entity.DependService, "|")
 		var depolyAfter string
@@ -237,6 +245,10 @@ func (s *LinuxDepolyService) initDepolyServiceFile(entity *project.Project) {
 	_ = fileutil.WriteFileManage(depolyServiceFilePath, fileContent)
 
 	fileutil.InitFolderPath(filepath.Join(entity.JarPackagePath, "deploylog"))
+}
+
+func systemdPath(path string) string {
+	return "\"" + strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "%", "%%", "\n", "\\n", "\r", "\\r").Replace(path) + "\""
 }
 
 // 确保 LinuxDepolyService 实现了 DepolyService 接口

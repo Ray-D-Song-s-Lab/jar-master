@@ -52,7 +52,7 @@ func wrapperPath() string {
 func wrapperArgs(target dbutil.Target, backupDir, setID string) []string {
 	args := []string{
 		"--rootfs", filepath.Join(chrootdb.Postgres.InstallPath(), "rootfs"),
-		"--credentials-file", chrootdb.Postgres.CredentialsPath,
+		"--credentials-file", chrootdb.Postgres.CredentialsFile(),
 		"--backup-dir", backupDir,
 		"--host", target.Host,
 		"--port", target.Port,

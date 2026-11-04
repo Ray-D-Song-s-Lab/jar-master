@@ -104,9 +104,9 @@ func StatusHandler(c *gin.Context) {
 		result.Add("arch", chrootdb.ArchName())
 		result.Add("installPath", kind.InstallPath())
 		result.Add("dataPath", kind.DataPath())
-		result.Add("defaultInstallPath", kind.DefaultPrefix)
-		result.Add("defaultDataPath", kind.DefaultDataDir)
-		result.Add("credentialsPath", kind.CredentialsPath)
+		result.Add("defaultInstallPath", kind.DefaultInstallPath())
+		result.Add("defaultDataPath", kind.DefaultDataPath())
+		result.Add("credentialsPath", kind.CredentialsFile())
 		result.Add("bundleVersion", manifest.BundleVersion)
 		result.Add("engineVersion", manifest.EngineVersion)
 	} else {
@@ -159,7 +159,7 @@ func CredentialsHandler(c *gin.Context) {
 	result.Add("user", credentials.User)
 	result.Add("password", credentials.Password)
 	result.Add("port", credentials.Port)
-	result.Add("credentialsPath", kind.CredentialsPath)
+	result.Add("credentialsPath", kind.CredentialsFile())
 	result.WriteJSON(c)
 }
 

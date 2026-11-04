@@ -6,10 +6,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/headless-test/lib/common.sh"
 
 PLATFORM=ubuntu
+LAYOUT=legacy
+KEEP=false
 JARMaster_BIN="${JARMaster_BIN:-$ROOT/build/jarmaster-linux-amd64}"
 
 usage() {
-  echo "usage: $0 [--platform ubuntu|centos7] [--binary PATH]" >&2
+  echo "usage: $0 [--platform ubuntu|centos7|alma9] [--binary PATH] [--layout legacy|home] [--keep]" >&2
   exit 2
 }
 
@@ -17,10 +19,13 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --platform) PLATFORM=$2; shift 2 ;;
     --binary) JARMaster_BIN=$2; shift 2 ;;
+    --layout) LAYOUT=$2; shift 2 ;;
+    --keep) KEEP=true; shift ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
 done
+[[ "$LAYOUT" == legacy || "$LAYOUT" == home ]] || usage
 
 if [[ ! "$JARMaster_BIN" = /* ]]; then
   JARMaster_BIN="$ROOT/$JARMaster_BIN"
@@ -36,6 +41,7 @@ require_command sqlite3
 export LANG=C LC_ALL=C
 
 TEST_ID="$(test_id)"
+[[ "$TEST_ID" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo 'invalid headless test id' >&2; exit 2; }
 INSTALL_DIR="/opt/jarmaster-headless-$TEST_ID"
 DB_PASSWORD='HeadlessPass1'
 : "${DEFAULT_PWD:?DEFAULT_PWD is required for the bundled RabbitMQ default password}"
@@ -54,6 +60,42 @@ MYSQL_BACKUP_DIR="/var/lib/jarmaster-mysql-backups-$TEST_ID"
 PG_DATA_ROOT="/var/lib/chroot-pg-test-$TEST_ID"
 PG_BACKUP_DIR="/var/lib/jarmaster-pg-backups-$TEST_ID"
 PG_TABLESPACE_DIR="/var/lib/jarmaster-pg-tablespace-$TEST_ID"
+REDIS_DATA="/var/lib/chroot-redis-test-$TEST_ID"
+MYSQL_DATA="/var/lib/chroot-mysql-test-$TEST_ID"
+RABBITMQ_PREFIX="/opt/chroot-rabbitmq-test-$TEST_ID"
+RABBITMQ_DATA="/var/lib/chroot-rabbitmq-test-$TEST_ID/data"
+RABBITMQ_CONF="/etc/chroot-rabbitmq-test-$TEST_ID/conf"
+RABBITMQ_LOG="/var/log/chroot-rabbitmq-test-$TEST_ID"
+REDIS_CREDENTIALS=/etc/chroot-redis/credentials
+MYSQL_CREDENTIALS=/etc/chroot-mysql/credentials
+PG_CREDENTIALS=/etc/chroot-pg/credentials
+if [[ "$LAYOUT" == home ]]; then
+  INSTALL_DIR="/home/jarmaster-headless-$TEST_ID"
+  JAR_DIR="$INSTALL_DIR/run/projects/hello"
+  REDIS_PREFIX="$INSTALL_DIR/run/components/redis"
+  MYSQL_PREFIX="$INSTALL_DIR/run/components/mysql"
+  PG_PREFIX="$INSTALL_DIR/run/components/postgres"
+  RABBITMQ_PREFIX="$INSTALL_DIR/run/components/rabbitmq"
+  NGINX_PREFIX="$INSTALL_DIR/run/components/nginx"
+  REDIS_DATA="$INSTALL_DIR/run/data/redis"
+  MYSQL_DATA="$INSTALL_DIR/run/data/mysql"
+  PG_DATA_ROOT="$INSTALL_DIR/run/data/postgres"
+  RABBITMQ_DATA="$INSTALL_DIR/run/data/rabbitmq"
+  RABBITMQ_CONF="$INSTALL_DIR/run/conf/rabbitmq/conf"
+  RABBITMQ_LOG="$INSTALL_DIR/run/logs/rabbitmq"
+  NGINX_CONF="$INSTALL_DIR/run/conf/nginx/conf.d"
+  NGINX_CERTS="$INSTALL_DIR/run/conf/nginx/certs"
+  NGINX_WWW="$INSTALL_DIR/run/data/nginx/www"
+  NGINX_LOG="$INSTALL_DIR/run/logs/nginx"
+  MYSQL_BACKUP_DIR="$INSTALL_DIR/run/backups/mysql"
+  PG_BACKUP_DIR="$INSTALL_DIR/run/backups/postgres"
+  PG_TABLESPACE_DIR="$INSTALL_DIR/run/data/postgres-tablespace"
+  REDIS_CREDENTIALS="$INSTALL_DIR/run/conf/redis/credentials"
+  MYSQL_CREDENTIALS="$INSTALL_DIR/run/conf/mysql/credentials"
+  PG_CREDENTIALS="$INSTALL_DIR/run/conf/postgres/credentials"
+fi
+# A home install must exercise empty options, not merely custom explicit paths.
+request_path() { if [[ "$LAYOUT" == legacy ]]; then printf '%s' "$1"; fi; }
 ADMIN_PASSWORD='abcd@1234'
 API_BASE='http://127.0.0.1:18555/api'
 AUTH_COOKIE="/tmp/jarmaster-headless-$TEST_ID.cookies"
@@ -61,6 +103,10 @@ AUTH_COOKIE="/tmp/jarmaster-headless-$TEST_ID.cookies"
 cleanup() {
   local exit_code=${1:-0}
   set +e
+  if [[ "$exit_code" == 0 && "$KEEP" == true ]]; then
+    echo "Kept test installation for reboot verification: $INSTALL_DIR"
+    return 0
+  fi
   if (( exit_code != 0 )); then
     echo '==> headless failure diagnostics'
     echo '--- PostgreSQL restore directory tree ---'
@@ -84,23 +130,40 @@ cleanup() {
   for svc in chroot-redis chroot-mysql chroot-pg chroot-rabbitmq chroot-nginx jarmaster-rabbitmq "$JAR_SERVICE"; do
     systemctl stop "$svc" 2>/dev/null || true
     systemctl disable "$svc" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$svc.service"
   done
+  rm -f "/etc/systemd/system/${JAR_SERVICE}start.sh" "/etc/systemd/system/${JAR_SERVICE}stop.sh"
+  systemctl daemon-reload
   umount "$PG_PREFIX/rootfs/var/lib/jarmaster-pg-tablespace-$TEST_ID" 2>/dev/null || true
   for prefix in "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX" "$NGINX_PREFIX" "${RABBITMQ_PREFIX:-}"; do
     [[ -n "$prefix" ]] || continue
     unmount_chroot_prefix "$prefix"
   done
   rm -rf "$INSTALL_DIR" "$JAR_DIR" \
-    "$REDIS_PREFIX" "/var/lib/chroot-redis-test-$TEST_ID" \
-    "$MYSQL_PREFIX" "/var/lib/chroot-mysql-test-$TEST_ID" \
-    "$PG_PREFIX" "/var/lib/chroot-pg-test-$TEST_ID" "/var/lib/jarmaster-pg-backups-$TEST_ID" \
-    "/var/lib/jarmaster-pg-tablespace-$TEST_ID" \
+    "$REDIS_PREFIX" "$REDIS_DATA" \
+    "$MYSQL_PREFIX" "$MYSQL_DATA" \
+    "$PG_PREFIX" "$PG_DATA_ROOT" "$PG_BACKUP_DIR" \
+    "$PG_TABLESPACE_DIR" \
     "$NGINX_PREFIX" "$NGINX_CONF" "$NGINX_CERTS" "$NGINX_WWW" "$NGINX_LOG" \
-    "$RABBITMQ_PREFIX" "/var/lib/chroot-rabbitmq-test-$TEST_ID" "/etc/chroot-rabbitmq-test-$TEST_ID" "/var/log/chroot-rabbitmq-test-$TEST_ID" \
+    "$RABBITMQ_PREFIX" "$RABBITMQ_DATA" "$RABBITMQ_CONF" "$RABBITMQ_LOG" \
     "$MYSQL_BACKUP_DIR"
   rm -f "$AUTH_COOKIE"
+  if [[ "$LAYOUT" == home ]] && command -v semanage >/dev/null 2>&1; then
+    local rules pattern remainder
+    rules="$(semanage fcontext -l -C 2>/dev/null || true)"
+    while read -r pattern remainder; do
+      [[ "$pattern" != "$INSTALL_DIR"* ]] || semanage fcontext -d "$pattern" || true
+    done <<< "$rules"
+  fi
   return "$exit_code"
 }
+# Only run on an isolated test machine; never stop a pre-existing installation.
+for service in jarmaster chroot-redis chroot-mysql chroot-pg chroot-rabbitmq chroot-nginx jarmaster-rabbitmq; do
+  [[ "$(systemctl show "$service.service" --property=LoadState | sed -n 's/^LoadState=//p')" == not-found ]] || {
+    echo "Refusing to replace existing service: $service" >&2
+    exit 1
+  }
+done
 trap 'exit_code=$?; cleanup "$exit_code"; exit "$exit_code"' EXIT
 
 if [[ ! -f "$HELLO_JAR" ]]; then
@@ -165,13 +228,13 @@ api_expect_ok 'postgres/backup/config/save' '{"enabled":false}' >/dev/null
 REDIS_PORT="$(random_port)"
 run_step "install redis" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install redis \
-    --install-path '$REDIS_PREFIX' \
-    --data-path '/var/lib/chroot-redis-test-$TEST_ID' \
+    --install-path '$(request_path "$REDIS_PREFIX")' \
+    --data-path '$(request_path "$REDIS_DATA")' \
     --port '$REDIS_PORT' \
     --listen '127.0.0.1' \
     --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-redis
-source /etc/chroot-redis/credentials
+source "$REDIS_CREDENTIALS"
 REDIS_CLI=(chroot "$REDIS_PREFIX/rootfs" /usr/bin/redis-cli -h 127.0.0.1 -p "$REDIS_PORT")
 echo '==> verify redis rejects unauthenticated writes'
 REDIS_UNAUTH="$("${REDIS_CLI[@]}" SET headless-redis unauthorized 2>&1 || true)"
@@ -179,7 +242,7 @@ grep -q 'NOAUTH' <<<"$REDIS_UNAUTH"
 echo '==> verify redis authenticated read/write'
 "${REDIS_CLI[@]}" -a "$REDIS_PASSWORD" --no-auth-warning SET headless-redis persisted | grep -Fx OK
 "${REDIS_CLI[@]}" -a "$REDIS_PASSWORD" --no-auth-warning GET headless-redis | grep -Fx persisted
-[[ -d "/var/lib/chroot-redis-test-$TEST_ID/appendonlydir" ]] || { echo 'Redis AOF is not enabled' >&2; exit 1; }
+[[ -d "$REDIS_DATA/appendonlydir" ]] || { echo 'Redis AOF is not enabled' >&2; exit 1; }
 echo '==> verify redis restart persistence'
 systemctl restart chroot-redis
 REDIS_RESTORED=false
@@ -194,13 +257,12 @@ done
 
 RABBITMQ_PORT="$(random_port)"
 RABBITMQ_MGMT_PORT="$(random_port)"
-RABBITMQ_PREFIX="/opt/chroot-rabbitmq-test-$TEST_ID"
 run_step "install rabbitmq" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install rabbitmq \
-    --install-path '$RABBITMQ_PREFIX' \
-    --data-path '/var/lib/chroot-rabbitmq-test-$TEST_ID/data' \
-    --conf-path '/etc/chroot-rabbitmq-test-$TEST_ID/conf' \
-    --log-path '/var/log/chroot-rabbitmq-test-$TEST_ID' \
+    --install-path '$(request_path "$RABBITMQ_PREFIX")' \
+    --data-path '$(request_path "$RABBITMQ_DATA")' \
+    --conf-path '$(request_path "$RABBITMQ_CONF")' \
+    --log-path '$(request_path "$RABBITMQ_LOG")' \
     --port '$RABBITMQ_PORT' \
     --management-port '$RABBITMQ_MGMT_PORT' \
     --bind-address '127.0.0.1'"
@@ -208,7 +270,7 @@ echo '==> verify rabbitmq service is active'
 systemctl is-active --quiet chroot-rabbitmq
 echo '==> verify rabbitmq AMQP listener'
 ss -ltn | grep ":$RABBITMQ_PORT" >/dev/null || { dump_service chroot-rabbitmq; exit 1; }
-source "/etc/chroot-rabbitmq-test-$TEST_ID/credentials"
+source "$(dirname "$RABBITMQ_CONF")/credentials"
 [[ "$RABBITMQ_USER" == 'admin' ]] || { echo "unexpected RabbitMQ user: $RABBITMQ_USER" >&2; exit 1; }
 [[ "$RABBITMQ_PASSWORD" == "$DEFAULT_PWD" ]] || { echo 'RabbitMQ password did not use DEFAULT_PWD' >&2; exit 1; }
 echo '==> verify rabbitmq management API'
@@ -240,14 +302,14 @@ done
 MYSQL_PORT="$(random_port)"
 run_step "install mysql" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install mysql \
-    --install-path '$MYSQL_PREFIX' \
-    --data-path '/var/lib/chroot-mysql-test-$TEST_ID' \
+    --install-path '$(request_path "$MYSQL_PREFIX")' \
+    --data-path '$(request_path "$MYSQL_DATA")' \
     --port '$MYSQL_PORT' \
     --listen '127.0.0.1' \
     --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-mysql
 # shellcheck disable=SC1091
-source /etc/chroot-mysql/credentials
+source "$MYSQL_CREDENTIALS"
 MYSQL_PWD="$MYSQL_PASSWORD" chroot "$MYSQL_PREFIX/rootfs" /usr/bin/mysql \
   --protocol=TCP -h 127.0.0.1 -P "$MYSQL_PORT" -u "${MYSQL_USER:-root}" -e 'SELECT 1'
 
@@ -351,14 +413,14 @@ api_expect_ok 'mysql/backup/delete' "$(jq -nc --arg set_id "$LOGICAL_SET_ID" '{s
 PG_PORT="$(random_port)"
 run_step "install postgres" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install postgres \
-    --install-path '$PG_PREFIX' \
-    --data-path '$PG_DATA_ROOT' \
+    --install-path '$(request_path "$PG_PREFIX")' \
+    --data-path '$(request_path "$PG_DATA_ROOT")' \
     --port '$PG_PORT' \
     --listen '127.0.0.1' \
     --password '$DB_PASSWORD'"
 systemctl is-active --quiet chroot-pg
 # shellcheck disable=SC1091
-source /etc/chroot-pg/credentials
+source "$PG_CREDENTIALS"
 PG_BIN='/usr/lib/postgresql/17/bin'
 PGPASSWORD="$POSTGRES_PASSWORD" chroot "$PG_PREFIX/rootfs" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U postgres
 
@@ -562,11 +624,11 @@ curl -sf "http://127.0.0.1:$DEPLOY_PORT/" | grep -Fx ok
 NGINX_PORT="$(random_port)"
 run_step "install nginx" \
   bash -c "cd '$INSTALL_DIR' && ./jarmaster install nginx \
-    --install-path '$NGINX_PREFIX' \
-    --conf-dir '$NGINX_CONF' \
-    --certs-dir '$NGINX_CERTS' \
-    --www-dir '$NGINX_WWW' \
-    --log-dir '$NGINX_LOG' \
+    --install-path '$(request_path "$NGINX_PREFIX")' \
+    --conf-dir '$(request_path "$NGINX_CONF")' \
+    --certs-dir '$(request_path "$NGINX_CERTS")' \
+    --www-dir '$(request_path "$NGINX_WWW")' \
+    --log-dir '$(request_path "$NGINX_LOG")' \
     --port '$NGINX_PORT'"
 echo '==> verify nginx service, configuration, static site, and reverse proxy'
 systemctl is-active --quiet chroot-nginx

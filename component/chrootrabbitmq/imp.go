@@ -5,6 +5,8 @@ import (
 	"bufio"
 	"fmt"
 	"jarmaster-go/component/chrootbundle"
+	"jarmaster-go/util/configutil"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/pathutil"
 	"net"
 	"os"
@@ -37,7 +39,16 @@ func ArchName() string     { return chrootbundle.ArchName() }
 func TargetName() string   { return chrootbundle.TargetName() }
 func PlatformName() string { return chrootbundle.PlatformName() }
 func IsInstalled(path string) bool {
-	return Bundle.RootfsInstalled(resolve(path, DefaultPrefix), "usr/sbin/rabbitmq-server")
+	return Bundle.RootfsInstalled(resolve(path, Defaults().InstallPath), "usr/sbin/rabbitmq-server")
+}
+
+func Defaults() Options {
+	return Options{
+		InstallPath: installlayout.Path(DefaultPrefix, "components", "rabbitmq"),
+		DataPath:    installlayout.Path(DefaultDataDir, "data", "rabbitmq"),
+		ConfPath:    installlayout.Path(DefaultConfDir, "conf", "rabbitmq", "conf"),
+		LogPath:     installlayout.Path(DefaultLogDir, "logs", "rabbitmq"),
+	}
 }
 func ServiceActive() bool                          { return Bundle.ServiceActive() }
 func ControlService(action string) (string, error) { return Bundle.ControlService(action) }
@@ -50,7 +61,8 @@ func resolve(value, fallback string) string {
 }
 
 func ResolveOptions(input Options) (Options, error) {
-	o := Options{InstallPath: resolve(input.InstallPath, DefaultPrefix), DataPath: resolve(input.DataPath, DefaultDataDir), ConfPath: resolve(input.ConfPath, DefaultConfDir), LogPath: resolve(input.LogPath, DefaultLogDir), Port: resolve(input.Port, DefaultPort), ManagementPort: resolve(input.ManagementPort, DefaultManagementPort), BindAddress: resolve(input.BindAddress, DefaultBindAddress), Password: input.Password}
+	d := Defaults()
+	o := Options{InstallPath: resolve(input.InstallPath, d.InstallPath), DataPath: resolve(input.DataPath, d.DataPath), ConfPath: resolve(input.ConfPath, d.ConfPath), LogPath: resolve(input.LogPath, d.LogPath), Port: resolve(input.Port, DefaultPort), ManagementPort: resolve(input.ManagementPort, DefaultManagementPort), BindAddress: resolve(input.BindAddress, DefaultBindAddress), Password: input.Password}
 	var err error
 	if o.InstallPath, err = pathutil.ValidateInstallPath("RabbitMQ ", o.InstallPath); err != nil {
 		return o, err
@@ -119,7 +131,7 @@ func Install(input Options, emit func(string)) (Result, error) {
 }
 
 func ReadCredentials() (Credentials, error) {
-	return ReadCredentialsForConf(DefaultConfDir)
+	return readCredentials(CredentialsFile())
 }
 
 func ReadCredentialsForConf(confPath string) (Credentials, error) {
@@ -130,7 +142,7 @@ func ReadCredentialsForConf(confPath string) (Credentials, error) {
 // directory. This prevents one custom instance from reusing the default
 // instance's credentials and skipping its first-boot user initialization.
 func CredentialsPathForConf(confPath string) string {
-	confPath = resolve(confPath, DefaultConfDir)
+	confPath = resolve(confPath, Defaults().ConfPath)
 	if confPath == DefaultConfDir {
 		return CredentialsPath
 	}
@@ -174,13 +186,15 @@ func readCredentials(path string) (Credentials, error) {
 	return c, nil
 }
 
-func CredentialsFile() string         { return CredentialsPath }
-func RootfsPath(prefix string) string { return filepath.Join(resolve(prefix, DefaultPrefix), "rootfs") }
+func CredentialsFile() string { return CredentialsPathForConf(configutil.GetRabbitMQConfig().ConfPath) }
+func RootfsPath(prefix string) string {
+	return filepath.Join(resolve(prefix, Defaults().InstallPath), "rootfs")
+}
 
 // DelayedPluginEnabled reports the enabled_plugins file bind-mounted into the
 // chroot. The headless test separately verifies the capability through API.
 func DelayedPluginEnabled(confPath string) bool {
-	data, err := os.ReadFile(filepath.Join(resolve(confPath, DefaultConfDir), "enabled_plugins"))
+	data, err := os.ReadFile(filepath.Join(resolve(confPath, Defaults().ConfPath), "enabled_plugins"))
 	return err == nil && strings.Contains(string(data), "rabbitmq_delayed_message_exchange")
 }
 

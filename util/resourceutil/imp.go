@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"jarmaster-go/util/fileutil"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
 )
 
@@ -109,7 +110,11 @@ func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string, preserveCustomYml
 	// 还原用户修改的 application-custom.yml
 	if len(customYmlData) > 0 {
 		customYmlPath := filepath.Join(dstRoot, "application-custom.yml")
-		if err := os.WriteFile(customYmlPath, customYmlData, 0644); err != nil {
+		mode := os.FileMode(0644)
+		if installlayout.Root() != "" {
+			mode = 0600
+		}
+		if err := os.WriteFile(customYmlPath, customYmlData, mode); err != nil {
 			logutil.Error("Failed to restore application-custom.yml: %v", err)
 		} else {
 			logutil.Info("Restored user-modified application-custom.yml")

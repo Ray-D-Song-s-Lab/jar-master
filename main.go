@@ -22,6 +22,7 @@ import (
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/databaseutil"
 	"jarmaster-go/util/enviromentutil"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/loglistenerutil"
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/privilegeutil"
@@ -58,7 +59,6 @@ func main() {
 	if autoInit {
 		commandArgs = []string{"init", "--windows-auto-init"}
 	}
-
 	if relaunched, err := privilegeutil.RelaunchElevatedForServiceCommand(commandArgs); err != nil {
 		if autoInit {
 			cli.ShowAutoInitResult(false, err.Error())
@@ -67,6 +67,11 @@ func main() {
 		os.Exit(1)
 	} else if relaunched {
 		return
+	}
+	createLayout := runtime.GOOS == "linux" && len(commandArgs) > 0 && (commandArgs[0] == "init" || commandArgs[0] == "install")
+	if err := installlayout.Initialize(absWorkDir, createLayout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	if autoInit {
 		upgraded, upgradeErr := updater.RunInteractiveUpgrade()
@@ -89,6 +94,9 @@ func main() {
 	}
 	if runtime.GOOS == "linux" {
 		svcConfig.UserName = "root"
+		if installlayout.Root() != "" {
+			svcConfig.Dependencies = append(svcConfig.Dependencies, "RequiresMountsFor="+installlayout.Root())
+		}
 	}
 
 	prg := svc.NewProgram(absWorkDir, func() *gin.Engine {

@@ -3,6 +3,7 @@ package configutil
 import (
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
 	"net"
 	"os"
@@ -419,6 +420,11 @@ func Init() {
 	if customConfig == nil {
 		customConfig = defaultConfig
 	}
+	if installlayout.Root() != "" {
+		if err := os.Chmod(customConfigPath, 0600); err != nil {
+			panic(fmt.Errorf("保护含凭据的配置文件失败: %w", err))
+		}
+	}
 }
 
 // loadConfig reads and parses a YAML config file, returning the parsed config
@@ -769,7 +775,7 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(customConfigPath, dataBytes, 0644); err != nil {
+	if err := os.WriteFile(customConfigPath, dataBytes, configFileMode()); err != nil {
 		return err
 	}
 	// Update modTime to match the freshly written file, so subsequent reads
@@ -1076,5 +1082,12 @@ func copyFile(src, dst string) {
 	if err != nil {
 		return
 	}
-	os.WriteFile(dst, data, 0644)
+	os.WriteFile(dst, data, configFileMode())
+}
+
+func configFileMode() os.FileMode {
+	if installlayout.Root() != "" {
+		return 0600
+	}
+	return 0644
 }

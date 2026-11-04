@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"jarmaster-go/util/installlayout"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -100,6 +101,9 @@ func installVersion(version string) error {
 	}
 	if err := os.Rename(root, destination); err != nil {
 		return err
+	}
+	if installlayout.Root() != "" {
+		return installlayout.Relabel(destination, true)
 	}
 	return nil
 }

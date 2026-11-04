@@ -41,7 +41,7 @@ var Kind = chrootdb.Kind{
 
 // ConfPath returns the redis.conf the bundle bind mounts into the rootfs.
 func ConfPath() string {
-	return filepath.Join(Kind.DefaultConfDir, "redis.conf")
+	return filepath.Join(Kind.ConfDir(), "redis.conf")
 }
 
 // ValidatePassword rejects passwords the bundle cannot carry. The value ends up

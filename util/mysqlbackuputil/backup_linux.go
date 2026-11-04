@@ -53,7 +53,7 @@ func pxbCommonArgs(target dbutil.Target, setRoot string) []string {
 	return []string{
 		"--rootfs", filepath.Join(chrootdb.MySQL.InstallPath(), "rootfs"),
 		"--data-dir", chrootdb.MySQL.DataPath(),
-		"--credentials-file", chrootdb.MySQL.CredentialsPath,
+		"--credentials-file", chrootdb.MySQL.CredentialsFile(),
 		"--backup-dir", setRoot,
 		"--host", target.Host,
 		"--port", target.Port,

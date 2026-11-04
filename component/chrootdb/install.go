@@ -40,10 +40,10 @@ func (k Kind) Install(options InstallOptions, onProgress func(string)) (Result, 
 // that paths edited straight into the YAML are checked too.
 func (k Kind) resolveOptions(options InstallOptions) (InstallOptions, error) {
 	if options.InstallPath == "" {
-		options.InstallPath = k.DefaultPrefix
+		options.InstallPath = k.DefaultInstallPath()
 	}
 	if options.DataPath == "" {
-		options.DataPath = k.DefaultDataDir
+		options.DataPath = k.DefaultDataPath()
 	}
 	if options.Port == "" {
 		options.Port = k.DefaultPort
