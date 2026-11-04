@@ -193,20 +193,22 @@ func main() {
 func initHeadlessRuntimeResources() error {
 	resourcesPath := filepath.Join("run", "resources")
 	if runtime.GOOS == "windows" {
-		if missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS); len(missing) == 0 {
+		missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS)
+		if len(missing) == 0 {
 			logutil.Info("Headless command: reuse existing runtime resources, skip overwrite: %s", resourcesPath)
 			configutil.Init()
 			return nil
-		} else {
-			logutil.Info("Headless command: runtime resources incomplete, initialize: %s missing=%v", resourcesPath, missing)
 		}
+		logutil.Info("Headless command: runtime resources incomplete, refresh without wiping locked files: %s missing=%v", resourcesPath, missing)
+		resourceutil.RefreshRuntimeResources(embeddedResources, embeddedResourcesRoot)
+		if missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS); len(missing) != 0 {
+			configutil.Init()
+			return fmt.Errorf("运行时资源缺少安装包: %s", strings.Join(missing, ", "))
+		}
+		configutil.Init()
+		return nil
 	}
 	resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
-	if runtime.GOOS == "windows" {
-		if missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS); len(missing) != 0 {
-			logutil.Error("Headless command: embedded runtime resources still missing after initialize: %v", missing)
-		}
-	}
 	configutil.Init()
 	return nil
 }

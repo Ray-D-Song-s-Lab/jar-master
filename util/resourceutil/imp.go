@@ -23,7 +23,7 @@ func InitResource(resourcesFS embed.FS, embeddedResourcesRoot string, webappFS e
 			logutil.Info("CopyFolder resources → run/resources success (dev mode)")
 		}
 	} else {
-		extractEmbeddedDir(resourcesFS, embeddedResourcesRoot, "run/resources", true)
+		extractEmbeddedDir(resourcesFS, embeddedResourcesRoot, "run/resources", true, true)
 	}
 
 	// React 前端（web/dist → run/webapp）
@@ -36,9 +36,15 @@ func InitResource(resourcesFS embed.FS, embeddedResourcesRoot string, webappFS e
 			logutil.Info("CopyFolder %s → %s success (dev mode)", webDistSrc, webappDst)
 		}
 	} else {
-		extractEmbeddedDir(webappFS, webDistSrc, webappDst, false)
+		extractEmbeddedDir(webappFS, webDistSrc, webappDst, false, true)
 	}
 	ensureStaticDeployDir(webappDst)
+}
+
+// RefreshRuntimeResources copies missing embedded resource files into
+// run/resources without deleting files that are already in use.
+func RefreshRuntimeResources(resourcesFS embed.FS, embeddedResourcesRoot string) {
+	extractEmbeddedDir(resourcesFS, embeddedResourcesRoot, "run/resources", true, false)
 }
 
 // ensureStaticDeployDir 保证静态部署目录存在（用户上传的独立站点）。
@@ -55,10 +61,11 @@ func dirExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// extractEmbeddedDir 将 embed.FS 中 srcRoot 目录完整解压到 dstRoot。
-// 每次调用都是全新覆盖：先 RemoveAll 清空目标，再逐文件写入。
-// 特殊处理：保留用户修改的 application-custom.yml，解压前后做备份恢复。
-func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string, preserveCustomYml bool) {
+// extractEmbeddedDir unpacks embed.FS srcRoot into dstRoot.
+// When clean is true it first RemoveAll's the destination. Individual write
+// failures are logged and skipped so a locked Windows file cannot abort the
+// rest of the extract.
+func extractEmbeddedDir(efs fs.FS, srcRoot, dstRoot string, preserveCustomYml, clean bool) {
 	// 保存用户修改的 application-custom.yml
 	var customYmlData []byte
 	if preserveCustomYml {
@@ -69,11 +76,13 @@ func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string, preserveCustomYml
 		}
 	}
 
-	// 清理旧目录，保证全新覆盖
-	if err := os.RemoveAll(dstRoot); err != nil {
-		logutil.Error("Failed to clean %s: %v", dstRoot, err)
+	if clean {
+		if err := os.RemoveAll(dstRoot); err != nil {
+			logutil.Error("Failed to clean %s: %v", dstRoot, err)
+		}
 	}
 
+	var writeErr error
 	err := fs.WalkDir(efs, srcRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -99,12 +108,26 @@ func extractEmbeddedDir(efs embed.FS, srcRoot, dstRoot string, preserveCustomYml
 			return os.MkdirAll(targetPath, 0755)
 		}
 
-		data, err := efs.ReadFile(path)
+		if strings.HasSuffix(relPath, ".zip") || strings.HasSuffix(relPath, ".tar.gz") {
+			logutil.Info("extract %s", relPath)
+		}
+
+		data, err := fs.ReadFile(efs, path)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(targetPath, data, 0644)
+		if err := os.WriteFile(targetPath, data, 0644); err != nil {
+			logutil.Error("Failed to extract %s: %v", targetPath, err)
+			if writeErr == nil {
+				writeErr = err
+			}
+			return nil
+		}
+		return nil
 	})
+	if err == nil {
+		err = writeErr
+	}
 
 	// 还原用户修改的 application-custom.yml
 	if len(customYmlData) > 0 {
