@@ -192,22 +192,52 @@ func main() {
 
 func initHeadlessRuntimeResources() error {
 	resourcesPath := filepath.Join("run", "resources")
-	if runtime.GOOS == "windows" && headlessResourcesReady(resourcesPath) {
-		logutil.Info("Headless command: reuse existing runtime resources, skip overwrite: %s", resourcesPath)
-		configutil.Init()
-		return nil
-	}
 	if runtime.GOOS == "windows" {
-		logutil.Info("Headless command: runtime resources are missing, initialize: %s", resourcesPath)
+		if missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS); len(missing) == 0 {
+			logutil.Info("Headless command: reuse existing runtime resources, skip overwrite: %s", resourcesPath)
+			configutil.Init()
+			return nil
+		} else {
+			logutil.Info("Headless command: runtime resources incomplete, initialize: %s missing=%v", resourcesPath, missing)
+		}
 	}
 	resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
+	if runtime.GOOS == "windows" {
+		if missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS); len(missing) != 0 {
+			logutil.Error("Headless command: embedded runtime resources still missing after initialize: %v", missing)
+		}
+	}
 	configutil.Init()
 	return nil
 }
 
-func headlessResourcesReady(path string) bool {
+func windowsHeadlessBundleRelPaths() []string {
+	return []string{
+		filepath.Join("redis", "windows-amd64.zip"),
+		filepath.Join("rabbitmq", "windows-amd64.zip"),
+	}
+}
+
+func missingHeadlessResourceFiles(path, goos string) []string {
 	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
+	if err != nil || !info.IsDir() {
+		return []string{path}
+	}
+	if goos != "windows" {
+		return nil
+	}
+	var missing []string
+	for _, rel := range windowsHeadlessBundleRelPaths() {
+		file := filepath.Join(path, rel)
+		if _, err := os.Stat(file); err != nil {
+			missing = append(missing, file)
+		}
+	}
+	return missing
+}
+
+func headlessResourcesReady(path string) bool {
+	return len(missingHeadlessResourceFiles(path, runtime.GOOS)) == 0
 }
 
 // initApp 执行所有应用初始化。
