@@ -145,6 +145,9 @@ func main() {
 	if len(commandArgs) > 0 {
 		action := commandArgs[0]
 		if action == "init" || action == "install" {
+			if warning := privilegeutil.LinuxInstallDirWarning(); warning != "" {
+				fmt.Fprintln(os.Stderr, warning)
+			}
 			if pathErr := privilegeutil.ValidateServiceInstallPath(); pathErr != nil {
 				if autoInit {
 					cli.ShowAutoInitResult(false, pathErr.Error())
@@ -154,6 +157,13 @@ func main() {
 			}
 		}
 		if action == "init" {
+			if diskErr := cli.ConfirmRootDiskSpace(); diskErr != nil {
+				if autoInit {
+					cli.ShowAutoInitResult(false, diskErr.Error())
+				}
+				fmt.Fprintln(os.Stderr, diskErr)
+				os.Exit(1)
+			}
 			address, initErr := cli.RunInit(s, func() error {
 				resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 				message, err := jreinstall.Install()
@@ -191,6 +201,10 @@ func main() {
 		return
 	}
 
+	if service.Interactive() {
+		fmt.Fprintln(os.Stderr, cli.DirectRunWarning())
+	}
+
 	if err := privilegeutil.RequireLinuxRoot(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
@@ -206,22 +220,54 @@ func main() {
 
 func initHeadlessRuntimeResources() error {
 	resourcesPath := filepath.Join("run", "resources")
-	if runtime.GOOS == "windows" && headlessResourcesReady(resourcesPath) {
-		logutil.Info("Headless command: reuse existing runtime resources, skip overwrite: %s", resourcesPath)
+	if runtime.GOOS == "windows" {
+		missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS)
+		if len(missing) == 0 {
+			logutil.Info("Headless command: reuse existing runtime resources, skip overwrite: %s", resourcesPath)
+			configutil.Init()
+			return nil
+		}
+		logutil.Info("Headless command: runtime resources incomplete, refresh without wiping locked files: %s missing=%v", resourcesPath, missing)
+		resourceutil.RefreshRuntimeResources(embeddedResources, embeddedResourcesRoot)
+		if missing := missingHeadlessResourceFiles(resourcesPath, runtime.GOOS); len(missing) != 0 {
+			configutil.Init()
+			return fmt.Errorf("运行时资源缺少安装包: %s", strings.Join(missing, ", "))
+		}
 		configutil.Init()
 		return nil
-	}
-	if runtime.GOOS == "windows" {
-		logutil.Info("Headless command: runtime resources are missing, initialize: %s", resourcesPath)
 	}
 	resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
 	configutil.Init()
 	return nil
 }
 
-func headlessResourcesReady(path string) bool {
+func windowsHeadlessBundleRelPaths() []string {
+	return []string{
+		filepath.Join("redis", "windows-amd64.zip"),
+		filepath.Join("rabbitmq", "windows-amd64.zip"),
+	}
+}
+
+func missingHeadlessResourceFiles(path, goos string) []string {
 	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
+	if err != nil || !info.IsDir() {
+		return []string{path}
+	}
+	if goos != "windows" {
+		return nil
+	}
+	var missing []string
+	for _, rel := range windowsHeadlessBundleRelPaths() {
+		file := filepath.Join(path, rel)
+		if _, err := os.Stat(file); err != nil {
+			missing = append(missing, file)
+		}
+	}
+	return missing
+}
+
+func headlessResourcesReady(path string) bool {
+	return len(missingHeadlessResourceFiles(path, runtime.GOOS)) == 0
 }
 
 // initApp 执行所有应用初始化。

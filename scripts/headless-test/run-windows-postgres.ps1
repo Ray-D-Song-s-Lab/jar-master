@@ -70,9 +70,16 @@ function Require-Admin {
 
 function Invoke-Api([string]$Path, [hashtable]$Body = @{}) {
   $json = $Body | ConvertTo-Json -Compress -Depth 20
-  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body $json
-  if ($response.code -ne 0) { throw "API $Path failed: $($response.msg)" }
-  return $response
+  $deadline = (Get-Date).AddMinutes(2)
+  while ($true) {
+    $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body $json
+    if ($response.code -eq 0) { return $response }
+    if ("$($response.msg)" -like '*正在运行*' -and (Get-Date) -lt $deadline) {
+      Start-Sleep -Seconds 2
+      continue
+    }
+    throw "API $Path failed: $($response.msg)"
+  }
 }
 
 function Invoke-ApiError([string]$Path, [hashtable]$Body = @{}) {
