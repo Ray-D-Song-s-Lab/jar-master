@@ -51,7 +51,7 @@ cd /home/jarmaster
 sudo ./jarmaster migrate cleanup --confirm-delete
 ```
 
-迁移验收在可销毁的虚拟机上执行 `sudo -E bash scripts/headless-test/run-linux.sh --layout migration --platform ubuntu --keep`。AlmaLinux 9 使用 `--platform alma9` 且保持 SELinux Enforcing。Actions 的 `migration` 输入使用 `jarmaster-ubuntu2404-migration` 和 `jarmaster-alma9-selinux` Runner。测试保留目标实例以便重启验证，完成后销毁测试虚拟机。
+迁移验收在可销毁的虚拟机上执行 `sudo -E bash scripts/headless-test/run-linux.sh --layout migration --platform ubuntu --keep`。AlmaLinux 9 使用 `--platform alma9` 且保持 SELinux Enforcing。Actions 的 `migration` 输入在 GitHub 托管的 Ubuntu Runner 上执行，`selinux_migration` 输入使用 `jarmaster-alma9-selinux` Runner。使用 `--keep` 可保留目标实例进行重启验证，完成后销毁测试虚拟机。
 
 ## 权限、重装与卸载
 

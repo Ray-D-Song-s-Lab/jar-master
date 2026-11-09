@@ -8,7 +8,11 @@ on:
         type: boolean
         default: false
       migration:
-        description: Verify migration on disposable Ubuntu and AlmaLinux runners with a separate /home
+        description: Verify migration on GitHub-hosted Ubuntu with a separate /home
+        type: boolean
+        default: false
+      selinux_migration:
+        description: Verify migration on a dedicated AlmaLinux 9 SELinux runner
         type: boolean
         default: false
 
@@ -55,40 +59,57 @@ jobs:
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform alma9 --layout home --binary build/jarmaster-linux-amd64
 
   headless-linux-migration:
-    name: Migrate legacy installation on ${{ matrix.platform }}
+    name: Migrate legacy installation on Ubuntu
     if: ${{ inputs.migration }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu
-            runner: jarmaster-ubuntu2404-migration
-          - platform: alma9
-            runner: jarmaster-alma9-selinux
-    runs-on: [self-hosted, linux, x64, '${{ matrix.runner }}']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare-headless-linux
+      - name: Mount a separate home filesystem
+        run: |
+          sudo bash -eu <<'EOF'
+          cd /
+          install -d /mnt/jarmaster-original-home
+          mount --bind /home /mnt/jarmaster-original-home
+          truncate -s 12G /var/tmp/jarmaster-home.img
+          mkfs.ext4 -q -F /var/tmp/jarmaster-home.img
+          printf '%s\n' '/var/tmp/jarmaster-home.img /home ext4 loop,defaults 0 0' >> /etc/fstab
+          systemctl daemon-reload
+          mount /home
+          for existing_home in /mnt/jarmaster-original-home/*; do
+            [ -d "$existing_home" ] || continue
+            mount --bind "$existing_home" "/home/${existing_home##*/}" --mkdir
+          done
+          test "$(findmnt -n -o TARGET -T /home)" = /home
+          test "$(stat -c %d /home)" != "$(stat -c %d /)"
+          EOF
+      - name: Migrate and restore the original backup chains
+        run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --layout migration --binary build/jarmaster-linux-amd64
+
+  headless-linux-selinux-migration:
+    name: Migrate legacy installation on AlmaLinux 9 with SELinux Enforcing
+    if: ${{ inputs.selinux_migration }}
+    runs-on: [self-hosted, linux, x64, jarmaster-alma9-selinux]
     timeout-minutes: 120
     env:
       DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}
     steps:
       - uses: actions/checkout@v4
       - name: Check migration test environment
-        env:
-          MIGRATION_PLATFORM: ${{ matrix.platform }}
         run: |
           test "$(findmnt -n -o TARGET -T /home)" = /home
           test "$(stat -c %d /home)" != "$(stat -c %d /)"
           command -v rsync
           command -v jq
           command -v sqlite3
-          if [ "$MIGRATION_PLATFORM" = alma9 ]; then
-            test "$(getenforce)" = Enforcing
-            command -v semanage
-          fi
+          test "$(getenforce)" = Enforcing
+          command -v semanage
       - uses: ./.github/actions/prepare-headless-linux
       - name: Migrate and restore the original backup chains
-        env:
-          MIGRATION_PLATFORM: ${{ matrix.platform }}
-        run: sudo -E bash scripts/headless-test/run-linux.sh --platform "$MIGRATION_PLATFORM" --layout migration --binary build/jarmaster-linux-amd64 --keep
+        run: sudo -E bash scripts/headless-test/run-linux.sh --platform alma9 --layout migration --binary build/jarmaster-linux-amd64 --keep
 
   headless-linux-centos7:
     name: Headless test on CentOS 7.6 (temporarily skipped)
