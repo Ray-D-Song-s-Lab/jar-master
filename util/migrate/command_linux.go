@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -21,6 +24,7 @@ import (
 
 const stateDir = "/var/lib/jarmaster-migration"
 const stateFile = stateDir + "/transaction.json"
+const defaultTarget = "/home/jarmaster"
 
 const (
 	applying   = "applying"
@@ -36,16 +40,20 @@ type transaction struct {
 	TargetDevice, TargetInode uint64
 	TargetExisted             bool
 	Labels                    []labelRule
+	allowCallerCWD            bool
 }
 
-const usage = "用法: jarmaster migrate plan|apply --target /home/jarmaster [--confirm-downtime]，或 status|commit|rollback|cleanup [--confirm-delete]"
+const usage = "用法: jarmaster migrate，或 jarmaster migrate plan|apply --target /home/jarmaster [--confirm-downtime]，或 jarmaster migrate status|commit|rollback|cleanup [--confirm-delete]"
 
 func Run(args []string) error {
-	if len(args) == 0 {
-		return errors.New(usage)
-	}
 	if os.Geteuid() != 0 {
 		return errors.New("请以 root 身份执行 jarmaster migrate")
+	}
+	if len(args) == 0 {
+		return execMigrationRunner()
+	}
+	if len(args) == 1 && args[0] == migrationRunnerArg {
+		return runAutomaticMigration()
 	}
 	command := args[0]
 	flags := flag.NewFlagSet("migrate "+command, flag.ContinueOnError)
@@ -53,7 +61,7 @@ func Run(args []string) error {
 	var confirmed bool
 	switch command {
 	case "plan", "apply":
-		flags.StringVar(&target, "target", "/home/jarmaster", "迁移目标")
+		flags.StringVar(&target, "target", defaultTarget, "迁移目标")
 		if command == "apply" {
 			flags.BoolVar(&confirmed, "confirm-downtime", false, "确认已停止外部写入并可停机")
 		}
@@ -110,13 +118,17 @@ func Run(args []string) error {
 	}
 }
 
-func apply(target string) error {
+func checkNewMigration() error {
 	if prior, err := load(); err == nil && prior.Phase != rolledBack {
 		return fmt.Errorf("已有迁移 %s (%s)，请先执行 migrate status", prior.ID, prior.Phase)
 	} else if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := maintenance.Check(); err != nil {
+	return maintenance.Check()
+}
+
+func apply(target string) error {
+	if err := checkNewMigration(); err != nil {
 		return err
 	}
 	cwd, err := os.Getwd()
@@ -135,23 +147,8 @@ func apply(target string) error {
 		return err
 	}
 	p.print()
-	if err := os.Mkdir(stateDir, 0700); err != nil && !os.IsExist(err) {
-		return err
-	}
-	if err := checkStateDir(); err != nil {
-		return err
-	}
-	id, err := os.ReadFile("/proc/sys/kernel/random/uuid")
+	t, err := beginMigration(p)
 	if err != nil {
-		return err
-	}
-	t := transaction{inventory: *p, ID: strings.TrimSpace(string(id)), Phase: applying}
-	if _, err := os.Lstat(target); err == nil {
-		t.TargetExisted = true
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	if err := t.save(); err != nil {
 		return err
 	}
 	if err := t.stage(); err != nil {
@@ -159,6 +156,26 @@ func apply(target string) error {
 	}
 	fmt.Println("离线校验通过。执行 migrate commit 切换并启动服务，或执行 migrate rollback 恢复旧安装。")
 	return nil
+}
+
+func beginMigration(p *inventory) (*transaction, error) {
+	if err := os.Mkdir(stateDir, 0700); err != nil && !os.IsExist(err) {
+		return nil, err
+	}
+	if err := checkStateDir(); err != nil {
+		return nil, err
+	}
+	id, err := os.ReadFile("/proc/sys/kernel/random/uuid")
+	if err != nil {
+		return nil, err
+	}
+	t := transaction{inventory: *p, ID: strings.TrimSpace(string(id)), Phase: applying}
+	if _, err := os.Lstat(p.Target); err == nil {
+		t.TargetExisted = true
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return &t, t.save()
 }
 
 func checkStateDir() error {
@@ -314,7 +331,120 @@ func (t *transaction) stop() error {
 			return fmt.Errorf("服务仍在运行: %s", name)
 		}
 	}
+	if err := t.stopDetachedRabbitMQEPMD(); err != nil {
+		return err
+	}
+	if err := t.unmountRuntimeMounts(); err != nil {
+		return err
+	}
 	return t.checkProcesses(false)
+}
+
+func (t *transaction) unmountRuntimeMounts() error {
+	for _, expected := range t.RuntimeMounts {
+		mounts, err := mountPointsBelow(expected.Path)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, current := range mounts {
+			if current.Target != expected.Path {
+				continue
+			}
+			if found {
+				return fmt.Errorf("组件运行挂载存在重复层: %s", expected.Path)
+			}
+			found = true
+			if err := verifyRuntimeMount(current, runtimeMount{Source: expected.Source, Filesystem: expected.Filesystem}); err != nil {
+				return err
+			}
+		}
+		if !found {
+			continue
+		}
+		fmt.Printf("卸载已验证的组件运行挂载 %s\n", expected.Path)
+		if _, err := run("umount", expected.Path); err != nil {
+			return fmt.Errorf("卸载组件运行挂载失败 %s: %w", expected.Path, err)
+		}
+	}
+	return nil
+}
+
+func epmdHasRegisteredNodes(output string) (bool, error) {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if len(lines) == 0 || !strings.HasPrefix(lines[0], "epmd: up and running on port ") || !strings.HasSuffix(lines[0], " with data:") {
+		return false, fmt.Errorf("无法确认 EPMD 节点状态: %s", strings.TrimSpace(output))
+	}
+	for _, line := range lines[1:] {
+		if strings.TrimSpace(line) != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (t *transaction) stopDetachedRabbitMQEPMD() error {
+	var rootfs string
+	for _, m := range t.Moves {
+		if filepath.ToSlash(m.To) == filepath.ToSlash(filepath.Join(t.Target, "run/components/rabbitmq")) {
+			rootfs = filepath.Join(m.From, "rootfs")
+			break
+		}
+	}
+	if rootfs == "" {
+		return nil
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		proc := filepath.Join("/proc", entry.Name())
+		comm, err := os.ReadFile(filepath.Join(proc, "comm"))
+		if err != nil || strings.TrimSpace(string(comm)) != "epmd" {
+			continue
+		}
+		exe, err := os.Readlink(filepath.Join(proc, "exe"))
+		if err != nil {
+			continue
+		}
+		exe = strings.TrimSuffix(exe, " (deleted)")
+		if !inside(exe, rootfs) {
+			continue
+		}
+		output, err := exec.Command(filepath.Join(proc, "exe"), "-names").CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("检查 RabbitMQ EPMD 节点失败: %w: %s", err, strings.TrimSpace(string(output)))
+		}
+		hasNodes, err := epmdHasRegisteredNodes(string(output))
+		if err != nil {
+			return err
+		}
+		if hasNodes {
+			return fmt.Errorf("RabbitMQ 停止后 EPMD 仍有 Erlang 节点注册，拒绝迁移: pid %d", pid)
+		}
+		currentExe, err := os.Readlink(filepath.Join(proc, "exe"))
+		if err != nil || strings.TrimSuffix(currentExe, " (deleted)") != exe {
+			continue
+		}
+		if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return fmt.Errorf("停止已空闲的 RabbitMQ EPMD 失败: pid %d: %w", pid, err)
+		}
+		for range 30 {
+			if _, err := os.Stat(proc); os.IsNotExist(err) {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if _, err := os.Stat(proc); err == nil {
+			return fmt.Errorf("已空闲的 RabbitMQ EPMD 未退出: pid %d", pid)
+		}
+	}
+	return nil
 }
 
 func (t *transaction) start() error {
@@ -366,6 +496,10 @@ func (t *transaction) checkProcesses(retired bool) error {
 	if err != nil {
 		return err
 	}
+	var callers []int
+	if t.allowCallerCWD && !retired {
+		callers = migrationCallerPIDs()
+	}
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil || pid == os.Getpid() {
@@ -389,6 +523,10 @@ func (t *transaction) checkProcesses(retired bool) error {
 				continue
 			}
 			path = strings.TrimSuffix(path, " (deleted)")
+			// The invoking shell can stay in /opt/jarmaster while the runner moves it.
+			if link == proc+"/cwd" && inside(path, legacyRoot) && slices.Contains(callers, pid) {
+				continue
+			}
 			for _, m := range t.Moves {
 				if inside(path, m.From) || (retired && inside(path, t.retired(m))) {
 					return fmt.Errorf("进程 %d 仍使用待迁移目录: %s", pid, path)
@@ -453,7 +591,7 @@ func (t *transaction) copy() error {
 			src, dst = src+"/", dst+"/"
 		}
 		fmt.Printf("复制并校验 %s → %s\n", m.From, m.To)
-		flags := []string{"-aHAXS", "--numeric-ids", "--one-file-system"}
+		flags := rsyncCopyFlags(m, t.Target)
 		if _, err := run("rsync", append(flags, "--", src, dst)...); err != nil {
 			return err
 		}
@@ -466,6 +604,15 @@ func (t *transaction) copy() error {
 		}
 	}
 	return nil
+}
+
+func rsyncCopyFlags(m move, root string) []string {
+	flags := []string{"-aHAXS", "--numeric-ids", "--one-file-system"}
+	if m.To != root && inside(m.To, root) {
+		// The install-root copy already placed JarMaster's component manifest here.
+		flags = append(flags, "--filter=P /manifest.json")
+	}
+	return flags
 }
 
 func (t *transaction) writeFiles(before bool) error {
@@ -601,7 +748,7 @@ func (t *transaction) commit() error {
 	if err := t.start(); err != nil {
 		return fmt.Errorf("迁移已提交，请检查目标服务，旧副本不能回滚: %w", err)
 	}
-	fmt.Println("迁移已提交。验证业务和历史备份后，执行 migrate cleanup --confirm-delete 回收空间。")
+	fmt.Printf("迁移已提交，服务使用 %s。验证业务和历史备份后，从新目录执行 migrate cleanup --confirm-delete 回收空间。\n", t.Target)
 	return nil
 }
 

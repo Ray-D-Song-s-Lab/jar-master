@@ -101,7 +101,7 @@ elif [[ "$LAYOUT" == migration ]]; then
   [[ "$PLATFORM" != centos7 ]] || usage
   [[ "$(findmnt -n -o TARGET -T /home)" == /home ]] || { echo 'Migration requires a dedicated /home filesystem' >&2; exit 1; }
   INSTALL_DIR=/opt/jarmaster
-  MIGRATION_TARGET="/home/jarmaster-headless-$TEST_ID"
+  MIGRATION_TARGET=/home/jarmaster
   JAR_DIR="$INSTALL_DIR/run/projects/hello"
   REDIS_PREFIX=/opt/chroot-redis
   MYSQL_PREFIX=/opt/chroot-mysql
@@ -246,6 +246,25 @@ api_expect_ok() {
   printf '%s' "$response"
 }
 
+api_expect_backup_run() {
+  local endpoint=$1 payload=${2:-'{}'} response
+  for _ in $(seq 1 120); do
+    response="$(api_post "$endpoint" "$payload")"
+    if jq -e '.code == 0' <<<"$response" >/dev/null; then
+      printf '%s' "$response"
+      return 0
+    fi
+    if jq -e '.msg == "已有备份或恢复任务正在运行"' <<<"$response" >/dev/null; then
+      sleep 1
+      continue
+    fi
+    echo "API $endpoint failed: $response" >&2
+    return 1
+  done
+  echo "API $endpoint remained busy for 120 seconds" >&2
+  return 1
+}
+
 api_expect_error() {
   local response payload
   payload="${2:-'{}'}"
@@ -387,7 +406,7 @@ api_expect_error 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 
 echo '==> verify MySQL full, incremental, and restore through management API'
 mysql_exec 'CREATE DATABASE ci_backup; CREATE TABLE ci_backup.records (id INT PRIMARY KEY, value_text VARCHAR(64)); INSERT INTO ci_backup.records VALUES (1, "baseline");'
-api_expect_ok 'mysql/backup/run' '{"type":"full"}' >/dev/null
+api_expect_backup_run 'mysql/backup/run' '{"type":"full"}' >/dev/null
 BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
 SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$BACKUP_LIST")"
 SET_ROOT="$(jq -er --arg set_id "$SET_ID" '.data.sets | map(select(.setID == $set_id)) | .[0].backupDir' <<<"$BACKUP_LIST")"
@@ -400,7 +419,7 @@ FULL_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.typ
 
 mysql_exec 'INSERT INTO ci_backup.records VALUES (2, "incremental"); FLUSH LOGS;'
 wait_for_innodb_checkpoint_after "$FULL_LSN"
-api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+api_expect_backup_run 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 BACKUP_LIST="$(api_expect_ok 'mysql/backup/list')"
 INC_LSN="$(jq -er --arg set_id "$SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success")) | .[-1].toLSN' <<<"$BACKUP_LIST")"
 [[ -n "$INC_LSN" && "$INC_LSN" -gt "$FULL_LSN" ]] || { echo "incremental LSN did not advance (full=$FULL_LSN incremental=${INC_LSN:-empty})" >&2; exit 1; }
@@ -419,7 +438,7 @@ echo '==> verify Linux logical MySQL backup, PITR, and target mismatch confirmat
 api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "${MYSQL_USER:-root}" '{host:"127.0.0.1",port:$port,user:$user,password:$password,tlsMode:"disabled"}')" >/dev/null
 api_expect_ok 'mysql/backup/config/save' "$(jq -nc --arg backupDir "$MYSQL_BACKUP_DIR" '{enabled:true,mode:"logical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,compress:true,linuxThrottleMBps:0,stopServiceOnRestore:true}')" >/dev/null
 mysql_exec 'CREATE DATABASE ci_logical; CREATE TABLE ci_logical.records (id INT PRIMARY KEY, value_text VARCHAR(64)); INSERT INTO ci_logical.records VALUES (1, "baseline");'
-api_expect_ok 'mysql/backup/run' '{"type":"full"}' >/dev/null
+api_expect_backup_run 'mysql/backup/run' '{"type":"full"}' >/dev/null
 LOGICAL_LIST="$(api_expect_ok 'mysql/backup/list')"
 LOGICAL_SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$LOGICAL_LIST")"
 LOGICAL_SET_ROOT="$(jq -er --arg set_id "$LOGICAL_SET_ID" '.data.sets | map(select(.setID == $set_id)) | .[0].backupDir' <<<"$LOGICAL_LIST")"
@@ -427,7 +446,7 @@ jq -e '.version == 2 and .format == "logical" and .source.host == "127.0.0.1"' "
 [[ -f "$LOGICAL_SET_ROOT/full/dump.sql.gz" ]] || { echo 'logical full dump is missing' >&2; exit 1; }
 
 mysql_exec 'INSERT INTO ci_logical.records VALUES (2, "incremental"); FLUSH LOGS;'
-api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+api_expect_backup_run 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 jq -e '.archivedFiles | length >= 1' "$LOGICAL_SET_ROOT/manifest.json" >/dev/null || {
   echo "logical incremental did not archive any binlog files" >&2
   cat "$LOGICAL_SET_ROOT/manifest.json" >&2
@@ -437,7 +456,7 @@ sleep 1
 PITR_TARGET="$(mysql_exec 'SELECT DATE_FORMAT(NOW(), "%Y-%m-%d %H:%i:%s")')"
 sleep 2
 mysql_exec 'INSERT INTO ci_logical.records VALUES (3, "pitr-after"); FLUSH LOGS;'
-api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+api_expect_backup_run 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 
 api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "${MYSQL_USER:-root}" '{host:"localhost",port:$port,user:$user,password:$password,tlsMode:"disabled"}')" >/dev/null
 MISMATCH_RESPONSE="$(api_expect_error 'mysql/backup/restore' "$(jq -nc --arg set_id "$LOGICAL_SET_ID" --arg password "$ADMIN_PASSWORD" --arg pointInTime "$PITR_TARGET" '{setId:$set_id,confirmPassword:$password,pointInTime:$pointInTime}')")"
@@ -547,7 +566,7 @@ jq -e '.data.walHealthy == true and .data.walSummaryAvailable == true' <<<"$PG_S
 }
 
 echo '==> verify PostgreSQL full backup through management API'
-api_expect_ok 'postgres/backup/run' '{"type":"full"}' >/dev/null
+api_expect_backup_run 'postgres/backup/run' '{"type":"full"}' >/dev/null
 PG_BACKUP_LIST="$(api_expect_ok 'postgres/backup/list')"
 PG_SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$PG_BACKUP_LIST")"
 PG_SET_ROOT="$(jq -er --arg set_id "$PG_SET_ID" '.data.sets | map(select(.setID == $set_id))[0].backupDir' <<<"$PG_BACKUP_LIST")"
@@ -563,7 +582,7 @@ pg_exec -c "INSERT INTO ci_backup_records VALUES (2, 'incremental')"
 pg_exec -tAc 'select pg_switch_wal()' >/dev/null
 wait_for_pg_archive
 wait_for_pg_summary
-api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+api_expect_backup_run 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
 PG_BACKUP_LIST="$(api_expect_ok 'postgres/backup/list')"
 PG_INC_RUN_ID="$(jq -er --arg set_id "$PG_SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success"))[-1].runID' <<<"$PG_BACKUP_LIST")"
 PG_INC_BASE_RUN_ID="$(jq -er --arg set_id "$PG_SET_ID" --arg run_id "$PG_INC_RUN_ID" '.data.runs[$set_id] | map(select(.runID == $run_id))[0].baseRunID' <<<"$PG_BACKUP_LIST")"
@@ -627,7 +646,7 @@ PG_REMOTE_HOST="pg-headless-$TEST_ID"
 echo "127.0.0.1 $PG_REMOTE_HOST" >> /etc/hosts
 api_expect_ok 'postgres/connection/save' "$(jq -nc --arg host "$PG_REMOTE_HOST" --arg port "$PG_PORT" --arg password "$POSTGRES_PASSWORD" '{host:$host,port:$port,user:"postgres",password:$password,tlsMode:"disabled"}')" >/dev/null
 api_expect_ok 'postgres/backup/config/save' "$(jq -nc --arg backupDir "$PG_BACKUP_DIR" '{enabled:true,mode:"physical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,stopServiceOnRestore:true}')" >/dev/null
-api_expect_ok 'postgres/backup/run' '{"type":"full"}' >/dev/null
+api_expect_backup_run 'postgres/backup/run' '{"type":"full"}' >/dev/null
 PG_REMOTE_LIST="$(api_expect_ok 'postgres/backup/list')"
 PG_REMOTE_SET_ID="$(jq -er '.data.sets | map(select(.status == "active")) | .[0].setID' <<<"$PG_REMOTE_LIST")"
 PG_REMOTE_SET_ROOT="$(jq -er --arg set_id "$PG_REMOTE_SET_ID" '.data.sets | map(select(.setID == $set_id))[0].backupDir' <<<"$PG_REMOTE_LIST")"
@@ -635,7 +654,7 @@ jq -e --arg host "$PG_REMOTE_HOST" --arg set_id "$PG_REMOTE_SET_ID" '.data.sets 
 jq -e --arg host "$PG_REMOTE_HOST" '.source.host == $host and .format == "physical" and .replicationSlot != ""' "$PG_REMOTE_SET_ROOT/manifest.json" >/dev/null
 [[ -f "$PG_REMOTE_SET_ROOT/full/backup_manifest" ]] || { echo 'remote PostgreSQL full manifest is missing' >&2; exit 1; }
 pg_exec -c "INSERT INTO ci_backup_records VALUES (5, 'remote-incremental')"
-api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+api_expect_backup_run 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
 PG_REMOTE_LIST="$(api_expect_ok 'postgres/backup/list')"
 PG_REMOTE_INC_PATH="$(jq -er --arg set_id "$PG_REMOTE_SET_ID" '.data.runs[$set_id] | map(select(.type == "incremental" and .status == "success"))[-1].path' <<<"$PG_REMOTE_LIST")"
 [[ -f "$PG_REMOTE_INC_PATH/backup_manifest" && -n "$(find "$PG_REMOTE_SET_ROOT/wal" -type f -print -quit)" ]] || { echo 'remote PostgreSQL WAL/incremental artifacts are missing' >&2; exit 1; }
@@ -719,12 +738,12 @@ if [[ "$LAYOUT" == migration ]]; then
   umount "$PG_PREFIX/rootfs$PG_TABLESPACE_DIR"
   rmdir "$PG_TABLESPACE_DIR"
   pg_exec -c "CREATE TABLE migration_records(id integer primary key); INSERT INTO migration_records VALUES (1)"
-  api_expect_ok 'postgres/backup/run' '{"type":"full"}' >/dev/null
+  api_expect_backup_run 'postgres/backup/run' '{"type":"full"}' >/dev/null
   migration_pg="$(api_expect_ok 'postgres/backup/list' | jq -er '.data.sets[] | select(.status == "active") | .setID')"
   pg_exec -c 'INSERT INTO migration_records VALUES (2)'
   switch_wal_and_wait_for_pg_archive
   wait_for_pg_summary
-  api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+  api_expect_backup_run 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
   migration_pg_time="$(pg_query "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')")"
   sleep 2
   pg_exec -c 'INSERT INTO migration_records VALUES (3)'
@@ -732,27 +751,43 @@ if [[ "$LAYOUT" == migration ]]; then
 
   api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "$MYSQL_USER" '{host:"127.0.0.1",port:$port,user:$user,password:$password,tlsMode:"disabled"}')" >/dev/null
   mysql_exec 'CREATE TABLE ci_logical.migration_records(id INT PRIMARY KEY); INSERT INTO ci_logical.migration_records VALUES (1);'
-  api_expect_ok 'mysql/backup/run' '{"type":"full"}' >/dev/null
+  api_expect_backup_run 'mysql/backup/run' '{"type":"full"}' >/dev/null
   migration_mysql="$(api_expect_ok 'mysql/backup/list' | jq -er '.data.sets[] | select(.status == "active") | .setID')"
   mysql_exec 'INSERT INTO ci_logical.migration_records VALUES (2); FLUSH LOGS;'
-  api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+  api_expect_backup_run 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
   sleep 1
   migration_mysql_time="$(mysql_exec 'SELECT DATE_FORMAT(NOW(), "%Y-%m-%d %H:%i:%s")')"
   sleep 2
   mysql_exec 'INSERT INTO ci_logical.migration_records VALUES (3); FLUSH LOGS;'
-  api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+  api_expect_backup_run 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
 
+  # Stop scheduled WAL syncs before migration tries to take its exclusive job lock.
+  api_expect_ok 'mysql/backup/config/save' '{"enabled":false}' >/dev/null
+  api_expect_ok 'postgres/backup/config/save' '{"enabled":false}' >/dev/null
   "$JARMaster_BIN" migrate plan --target "$MIGRATION_TARGET"
   fault_tools="$(mktemp -d)"
   printf '#!/bin/sh\nexit 42\n' > "$fault_tools/rsync"
   chmod 0755 "$fault_tools/rsync"
-  if PATH="$fault_tools:$PATH" "$JARMaster_BIN" migrate apply --target "$MIGRATION_TARGET" --confirm-downtime; then
-    echo 'Migration unexpectedly succeeded with a failing copy' >&2
-    exit 1
-  fi
+  for _ in $(seq 1 120); do
+    if printf 'y\n' | (cd "$INSTALL_DIR" && PATH="$fault_tools:$PATH" ./jarmaster migrate) >"$fault_tools/apply.log" 2>&1; then
+      cat "$fault_tools/apply.log"
+      echo 'Migration unexpectedly succeeded with a failing copy' >&2
+      exit 1
+    fi
+    if grep -Fq '迁移失败，已自动回滚并恢复旧安装' "$fault_tools/apply.log"; then
+      grep -Fq 'rsync: exit status 42' "$fault_tools/apply.log"
+      break
+    fi
+    if ! grep -Fq '迁移或管理任务正在运行' "$fault_tools/apply.log"; then
+      cat "$fault_tools/apply.log"
+      echo 'Migration failed before exercising the failing copy' >&2
+      exit 1
+    fi
+    sleep 1
+  done
   rm -rf "$fault_tools"
-  "$JARMaster_BIN" migrate status | grep -F applying
-  "$JARMaster_BIN" migrate rollback
+  "$JARMaster_BIN" migrate status | grep -F rolled-back
+  [[ ! -e "$MIGRATION_TARGET" ]]
   [[ "$(pg_query 'select count(*) from migration_records')" == 3 ]]
 
   fault_tools="$(mktemp -d)"
@@ -777,21 +812,29 @@ if [[ "$LAYOUT" == migration ]]; then
     semanage fcontext -d "$MIGRATION_TARGET(/.*)?"
   fi
 
-  "$JARMaster_BIN" migrate apply --target "$MIGRATION_TARGET" --confirm-downtime
-  "$JARMaster_BIN" migrate status | grep -F ready
+  printf 'y\n' | (
+    cd "$INSTALL_DIR"
+    ./jarmaster migrate
+    [[ "$PWD" == "$INSTALL_DIR" ]]
+  )
+  "$JARMaster_BIN" migrate status | grep -F committed
   [[ ! -e /opt/jarmaster ]]
-  if systemctl is-active --quiet jarmaster; then
-    echo 'JarMaster started before commit' >&2
-    exit 1
-  fi
-  "$JARMaster_BIN" migrate commit
+  systemctl is-active --quiet jarmaster
   set_home_paths "$MIGRATION_TARGET"
   REDIS_CLI=(chroot "$REDIS_PREFIX/rootfs" /usr/bin/redis-cli -h 127.0.0.1 -p "$REDIS_PORT")
   wait_http "http://127.0.0.1:$NGINX_PORT/jarmaster-health"
   [[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")" == ok ]]
   "${REDIS_CLI[@]}" -a "$REDIS_PASSWORD" --no-auth-warning GET headless-redis | grep -Fx persisted
+  for _ in $(seq 1 60); do
+    if curl --fail --silent -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$RABBIT_URL/queues/%2F/headless-delayed" >/dev/null; then
+      break
+    fi
+    sleep 1
+  done
   curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$RABBIT_URL/queues/%2F/headless-delayed" >/dev/null
   api_login
+  api_expect_ok 'postgres/backup/config/save' "$(jq -nc --arg backupDir "$PG_BACKUP_DIR" '{enabled:true,mode:"physical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,stopServiceOnRestore:true}')" >/dev/null
+  api_expect_ok 'mysql/backup/config/save' "$(jq -nc --arg backupDir "$MYSQL_BACKUP_DIR" '{enabled:true,mode:"logical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,compress:true,stopServiceOnRestore:true}')" >/dev/null
   [[ "$(pg_query 'select count(*) from migration_records')" == 3 ]]
   [[ "$(mysql_exec 'SELECT COUNT(*) FROM ci_logical.migration_records')" == 3 ]]
   api_expect_ok 'postgres/backup/list' | jq -e --arg set "$migration_pg" --arg root "$PG_BACKUP_DIR/" '.data.sets[] | select(.setID == $set) | .backupDir | startswith($root)' >/dev/null
@@ -799,9 +842,9 @@ if [[ "$LAYOUT" == migration ]]; then
   pg_exec -c 'INSERT INTO migration_records VALUES (4)'
   switch_wal_and_wait_for_pg_archive
   wait_for_pg_summary
-  api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+  api_expect_backup_run 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
   mysql_exec 'INSERT INTO ci_logical.migration_records VALUES (4); FLUSH LOGS;'
-  api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+  api_expect_backup_run 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
   api_expect_ok 'postgres/backup/restore' "$(jq -nc --arg setId "$migration_pg" --arg password "$ADMIN_PASSWORD" --arg pointInTime "$migration_pg_time" '{setId:$setId,confirmPassword:$password,pointInTime:$pointInTime}')" >/dev/null
   wait_for_pg_recovery_complete
   [[ "$(pg_query 'select string_agg(id::text, chr(44) order by id) from migration_records')" == '1,2' ]]

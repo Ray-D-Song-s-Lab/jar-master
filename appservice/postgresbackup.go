@@ -553,7 +553,7 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 		state.Finish(err)
 		return nil, nil, err
 	}
-	chainRuns, chainErr := postgresRestoreChain(runs)
+	chainRuns, chainErr := postgresRestoreChain(runs, pointInTime)
 	var chain []string
 	if chainErr == nil {
 		for _, run := range chainRuns {
@@ -593,19 +593,46 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 	return nil, nil, nil
 }
 
-func postgresRestoreChain(runs []postgresbackup.Run) ([]postgresbackup.Run, error) {
+func postgresRestoreChain(runs []postgresbackup.Run, pointInTime string) ([]postgresbackup.Run, error) {
 	success := make(map[string]postgresbackup.Run, len(runs))
 	var latest postgresbackup.Run
+	var latestFinished time.Time
 	found := false
+	var target time.Time
+	if pointInTime != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, pointInTime)
+		if err != nil {
+			return nil, fmt.Errorf("PITR 时间必须是 RFC3339: %w", err)
+		}
+		target = parsed
+	}
 	for _, run := range runs {
 		if run.Status != postgresbackup.RunStatusSuccess {
 			continue
 		}
 		success[run.RunID] = run
-		latest = run
-		found = true
+		if pointInTime == "" {
+			latest = run
+			found = true
+			continue
+		}
+		finished, err := time.Parse(time.RFC3339Nano, run.FinishedAt)
+		if err != nil {
+			return nil, fmt.Errorf("无法解析 PostgreSQL 备份完成时间 %q（运行 %s）: %w", run.FinishedAt, run.RunID, err)
+		}
+		if finished.After(target) {
+			continue
+		}
+		if !found || !finished.Before(latestFinished) {
+			latest = run
+			latestFinished = finished
+			found = true
+		}
 	}
 	if !found {
+		if pointInTime != "" {
+			return nil, errors.New("指定 PITR 时间早于所有可用 PostgreSQL 备份完成时间")
+		}
 		return nil, errors.New("备份集没有完整成功链")
 	}
 	var reverse []postgresbackup.Run

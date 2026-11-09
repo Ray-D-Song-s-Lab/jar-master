@@ -33,20 +33,23 @@ MySQL 和 PG 仍在各自支持的平台、架构上工作；集中布局不会�
 
 ## 迁移已有安装
 
-首版面向 Ubuntu 24.04 和 AlmaLinux 9 上的 `/opt/jarmaster` 标准安装。先在原位置升级并重启到带迁移功能的版本，再把同一个程序复制到专用目录外，例如 `/root/jarmaster-migrate`。需要 `rsync`、systemd、独立且持久挂载的 `/home`，以及充足的目标空间。迁移程序应从 `/opt/jarmaster` 和目标目录之外运行。
+首版面向 Ubuntu 24.04 和 AlmaLinux 9 上的 `/opt/jarmaster` 标准安装。先在原位置升级并重启到带单命令迁移功能的版本。需要 `rsync`、systemd、独立且持久挂载的 `/home`，以及充足的目标空间。
 
 ```bash
-cd /root
-./jarmaster-migrate migrate plan --target /home/jarmaster
-# 确认预检输出后停止外部应用、数据库客户端及运维脚本的写入
-./jarmaster-migrate migrate apply --target /home/jarmaster --confirm-downtime
-./jarmaster-migrate migrate status
-./jarmaster-migrate migrate commit
+cd /opt/jarmaster
+sudo ./jarmaster migrate
 ```
 
-`apply` 停止服务、复制和验证数据，随后保持停机。目标中会保留管理数据库、部署文件和已有备份链。预检会列出留在原地的自定义目录，遇到无法安全保留的服务覆盖、活动 PG 外部表空间或未知路径依赖会停止。复制和校验时间随数据量增长。停机期间保留 `/var/lib/jarmaster-migration` 中的迁移记录，重启后可用 `status` 查看阶段。
+命令先检查 `/home/jarmaster`、显示预计用量及留在原地的自定义路径。确认计划后，暂停外部应用、数据库客户端及运维脚本的写入，再输入 `y` 同意停机。程序会停止服务、复制并验证数据、切换目录，然后启动原来运行的服务。
 
-提交前遇到故障可运行 `./jarmaster-migrate migrate rollback` 恢复旧服务。提交后从新路径启动服务，旧副本继续保留。确认业务可用、历史备份可恢复、增量备份能继续后，再执行 `./jarmaster-migrate migrate cleanup --confirm-delete` 回收根分区空间。
+提交前发生错误时，程序会自动尝试回滚。若进程中断或回滚未完成，从原目录和目标目录之外使用输出中的迁移程序路径执行 `migrate status`，再按阶段处理。提交后目标可能已有新写入，启动失败时应排查目标服务。
+
+旧副本会保留到验收结束。确认业务可用、历史备份可恢复、增量备份能继续后，离开旧目录并删除旧副本以回收根分区空间。
+
+```bash
+cd /home/jarmaster
+sudo ./jarmaster migrate cleanup --confirm-delete
+```
 
 迁移验收在可销毁的虚拟机上执行 `sudo -E bash scripts/headless-test/run-linux.sh --layout migration --platform ubuntu --keep`。AlmaLinux 9 使用 `--platform alma9` 且保持 SELinux Enforcing。Actions 的 `migration` 输入使用 `jarmaster-ubuntu2404-migration` 和 `jarmaster-alma9-selinux` Runner。测试保留目标实例以便重启验证，完成后销毁测试虚拟机。
 

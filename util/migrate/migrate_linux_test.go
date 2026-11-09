@@ -3,9 +3,12 @@ package migrate
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
+	"golang.org/x/sys/unix"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,6 +33,203 @@ func TestMigrationRebasesOnlyManagedPaths(t *testing.T) {
 	const want = "ExecStart=/home/jarmaster/program --path=/home/jarmaster/run/data/postgres --other=/opt/jarmaster-old"
 	if got := p.rewrite(command); got != want {
 		t.Fatalf("rewritten command = %q", got)
+	}
+}
+
+func TestEPMDHasRegisteredNodes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  string
+		want bool
+		bad  bool
+	}{
+		{name: "empty", out: "epmd: up and running on port 4369 with data:\n", want: false},
+		{name: "active node", out: "epmd: up and running on port 4369 with data:\nname rabbit at port 25672\n", want: true},
+		{name: "unknown response", out: "epmd is unavailable\n", bad: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := epmdHasRegisteredNodes(tc.out)
+			if (err != nil) != tc.bad {
+				t.Fatalf("epmdHasRegisteredNodes() error = %v, want error %t", err, tc.bad)
+			}
+			if err == nil && got != tc.want {
+				t.Fatalf("epmdHasRegisteredNodes() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRsyncProtectsComponentManifestInsideInstallTarget(t *testing.T) {
+	target := "/home/jarmaster"
+	flags := rsyncCopyFlags(move{To: filepath.Join(target, "run/components/mysql")}, target)
+	if !reflect.DeepEqual(flags[len(flags)-1:], []string{"--filter=P /manifest.json"}) {
+		t.Fatalf("component copy flags = %v, want manifest protection", flags)
+	}
+	rootFlags := rsyncCopyFlags(move{To: target}, target)
+	if strings.Contains(strings.Join(rootFlags, " "), "manifest.json") {
+		t.Fatalf("install-root copy unexpectedly protects manifest: %v", rootFlags)
+	}
+	outsideFlags := rsyncCopyFlags(move{To: "/var/lib/mysql"}, target)
+	if strings.Contains(strings.Join(outsideFlags, " "), "manifest.json") {
+		t.Fatalf("external copy unexpectedly protects manifest: %v", outsideFlags)
+	}
+}
+
+func TestMigrationMoveOverlapAllowsComponentDestinationsInsideInstallRoot(t *testing.T) {
+	target := "/home/jarmaster"
+	rootMove := move{From: legacyRoot, To: target}
+	componentTo := filepath.Join(target, "run/components/mysql")
+	if movesOverlap(rootMove, "/opt/chroot-mysql", componentTo, target) {
+		t.Fatal("component destination inside the main install target was rejected")
+	}
+
+	componentMove := move{From: "/opt/chroot-mysql", To: componentTo}
+	for _, tc := range []struct {
+		name string
+		from string
+		to   string
+	}{
+		{name: "nested source", from: "/opt/chroot-mysql/data", to: filepath.Join(target, "run/data/mysql")},
+		{name: "overlapping component destination", from: "/var/lib/mysql-backup", to: filepath.Join(componentTo, "data")},
+		{name: "duplicate component destination", from: "/var/lib/mysql-other", to: componentTo},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !movesOverlap(componentMove, tc.from, tc.to, target) {
+				t.Fatal("overlapping move was accepted")
+			}
+		})
+	}
+
+	if movesOverlap(rootMove, "/opt/chroot-mysql", target+"-other/run/components/mysql", target) {
+		t.Fatal("path prefix without a directory boundary was treated as overlap")
+	}
+}
+
+func TestMigrationAllowsOnlyBundledChrootDeviceNodes(t *testing.T) {
+	root := "/opt/chroot-mysql"
+	devices := map[string][2]uint32{
+		"console": {5, 1},
+		"full":    {1, 7},
+		"null":    {1, 3},
+		"ptmx":    {5, 2},
+		"random":  {1, 8},
+		"tty":     {5, 0},
+		"urandom": {1, 9},
+		"zero":    {1, 5},
+	}
+	for name, device := range devices {
+		path := filepath.Join(root, "rootfs", "dev", name)
+		info := syscall.Stat_t{Mode: syscall.S_IFCHR | 0666, Rdev: unix.Mkdev(device[0], device[1])}
+		if !isManagedChrootDevice(path, root, info) {
+			t.Errorf("expected bundled device node to be accepted: %s", path)
+		}
+	}
+
+	console := syscall.Stat_t{Mode: syscall.S_IFCHR | 0666, Rdev: unix.Mkdev(5, 1)}
+	for _, path := range []string{
+		filepath.Join(root, "rootfs", "dev", "custom"),
+		filepath.Join(root, "rootfs", "tmp", "console"),
+		filepath.Join(root+"-other", "rootfs", "dev", "console"),
+	} {
+		if isManagedChrootDevice(path, root, console) {
+			t.Errorf("unexpected device node accepted: %s", path)
+		}
+	}
+	if isManagedChrootDevice(filepath.Join(root, "rootfs", "dev", "console"), root,
+		syscall.Stat_t{Mode: syscall.S_IFCHR | 0666, Rdev: unix.Mkdev(1, 3)}) {
+		t.Fatal("device name with mismatched major/minor was accepted")
+	}
+	if isManagedChrootDevice(filepath.Join(root, "rootfs", "dev", "console"), root,
+		syscall.Stat_t{Mode: syscall.S_IFBLK | 0666, Rdev: unix.Mkdev(5, 1)}) {
+		t.Fatal("block device node was accepted")
+	}
+}
+
+func TestMigrationRecognizesOnlyStandardComponentMounts(t *testing.T) {
+	config := settings{"rabbitmq": {
+		"dataPath": "/var/lib/chroot-rabbitmq/data",
+		"confPath": "/etc/chroot-rabbitmq/conf",
+		"logPath":  "/var/log/chroot-rabbitmq",
+	}}
+	mounts := componentRuntimeMounts("rabbitmq", "/opt/chroot-rabbitmq", config)
+	want := map[string]runtimeMount{
+		"/opt/chroot-rabbitmq/rootfs/var/lib/rabbitmq": {Source: "/var/lib/chroot-rabbitmq/data"},
+		"/opt/chroot-rabbitmq/rootfs/etc/rabbitmq":     {Source: "/etc/chroot-rabbitmq/conf"},
+		"/opt/chroot-rabbitmq/rootfs/var/log/rabbitmq": {Source: "/var/log/chroot-rabbitmq"},
+		"/opt/chroot-rabbitmq/rootfs/proc":             {Source: "proc", Filesystem: "proc"},
+	}
+	if !reflect.DeepEqual(mounts, want) {
+		t.Fatalf("runtime mounts = %#v, want %#v", mounts, want)
+	}
+}
+
+func TestMigrationRewritesExecutableConditionInSystemdUnit(t *testing.T) {
+	unit := filepath.Join(t.TempDir(), "jarmaster.service")
+	p := inventory{
+		Target:   "/home/jarmaster",
+		Moves:    []move{{From: legacyRoot, To: "/home/jarmaster"}},
+		Services: []service{{Name: "jarmaster", Mounts: []string{"/home/jarmaster"}}},
+		Files:    []change{{Path: unit, Before: []byte("[Unit]\nConditionFileIsExecutable=/opt/jarmaster/jarmaster\n[Service]\nExecStart=/opt/jarmaster/jarmaster\nWorkingDirectory=/opt/jarmaster\n")}},
+	}
+	if err := p.prepareServiceFiles(); err != nil {
+		t.Fatal(err)
+	}
+	got := string(p.Files[0].After)
+	for _, expected := range []string{
+		"ConditionFileIsExecutable=/home/jarmaster/jarmaster",
+		"ExecStart=/home/jarmaster/jarmaster",
+		"WorkingDirectory=/home/jarmaster",
+		"AssertPathIsMountPoint=/home",
+	} {
+		if !strings.Contains(got, expected) {
+			t.Errorf("rewritten unit missing %q:\n%s", expected, got)
+		}
+	}
+}
+
+func TestMigrationAcceptsOnlyUbuntuSyslogLogParent(t *testing.T) {
+	info := syscall.Stat_t{Uid: 0, Gid: 102, Mode: syscall.S_IFDIR | 0775}
+	if !trustedSyslogLogDirectory("/var/log", info, "syslog") {
+		t.Fatal("Ubuntu's root:syslog 0775 /var/log was rejected")
+	}
+	for _, tc := range []struct {
+		name  string
+		path  string
+		info  syscall.Stat_t
+		group string
+	}{
+		{name: "other directory", path: "/var/log/custom", info: info, group: "syslog"},
+		{name: "other group", path: "/var/log", info: info, group: "adm"},
+		{name: "non-root owner", path: "/var/log", info: syscall.Stat_t{Uid: 1, Gid: 102, Mode: syscall.S_IFDIR | 0775}, group: "syslog"},
+		{name: "world writable", path: "/var/log", info: syscall.Stat_t{Uid: 0, Gid: 102, Mode: syscall.S_IFDIR | 0777}, group: "syslog"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if trustedSyslogLogDirectory(tc.path, tc.info, tc.group) {
+				t.Fatalf("unsafe directory accepted: %s", tc.path)
+			}
+		})
+	}
+}
+
+func TestMigrationParsesMountInfoAndVerifiesExpectedSource(t *testing.T) {
+	parsed := parseMountInfo("36 25 8:1 /var/lib/chroot-rabbitmq/data /opt/chroot-rabbitmq/rootfs/var/lib/rabbitmq rw,relatime shared:1 - ext4 /dev/vda1 rw\n" +
+		"37 25 0:42 / /opt/chroot-rabbitmq/rootfs/proc rw,nosuid,nodev,noexec - proc proc rw\n")
+	if len(parsed) != 2 || parsed[0].Root != "/var/lib/chroot-rabbitmq/data" || parsed[1].Filesystem != "proc" {
+		t.Fatalf("parsed mount info = %#v", parsed)
+	}
+
+	path := t.TempDir()
+	if err := verifyRuntimeMount(mountInfo{Target: path}, runtimeMount{Source: path}); err != nil {
+		t.Fatalf("same source directory rejected: %v", err)
+	}
+	if err := verifyRuntimeMount(parsed[1], runtimeMount{Source: "proc", Filesystem: "proc"}); err != nil {
+		t.Fatalf("standard proc mount rejected: %v", err)
+	}
+	if err := verifyRuntimeMount(parsed[1], runtimeMount{Source: "tmpfs", Filesystem: "proc"}); err == nil {
+		t.Fatal("proc mount with wrong source was accepted")
+	}
+	if err := verifyRuntimeMount(mountInfo{Target: path}, runtimeMount{Source: filepath.Dir(path)}); err == nil {
+		t.Fatal("bind mount from a different directory was accepted")
 	}
 }
 

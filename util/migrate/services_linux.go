@@ -325,7 +325,7 @@ func (p *inventory) prepareServiceFiles() error {
 				continue
 			}
 			switch key {
-			case "ExecStart", "ExecReload", "ExecStop", "WorkingDirectory", "RequiresMountsFor":
+			case "ConditionFileIsExecutable", "ExecStart", "ExecReload", "ExecStop", "WorkingDirectory", "RequiresMountsFor":
 				if strings.HasSuffix(line, "\\") || strings.Contains(line, "%") {
 					return fmt.Errorf("服务使用不受支持的路径表达式: %s", file.Path)
 				}

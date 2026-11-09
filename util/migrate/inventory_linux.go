@@ -7,11 +7,15 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/component/chrootnginx"
@@ -58,12 +62,57 @@ type inventory struct {
 	Services                       []service // start order
 	Files                          []change
 	Components                     []component
+	RuntimeMounts                  []runtimeMountRecord
 	External                       []string
 	Bytes, RootBytes, Free         uint64
 }
 
+type mountInfo struct {
+	Target, Root, Filesystem, Source string
+}
+
+type runtimeMount struct {
+	Source, Filesystem string
+}
+
+type runtimeMountRecord struct {
+	Path, Source, Filesystem string
+}
+
 func inside(path, root string) bool {
 	return path == root || strings.HasPrefix(path, root+"/")
+}
+
+func isManagedChrootDevice(path, root string, info syscall.Stat_t) bool {
+	if filepath.Dir(path) != filepath.Join(root, "rootfs", "dev") || info.Mode&syscall.S_IFMT != syscall.S_IFCHR {
+		return false
+	}
+	devices := map[string]uint64{
+		"console": unix.Mkdev(5, 1),
+		"full":    unix.Mkdev(1, 7),
+		"null":    unix.Mkdev(1, 3),
+		"ptmx":    unix.Mkdev(5, 2),
+		"random":  unix.Mkdev(1, 8),
+		"tty":     unix.Mkdev(5, 0),
+		"urandom": unix.Mkdev(1, 9),
+		"zero":    unix.Mkdev(1, 5),
+	}
+	want, ok := devices[filepath.Base(path)]
+	return ok && uint64(info.Rdev) == want
+}
+
+func movesOverlap(prior move, from, to, target string) bool {
+	if inside(from, prior.From) || inside(prior.From, from) {
+		return true
+	}
+	if !inside(to, prior.To) && !inside(prior.To, to) {
+		return false
+	}
+	// Component trees are copied into the main installation's destination.
+	// This parent-child relationship is intentional; overlapping component
+	// destinations still fail below.
+	return !((prior.To == target && to != target && inside(to, target)) ||
+		(to == target && prior.To != target && inside(prior.To, target)))
 }
 
 func (p *inventory) rebase(path string) string {
@@ -119,12 +168,23 @@ func secureDir(path string) error {
 			return err
 		}
 		if info.Uid != 0 || info.Mode&syscall.S_IFMT != syscall.S_IFDIR || info.Mode&0022 != 0 {
+			if path == "/var/log" && info.Uid == 0 && info.Mode&syscall.S_IFMT == syscall.S_IFDIR && info.Mode&0777 == 0775 {
+				group, err := user.LookupGroupId(strconv.FormatUint(uint64(info.Gid), 10))
+				if err == nil && trustedSyslogLogDirectory(path, info, group.Name) {
+					continue
+				}
+			}
 			return fmt.Errorf("目录或父目录由非 root 管理，或是符号链接: %s", path)
 		}
 		if path == "/" {
 			return nil
 		}
 	}
+}
+
+func trustedSyslogLogDirectory(path string, info syscall.Stat_t, group string) bool {
+	return path == "/var/log" && group == "syslog" && info.Uid == 0 &&
+		info.Mode&syscall.S_IFMT == syscall.S_IFDIR && info.Mode&0777 == 0775 && info.Mode&0002 == 0
 }
 
 func checkHome(target string, empty bool) (string, uint64, error) {
@@ -186,27 +246,82 @@ func checkHome(target string, empty bool) (string, uint64, error) {
 	return strings.Join(fields[1:3], " "), space.Bavail * uint64(space.Bsize), nil
 }
 
-func mountedBelow(path string) (string, error) {
-	raw, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return "", err
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
+func parseMountInfo(raw string) []mountInfo {
+	unescape := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\012", "\n", "\\134", "\\").Replace
+	var mounts []mountInfo
+	for _, line := range strings.Split(raw, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 4 {
-			mount := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\134", "\\").Replace(fields[4])
-			if inside(mount, path) {
-				return mount, nil
+		separator := -1
+		for i, field := range fields {
+			if field == "-" {
+				separator = i
+				break
 			}
 		}
+		if separator < 6 || len(fields) < separator+3 {
+			continue
+		}
+		mounts = append(mounts, mountInfo{
+			Target:     unescape(fields[4]),
+			Root:       unescape(fields[3]),
+			Filesystem: fields[separator+1],
+			Source:     unescape(fields[separator+2]),
+		})
 	}
-	return "", nil
+	return mounts
+}
+
+func mountPointsBelow(path string) ([]mountInfo, error) {
+	raw, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil, err
+	}
+	var result []mountInfo
+	for _, mount := range parseMountInfo(string(raw)) {
+		if inside(mount.Target, path) {
+			result = append(result, mount)
+		}
+	}
+	return result, nil
+}
+
+func mountedBelow(path string) (string, error) {
+	mounts, err := mountPointsBelow(path)
+	if err != nil || len(mounts) == 0 {
+		return "", err
+	}
+	return mounts[0].Target, nil
+}
+
+func verifyRuntimeMount(mount mountInfo, expected runtimeMount) error {
+	if expected.Filesystem != "" {
+		if mount.Filesystem != expected.Filesystem || mount.Source != expected.Source || mount.Root != "/" {
+			return fmt.Errorf("挂载来源与组件运行方式不符: %s (%s %s)", mount.Target, mount.Filesystem, mount.Source)
+		}
+		return nil
+	}
+	var mounted, source syscall.Stat_t
+	if err := syscall.Stat(mount.Target, &mounted); err != nil {
+		return err
+	}
+	if err := syscall.Stat(expected.Source, &source); err != nil {
+		return err
+	}
+	if mounted.Mode&syscall.S_IFMT != syscall.S_IFDIR || source.Mode&syscall.S_IFMT != syscall.S_IFDIR ||
+		mounted.Dev != source.Dev || mounted.Ino != source.Ino {
+		return fmt.Errorf("挂载来源与组件登记目录不符: %s → %s", mount.Target, expected.Source)
+	}
+	return nil
 }
 
 func (p *inventory) addMove(from, to string) error {
+	return p.addMoveWithMounts(from, to, nil)
+}
+
+func (p *inventory) addMoveWithMounts(from, to string, allowedMounts map[string]runtimeMount) error {
 	for _, m := range p.Moves {
-		if inside(from, m.From) || inside(m.From, from) || inside(to, m.To) || inside(m.To, to) {
-			return fmt.Errorf("迁移路径重叠: %s 与 %s", from, m.From)
+		if movesOverlap(m, from, to, p.Target) {
+			return fmt.Errorf("迁移路径重叠: %s → %s 与 %s → %s", from, to, m.From, m.To)
 		}
 	}
 	if err := secureDir(filepath.Dir(from)); err != nil {
@@ -221,10 +336,23 @@ func (p *inventory) addMove(from, to string) error {
 	default:
 		return fmt.Errorf("迁移目录或文件类型不受支持: %s", from)
 	}
-	if mount, err := mountedBelow(from); err != nil {
+	mounts, err := mountPointsBelow(from)
+	if err != nil {
 		return err
-	} else if mount != "" {
-		return fmt.Errorf("来源包含挂载点: %s", mount)
+	}
+	skipMounts := make(map[string]struct{}, len(mounts))
+	for _, mount := range mounts {
+		expected, ok := allowedMounts[mount.Target]
+		if !ok {
+			return fmt.Errorf("来源包含挂载点: %s", mount.Target)
+		}
+		if err := verifyRuntimeMount(mount, expected); err != nil {
+			return err
+		}
+		if _, duplicate := skipMounts[mount.Target]; duplicate {
+			return fmt.Errorf("来源包含重复挂载点: %s", mount.Target)
+		}
+		skipMounts[mount.Target] = struct{}{}
 	}
 	root, err := stat("/")
 	if err != nil {
@@ -236,6 +364,9 @@ func (p *inventory) addMove(from, to string) error {
 	err = filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if _, ok := skipMounts[path]; ok {
+			return filepath.SkipDir
 		}
 		entry, err := stat(path)
 		if err != nil {
@@ -273,6 +404,10 @@ func (p *inventory) addMove(from, to string) error {
 			if !strings.Contains(path, "/rootfs/run/") {
 				return fmt.Errorf("来源包含活动套接字: %s", path)
 			}
+		case syscall.S_IFCHR:
+			if !isManagedChrootDevice(path, from, entry) {
+				return fmt.Errorf("来源包含不支持的设备节点: %s", path)
+			}
 		default:
 			return fmt.Errorf("来源包含不支持的特殊文件: %s", path)
 		}
@@ -293,6 +428,43 @@ func (p *inventory) addMove(from, to string) error {
 		p.RootBytes += size
 	}
 	return nil
+}
+
+func componentRuntimeMounts(name, prefix string, config settings) map[string]runtimeMount {
+	_, paths := locations(name)
+	configured := make(map[string]string, len(paths))
+	for _, path := range paths {
+		configured[path.key] = config.componentPath(name, path)
+	}
+	rootfs := filepath.Join(prefix, "rootfs")
+	result := map[string]runtimeMount{}
+	bind := func(target, key string) {
+		if source := configured[key]; source != "" {
+			result[filepath.Join(rootfs, target)] = runtimeMount{Source: source}
+		}
+	}
+	switch name {
+	case "mysql":
+		bind("var/lib/mysql", "DATA_DIR")
+		result[filepath.Join(rootfs, "dev/shm")] = runtimeMount{Source: "/dev/shm"}
+	case "postgres":
+		bind("var/lib/postgresql", "DATA_DIR")
+		result[filepath.Join(rootfs, "dev/shm")] = runtimeMount{Source: "/dev/shm"}
+	case "redis":
+		bind("var/lib/redis", "DATA_DIR")
+		bind("etc/redis", "CONF_DIR")
+	case "rabbitmq":
+		bind("var/lib/rabbitmq", "DATA_DIR")
+		bind("etc/rabbitmq", "CONF_DIR")
+		bind("var/log/rabbitmq", "LOG_DIR")
+		result[filepath.Join(rootfs, "proc")] = runtimeMount{Source: "proc", Filesystem: "proc"}
+	case "nginx":
+		bind("etc/nginx/conf.d", "CONF_DIR")
+		bind("etc/nginx/certs", "CERTS_DIR")
+		bind("var/www/html", "WWW_DIR")
+		bind("var/log/nginx", "LOG_DIR")
+	}
+	return result
 }
 
 func isPGBackupLink(path, link, from string) bool {
@@ -474,7 +646,14 @@ func (p *inventory) addComponent(name string, config settings) error {
 			return fmt.Errorf("组件路径不存在或包含符号链接: %s", actual)
 		}
 		if actual == loc.from {
-			if err := p.addMove(actual, filepath.Join(p.Target, "run", loc.to)); err != nil {
+			allowed := map[string]runtimeMount(nil)
+			if loc.key == "PREFIX" {
+				allowed = componentRuntimeMounts(name, actual, config)
+				for path, mount := range allowed {
+					p.RuntimeMounts = append(p.RuntimeMounts, runtimeMountRecord{Path: path, Source: mount.Source, Filesystem: mount.Filesystem})
+				}
+			}
+			if err := p.addMoveWithMounts(actual, filepath.Join(p.Target, "run", loc.to), allowed); err != nil {
 				return err
 			}
 		}
