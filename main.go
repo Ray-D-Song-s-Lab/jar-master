@@ -145,8 +145,10 @@ func main() {
 	if len(commandArgs) > 0 {
 		action := commandArgs[0]
 		if action == "init" || action == "install" {
-			if warning := privilegeutil.LinuxInstallDirWarning(); warning != "" {
-				fmt.Fprintln(os.Stderr, warning)
+			if installlayout.Root() == "" {
+				if warning := privilegeutil.LinuxInstallDirWarning(); warning != "" {
+					fmt.Fprintln(os.Stderr, warning)
+				}
 			}
 			if pathErr := privilegeutil.ValidateServiceInstallPath(); pathErr != nil {
 				if autoInit {

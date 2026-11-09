@@ -72,6 +72,11 @@ jobs:
       DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}
     steps:
       - uses: actions/checkout@v4
+      - name: Reserve disk space for both installations
+        run: |
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h / /var/tmp
+          test "$(df -Pk /var/tmp | awk 'NR == 2 {print $4}')" -ge 18874368
       - uses: ./.github/actions/prepare-headless-linux
       - name: Mount a separate home filesystem
         run: |

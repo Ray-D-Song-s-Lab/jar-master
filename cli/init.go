@@ -63,7 +63,6 @@ func WaitForHTTPReady() (string, error) {
 	var address string
 	var lastErr error
 	for time.Now().Before(deadline) {
-		configutil.Init()
 		address = localAddress(configutil.GetConfigValue("port"), configutil.GetConfigValue("contextpath"))
 		response, err := (&http.Client{
 			Timeout:       2 * time.Second,
