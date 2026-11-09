@@ -33,6 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/prepare-headless-linux
+      - name: Set production permissions on disposable test directories
+        run: |
+          sudo chown root:root /opt /home
+          sudo chmod go-w /opt /home
+          if command -v setfacl >/dev/null; then sudo setfacl -k /opt /home; fi
       - name: Run Linux headless test
         run: sudo -E bash scripts/headless-test/run-linux.sh --platform ubuntu --layout '${{ matrix.layout }}' --binary build/jarmaster-linux-amd64
 
@@ -72,17 +77,20 @@ jobs:
         run: |
           sudo bash -eu <<'EOF'
           cd /
-          install -d /mnt/jarmaster-original-home
-          mount --bind /home /mnt/jarmaster-original-home
+          chown root:root /opt /home
+          chmod go-w /opt /home
+          if command -v setfacl >/dev/null; then setfacl -k /opt /home; fi
+          install -d /mnt/jarmaster-test-home
           truncate -s 12G /var/tmp/jarmaster-home.img
           mkfs.ext4 -q -F /var/tmp/jarmaster-home.img
           printf '%s\n' '/var/tmp/jarmaster-home.img /home ext4 loop,defaults 0 0' >> /etc/fstab
           systemctl daemon-reload
-          mount /home
-          for existing_home in /mnt/jarmaster-original-home/*; do
+          mount -o loop /var/tmp/jarmaster-home.img /mnt/jarmaster-test-home
+          for existing_home in /home/*; do
             [ -d "$existing_home" ] || continue
-            mount --bind "$existing_home" "/home/${existing_home##*/}" --mkdir
+            mount --rbind "$existing_home" "/mnt/jarmaster-test-home/${existing_home##*/}" --mkdir
           done
+          mount --rbind /mnt/jarmaster-test-home /home
           test "$(findmnt -n -o TARGET -T /home)" = /home
           test "$(stat -c %d /home)" != "$(stat -c %d /)"
           EOF
