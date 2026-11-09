@@ -1,6 +1,7 @@
 package appservice
 
 import (
+	"jarmaster-go/util/maintenance"
 	"time"
 
 	"jarmaster-go/db/mysqlbackup"
@@ -26,6 +27,11 @@ func runBackupScheduler() {
 }
 
 func runMySQLBackupSchedule(now time.Time, retry *initialFullRetryState) {
+	release, err := maintenance.Job()
+	if err != nil {
+		return
+	}
+	defer release()
 	cfg := configutil.GetMySQLBackupConfig()
 	if !cfg.Enabled {
 		retry.reset()

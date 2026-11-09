@@ -124,6 +124,9 @@ func selinuxEnabled() (bool, error) {
 	return false, nil
 }
 
+// SELinuxEnabled is also used by the offline migration preflight.
+func SELinuxEnabled() (bool, error) { return selinuxEnabled() }
+
 // Prepare is used for explicit installation, never for a periodic task.
 func Prepare(root string) error {
 	if err := validateRoot(root); err != nil {

@@ -25,6 +25,8 @@ import (
 	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/loglistenerutil"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/maintenance"
+	"jarmaster-go/util/migrate"
 	"jarmaster-go/util/privilegeutil"
 	"jarmaster-go/util/proxymanager"
 	"jarmaster-go/util/resourceutil"
@@ -34,6 +36,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		if err := migrate.Run(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	debug.SetMemoryLimit(200 * 1024)
 	debug.SetGCPercent(30)
 	// 获取项目根目录（绝对路径），后续所有相对路径依赖于此。
@@ -67,6 +76,17 @@ func main() {
 		os.Exit(1)
 	} else if relaunched {
 		return
+	}
+	if len(commandArgs) > 0 {
+		release, err := maintenance.Job()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		defer release()
+	} else if err := maintenance.Check(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	createLayout := runtime.GOOS == "linux" && len(commandArgs) > 0 && (commandArgs[0] == "init" || commandArgs[0] == "install")
 	if err := installlayout.Initialize(absWorkDir, createLayout); err != nil {
@@ -230,6 +250,17 @@ func buildEngine() *gin.Engine {
 
 	// 跨域设置
 	r.Use(filter.CROSMiddleware())
+	r.Use(func(c *gin.Context) {
+		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
+			release, err := maintenance.Job()
+			if err != nil {
+				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"message": err.Error()})
+				return
+			}
+			defer release()
+		}
+		c.Next()
+	})
 	// Redis 连接检查（仅拦截 /pages/redis/ 路径）
 	r.Use(filter.RedisOpenCheckMiddleware())
 	// Basic 认证

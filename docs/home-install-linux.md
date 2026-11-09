@@ -1,6 +1,6 @@
 # Linux /home 集中安装
 
-此功能只用于全新安装。安装目录必须是 root 管理的专用目录，推荐 `/home/jarmaster`；不要放进普通用户可改写的家目录。其他位置的新安装继续使用原来的组件默认目录，已有安装不会自动迁移。
+安装目录必须是 root 管理的专用目录，推荐 `/home/jarmaster`。其他位置的新安装继续使用原来的组件默认目录。已有安装可按[停机迁移流程](#迁移已有安装)搬迁。
 
 ## 安装
 
@@ -29,7 +29,26 @@ sudo ./jarmaster-linux-amd64 init
 
 MySQL 和 PG 仍在各自支持的平台、架构上工作；集中布局不会增加组件原本不支持的架构。服务定义、部署服务启动脚本和 systemd 的系统元数据仍位于系统目录。
 
-`run/install-layout.json` 记录首次初始化选择的版本与绝对目录。升级时保留此文件与整个 `run`，在原位置替换 root 所有的程序并执行初始化。不要修改该文件来迁移目录；没有标记的已有安装保持旧布局。发现同名服务属于其他位置时会拒绝接管。
+`run/install-layout.json` 记录布局版本与绝对目录。升级时保留此文件与整个 `run`，在原位置替换 root 所有的程序并执行初始化。已有安装通过迁移命令生成此文件。发现同名服务属于其他位置时会拒绝接管。
+
+## 迁移已有安装
+
+首版面向 Ubuntu 24.04 和 AlmaLinux 9 上的 `/opt/jarmaster` 标准安装。先在原位置升级并重启到带迁移功能的版本，再把同一个程序复制到专用目录外，例如 `/root/jarmaster-migrate`。需要 `rsync`、systemd、独立且持久挂载的 `/home`，以及充足的目标空间。迁移程序应从 `/opt/jarmaster` 和目标目录之外运行。
+
+```bash
+cd /root
+./jarmaster-migrate migrate plan --target /home/jarmaster
+# 确认预检输出后停止外部应用、数据库客户端及运维脚本的写入
+./jarmaster-migrate migrate apply --target /home/jarmaster --confirm-downtime
+./jarmaster-migrate migrate status
+./jarmaster-migrate migrate commit
+```
+
+`apply` 停止服务、复制和验证数据，随后保持停机。目标中会保留管理数据库、部署文件和已有备份链。预检会列出留在原地的自定义目录，遇到无法安全保留的服务覆盖、活动 PG 外部表空间或未知路径依赖会停止。复制和校验时间随数据量增长。停机期间保留 `/var/lib/jarmaster-migration` 中的迁移记录，重启后可用 `status` 查看阶段。
+
+提交前遇到故障可运行 `./jarmaster-migrate migrate rollback` 恢复旧服务。提交后从新路径启动服务，旧副本继续保留。确认业务可用、历史备份可恢复、增量备份能继续后，再执行 `./jarmaster-migrate migrate cleanup --confirm-delete` 回收根分区空间。
+
+迁移验收在可销毁的虚拟机上执行 `sudo -E bash scripts/headless-test/run-linux.sh --layout migration --platform ubuntu --keep`。AlmaLinux 9 使用 `--platform alma9` 且保持 SELinux Enforcing。Actions 的 `migration` 输入使用 `jarmaster-ubuntu2404-migration` 和 `jarmaster-alma9-selinux` Runner。测试保留目标实例以便重启验证，完成后销毁测试虚拟机。
 
 ## 权限、重装与卸载
 

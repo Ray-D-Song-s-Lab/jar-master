@@ -11,7 +11,7 @@ KEEP=false
 JARMaster_BIN="${JARMaster_BIN:-$ROOT/build/jarmaster-linux-amd64}"
 
 usage() {
-  echo "usage: $0 [--platform ubuntu|centos7|alma9] [--binary PATH] [--layout legacy|home] [--keep]" >&2
+  echo "usage: $0 [--platform ubuntu|centos7|alma9] [--binary PATH] [--layout legacy|home|migration] [--keep]" >&2
   exit 2
 }
 
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
 done
-[[ "$LAYOUT" == legacy || "$LAYOUT" == home ]] || usage
+[[ "$LAYOUT" == legacy || "$LAYOUT" == home || "$LAYOUT" == migration ]] || usage
 
 if [[ ! "$JARMaster_BIN" = /* ]]; then
   JARMaster_BIN="$ROOT/$JARMaster_BIN"
@@ -69,8 +69,8 @@ RABBITMQ_LOG="/var/log/chroot-rabbitmq-test-$TEST_ID"
 REDIS_CREDENTIALS=/etc/chroot-redis/credentials
 MYSQL_CREDENTIALS=/etc/chroot-mysql/credentials
 PG_CREDENTIALS=/etc/chroot-pg/credentials
-if [[ "$LAYOUT" == home ]]; then
-  INSTALL_DIR="/home/jarmaster-headless-$TEST_ID"
+set_home_paths() {
+  INSTALL_DIR="$1"
   JAR_DIR="$INSTALL_DIR/run/projects/hello"
   REDIS_PREFIX="$INSTALL_DIR/run/components/redis"
   MYSQL_PREFIX="$INSTALL_DIR/run/components/mysql"
@@ -93,6 +93,39 @@ if [[ "$LAYOUT" == home ]]; then
   REDIS_CREDENTIALS="$INSTALL_DIR/run/conf/redis/credentials"
   MYSQL_CREDENTIALS="$INSTALL_DIR/run/conf/mysql/credentials"
   PG_CREDENTIALS="$INSTALL_DIR/run/conf/postgres/credentials"
+}
+if [[ "$LAYOUT" == home ]]; then
+  set_home_paths "/home/jarmaster-headless-$TEST_ID"
+elif [[ "$LAYOUT" == migration ]]; then
+  require_command rsync
+  [[ "$PLATFORM" != centos7 ]] || usage
+  [[ "$(findmnt -n -o TARGET -T /home)" == /home ]] || { echo 'Migration requires a dedicated /home filesystem' >&2; exit 1; }
+  INSTALL_DIR=/opt/jarmaster
+  MIGRATION_TARGET="/home/jarmaster-headless-$TEST_ID"
+  JAR_DIR="$INSTALL_DIR/run/projects/hello"
+  REDIS_PREFIX=/opt/chroot-redis
+  MYSQL_PREFIX=/opt/chroot-mysql
+  PG_PREFIX=/opt/chroot-pg
+  RABBITMQ_PREFIX=/opt/chroot-rabbitmq
+  NGINX_PREFIX=/opt/chroot-nginx
+  REDIS_DATA=/var/lib/chroot-redis/data
+  MYSQL_DATA=/var/lib/chroot-mysql/data
+  PG_DATA_ROOT=/var/lib/chroot-pg/data
+  RABBITMQ_DATA=/var/lib/chroot-rabbitmq/data
+  RABBITMQ_CONF=/etc/chroot-rabbitmq/conf
+  RABBITMQ_LOG=/var/log/chroot-rabbitmq
+  NGINX_CONF=/etc/chroot-nginx/conf.d
+  NGINX_CERTS=/etc/chroot-nginx/certs
+  NGINX_WWW=/var/lib/chroot-nginx/www
+  NGINX_LOG=/var/log/chroot-nginx
+  MYSQL_BACKUP_DIR="$INSTALL_DIR/run/backups/mysql"
+  PG_BACKUP_DIR="$INSTALL_DIR/run/backups/postgres"
+  for path in "$INSTALL_DIR" "$MIGRATION_TARGET" /var/lib/jarmaster-migration \
+    "$REDIS_PREFIX" "$MYSQL_PREFIX" "$PG_PREFIX" "$RABBITMQ_PREFIX" "$NGINX_PREFIX" \
+    /etc/chroot-{mysql,pg,redis,rabbitmq,nginx} /var/lib/chroot-{mysql,pg,redis,rabbitmq,nginx} \
+    "$RABBITMQ_LOG" "$NGINX_LOG"; do
+    [[ ! -e "$path" && ! -L "$path" ]] || { echo "Refusing to replace existing path: $path" >&2; exit 1; }
+  done
 fi
 # A home install must exercise empty options, not merely custom explicit paths.
 request_path() { if [[ "$LAYOUT" == legacy ]]; then printf '%s' "$1"; fi; }
@@ -103,6 +136,11 @@ AUTH_COOKIE="/tmp/jarmaster-headless-$TEST_ID.cookies"
 cleanup() {
   local exit_code=${1:-0}
   set +e
+  if [[ "$LAYOUT" == migration && "$exit_code" != 0 && -d /var/lib/jarmaster-migration ]]; then
+    echo 'Preserving the disposable migration fixture and transaction for diagnosis.'
+    "$JARMaster_BIN" migrate status || true
+    return "$exit_code"
+  fi
   if [[ "$exit_code" == 0 && "$KEEP" == true ]]; then
     echo "Kept test installation for reboot verification: $INSTALL_DIR"
     return 0
@@ -148,7 +186,7 @@ cleanup() {
     "$RABBITMQ_PREFIX" "$RABBITMQ_DATA" "$RABBITMQ_CONF" "$RABBITMQ_LOG" \
     "$MYSQL_BACKUP_DIR"
   rm -f "$AUTH_COOKIE"
-  if [[ "$LAYOUT" == home ]] && command -v semanage >/dev/null 2>&1; then
+  if [[ "$LAYOUT" != legacy ]] && command -v semanage >/dev/null 2>&1; then
     local rules pattern remainder
     rules="$(semanage fcontext -l -C 2>/dev/null || true)"
     while read -r pattern remainder; do
@@ -673,6 +711,106 @@ if ! NGINX_PROXY="$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")"; 
   exit 1
 fi
 [[ "$NGINX_PROXY" == ok ]] || { echo "unexpected Nginx reverse-proxy response: $NGINX_PROXY" >&2; dump_service chroot-nginx; exit 1; }
+
+if [[ "$LAYOUT" == migration ]]; then
+  # The separate tablespace test above uses a manual host mount. The
+  # migration fixture leaves only standard, movable storage.
+  pg_exec -c 'DROP TABLE ci_backup_records' -c 'DROP TABLESPACE ci_tablespace'
+  umount "$PG_PREFIX/rootfs$PG_TABLESPACE_DIR"
+  rmdir "$PG_TABLESPACE_DIR"
+  pg_exec -c "CREATE TABLE migration_records(id integer primary key); INSERT INTO migration_records VALUES (1)"
+  api_expect_ok 'postgres/backup/run' '{"type":"full"}' >/dev/null
+  migration_pg="$(api_expect_ok 'postgres/backup/list' | jq -er '.data.sets[] | select(.status == "active") | .setID')"
+  pg_exec -c 'INSERT INTO migration_records VALUES (2)'
+  switch_wal_and_wait_for_pg_archive
+  wait_for_pg_summary
+  api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+  migration_pg_time="$(pg_query "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')")"
+  sleep 2
+  pg_exec -c 'INSERT INTO migration_records VALUES (3)'
+  switch_wal_and_wait_for_pg_archive
+
+  api_expect_ok 'mysql/connection/save' "$(jq -nc --arg port "$MYSQL_PORT" --arg password "$MYSQL_PASSWORD" --arg user "$MYSQL_USER" '{host:"127.0.0.1",port:$port,user:$user,password:$password,tlsMode:"disabled"}')" >/dev/null
+  mysql_exec 'CREATE TABLE ci_logical.migration_records(id INT PRIMARY KEY); INSERT INTO ci_logical.migration_records VALUES (1);'
+  api_expect_ok 'mysql/backup/run' '{"type":"full"}' >/dev/null
+  migration_mysql="$(api_expect_ok 'mysql/backup/list' | jq -er '.data.sets[] | select(.status == "active") | .setID')"
+  mysql_exec 'INSERT INTO ci_logical.migration_records VALUES (2); FLUSH LOGS;'
+  api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+  sleep 1
+  migration_mysql_time="$(mysql_exec 'SELECT DATE_FORMAT(NOW(), "%Y-%m-%d %H:%i:%s")')"
+  sleep 2
+  mysql_exec 'INSERT INTO ci_logical.migration_records VALUES (3); FLUSH LOGS;'
+  api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+
+  "$JARMaster_BIN" migrate plan --target "$MIGRATION_TARGET"
+  fault_tools="$(mktemp -d)"
+  printf '#!/bin/sh\nexit 42\n' > "$fault_tools/rsync"
+  chmod 0755 "$fault_tools/rsync"
+  if PATH="$fault_tools:$PATH" "$JARMaster_BIN" migrate apply --target "$MIGRATION_TARGET" --confirm-downtime; then
+    echo 'Migration unexpectedly succeeded with a failing copy' >&2
+    exit 1
+  fi
+  rm -rf "$fault_tools"
+  "$JARMaster_BIN" migrate status | grep -F applying
+  "$JARMaster_BIN" migrate rollback
+  [[ "$(pg_query 'select count(*) from migration_records')" == 3 ]]
+
+  fault_tools="$(mktemp -d)"
+  printf '#!/bin/sh\nkill -KILL "$PPID"\nexit 42\n' > "$fault_tools/systemd-analyze"
+  chmod 0755 "$fault_tools/systemd-analyze"
+  if PATH="$fault_tools:$PATH" "$JARMaster_BIN" migrate apply --target "$MIGRATION_TARGET" --confirm-downtime; then
+    echo 'Interrupted migration unexpectedly succeeded' >&2
+    exit 1
+  fi
+  rm -rf "$fault_tools"
+  grep -Fq "$MIGRATION_TARGET/jarmaster" /etc/systemd/system/jarmaster.service
+  "$JARMaster_BIN" migrate rollback
+  grep -Fq '/opt/jarmaster/jarmaster' /etc/systemd/system/jarmaster.service
+
+  if [[ "$PLATFORM" == alma9 ]]; then
+    semanage fcontext -a -t var_t "$MIGRATION_TARGET(/.*)?"
+    if "$JARMaster_BIN" migrate apply --target "$MIGRATION_TARGET" --confirm-downtime; then
+      echo 'Migration unexpectedly accepted a conflicting SELinux label' >&2
+      exit 1
+    fi
+    "$JARMaster_BIN" migrate rollback
+    semanage fcontext -d "$MIGRATION_TARGET(/.*)?"
+  fi
+
+  "$JARMaster_BIN" migrate apply --target "$MIGRATION_TARGET" --confirm-downtime
+  "$JARMaster_BIN" migrate status | grep -F ready
+  [[ ! -e /opt/jarmaster ]]
+  if systemctl is-active --quiet jarmaster; then
+    echo 'JarMaster started before commit' >&2
+    exit 1
+  fi
+  "$JARMaster_BIN" migrate commit
+  set_home_paths "$MIGRATION_TARGET"
+  REDIS_CLI=(chroot "$REDIS_PREFIX/rootfs" /usr/bin/redis-cli -h 127.0.0.1 -p "$REDIS_PORT")
+  wait_http "http://127.0.0.1:$NGINX_PORT/jarmaster-health"
+  [[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")" == ok ]]
+  "${REDIS_CLI[@]}" -a "$REDIS_PASSWORD" --no-auth-warning GET headless-redis | grep -Fx persisted
+  curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$RABBIT_URL/queues/%2F/headless-delayed" >/dev/null
+  api_login
+  [[ "$(pg_query 'select count(*) from migration_records')" == 3 ]]
+  [[ "$(mysql_exec 'SELECT COUNT(*) FROM ci_logical.migration_records')" == 3 ]]
+  api_expect_ok 'postgres/backup/list' | jq -e --arg set "$migration_pg" --arg root "$PG_BACKUP_DIR/" '.data.sets[] | select(.setID == $set) | .backupDir | startswith($root)' >/dev/null
+  api_expect_ok 'mysql/backup/list' | jq -e --arg set "$migration_mysql" --arg root "$MYSQL_BACKUP_DIR/" '.data.sets[] | select(.setID == $set) | .backupDir | startswith($root)' >/dev/null
+  pg_exec -c 'INSERT INTO migration_records VALUES (4)'
+  switch_wal_and_wait_for_pg_archive
+  wait_for_pg_summary
+  api_expect_ok 'postgres/backup/run' '{"type":"incremental"}' >/dev/null
+  mysql_exec 'INSERT INTO ci_logical.migration_records VALUES (4); FLUSH LOGS;'
+  api_expect_ok 'mysql/backup/run' '{"type":"incremental"}' >/dev/null
+  api_expect_ok 'postgres/backup/restore' "$(jq -nc --arg setId "$migration_pg" --arg password "$ADMIN_PASSWORD" --arg pointInTime "$migration_pg_time" '{setId:$setId,confirmPassword:$password,pointInTime:$pointInTime}')" >/dev/null
+  wait_for_pg_recovery_complete
+  [[ "$(pg_query 'select string_agg(id::text, chr(44) order by id) from migration_records')" == '1,2' ]]
+  api_expect_ok 'mysql/backup/restore' "$(jq -nc --arg setId "$migration_mysql" --arg password "$ADMIN_PASSWORD" --arg pointInTime "$migration_mysql_time" '{setId:$setId,confirmPassword:$password,pointInTime:$pointInTime}')" >/dev/null
+  [[ "$(mysql_exec 'SELECT GROUP_CONCAT(id ORDER BY id) FROM ci_logical.migration_records')" == '1,2' ]]
+  "$JARMaster_BIN" migrate cleanup --confirm-delete
+  [[ "$(stat -c %d "$INSTALL_DIR/run/data")" == "$(stat -c %d /home)" ]]
+  ! compgen -G '/opt/jarmaster.jarmaster-retired-*' >/dev/null
+fi
 
 note_summary "headless-test passed on $PLATFORM ($TEST_ID)"
 echo "headless-test passed on $PLATFORM"

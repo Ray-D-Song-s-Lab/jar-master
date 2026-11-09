@@ -1,6 +1,7 @@
 package appservice
 
 import (
+	"jarmaster-go/util/maintenance"
 	"time"
 
 	"jarmaster-go/db/postgresbackup"
@@ -27,6 +28,11 @@ func runPostgresBackupScheduler() {
 }
 
 func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
+	release, err := maintenance.Job()
+	if err != nil {
+		return
+	}
+	defer release()
 	cfg := configutil.GetPostgresBackupConfig()
 	if !cfg.Enabled {
 		retry.reset()
