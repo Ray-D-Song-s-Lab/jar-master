@@ -253,12 +253,11 @@ func Relabel(path string, recursive bool) error {
 	if err != nil || !enabled {
 		return err
 	}
-	args := []string{"-F"}
+	flags := "-F"
 	if recursive {
-		args = append(args, "-R")
+		flags = "-RF"
 	}
-	args = append(args, path)
-	if _, err := output("restorecon", args...); err != nil {
+	if _, err := output("restorecon", flags, path); err != nil {
 		return err
 	}
 	_, err = output("matchpathcon", "-V", path)

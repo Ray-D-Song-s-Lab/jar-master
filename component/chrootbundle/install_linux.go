@@ -4,6 +4,7 @@ package chrootbundle
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"jarmaster-go/util/fileutil"
@@ -88,7 +89,11 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 
 	emit("执行 %s 安装脚本，这一步会复制 rootfs 并注册 systemd 服务，请耐心等待...", b.Label)
 	script := filepath.Join(packageDir, "install.sh")
-	if err := runStreaming(emit, extraEnv, "bash", args(script)...); err != nil {
+	installArgs := args(script)
+	if needsMissingUnitCompat(b.ServiceName) {
+		installArgs = append([]string{"-c", missingUnitCompat, "jarmaster-component-install"}, installArgs...)
+	}
+	if err := runStreaming(emit, extraEnv, "bash", installArgs...); err != nil {
 		return fmt.Errorf("%s 安装脚本执行失败: %w", b.Label, err)
 	}
 
@@ -96,6 +101,31 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	emit("安装完成，服务 %s 已启动", b.ServiceName)
 	return nil
 }
+
+func needsMissingUnitCompat(service string) bool {
+	out, err := exec.Command("systemctl", "show", service+".service", "--property=LoadState,ExecStart,ProtectHome,InaccessiblePaths,ReadOnlyPaths").Output()
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1 && strings.Contains("\n"+string(out)+"\n", "\nLoadState=not-found\n")
+}
+
+// systemd 219 may report a missing unit and exit 1. Normalize only this query
+// in the packaged installer shell so its usual service checks can run.
+const missingUnitCompat = `
+systemctl() {
+    if [[ "${1-}" != show ]]; then
+        command systemctl "$@"
+        return
+    fi
+    local output status=0
+    output="$(command systemctl "$@")" || status=$?
+    printf '%s\n' "$output"
+    if [[ $status == 1 && $'\n'$output$'\n' == *$'\nLoadState=not-found\n'* ]]; then
+        return 0
+    fi
+    return "$status"
+}
+source "$@"
+`
 
 func (b Bundle) extract(bundle, extractDir string, emit func(string, ...any)) error {
 	if _, err := exec.LookPath("tar"); err != nil {
