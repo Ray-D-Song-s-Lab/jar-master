@@ -98,6 +98,19 @@ func TestServiceConflictAndRestrictions(t *testing.T) {
 	}
 }
 
+func TestCheckServiceHandlesMissingUnitWithNonzeroExit(t *testing.T) {
+	commands := t.TempDir()
+	t.Setenv("PATH", commands)
+	fakeCommand(t, commands, "systemctl", "echo 'WorkingDirectory='\necho 'ProtectHome=no'\necho 'LoadState=not-found'\nexit 1\n")
+	if err := CheckService("jarmaster", "/home/jarmaster"); err != nil {
+		t.Fatalf("missing unit should allow installation: %v", err)
+	}
+	fakeCommand(t, commands, "systemctl", "echo 'Failed to connect to bus' >&2\nexit 1\n")
+	if err := CheckService("jarmaster", "/home/jarmaster"); err == nil || !strings.Contains(err.Error(), "Failed to connect to bus") {
+		t.Fatalf("expected the systemd connection error, got %v", err)
+	}
+}
+
 func TestMountRestrictions(t *testing.T) {
 	for _, tc := range []struct {
 		fs, options string

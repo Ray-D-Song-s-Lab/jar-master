@@ -47,10 +47,11 @@ func validateOwnedFile(path string, private bool) error {
 
 func output(name string, args ...string) (string, error) {
 	data, err := exec.Command(name, args...).CombinedOutput()
+	result := strings.TrimSpace(string(data))
 	if err != nil {
-		return "", fmt.Errorf("%s 执行失败: %w: %s", name, err, strings.TrimSpace(string(data)))
+		return result, fmt.Errorf("%s 执行失败: %w: %s", name, err, result)
 	}
-	return strings.TrimSpace(string(data)), nil
+	return result, nil
 }
 
 func CheckService(name, root string) error {
@@ -60,13 +61,17 @@ func CheckService(name, root string) error {
 
 func serviceInstalled(name, root string) (bool, error) {
 	data, err := output("systemctl", "show", name+".service", "--property=LoadState,ExecStart,WorkingDirectory,ProtectHome,InaccessiblePaths,ReadOnlyPaths")
+	// Some systemd versions return a nonzero status for a missing unit.
+	if strings.Contains("\n"+data+"\n", "\nLoadState=not-found\n") {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
 	if err := checkServiceProperties(name, root, data); err != nil {
 		return false, err
 	}
-	return !strings.Contains("\n"+data+"\n", "\nLoadState=not-found\n"), nil
+	return true, nil
 }
 
 func checkServiceProperties(name, root, data string) error {

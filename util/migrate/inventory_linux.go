@@ -133,10 +133,11 @@ func (p *inventory) rewrite(text string) string {
 
 func run(name string, args ...string) (string, error) {
 	out, err := exec.Command(name, args...).CombinedOutput()
+	result := strings.TrimSpace(string(out))
 	if err != nil {
-		return "", fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)))
+		return result, fmt.Errorf("%s: %w: %s", name, err, result)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return result, nil
 }
 
 func properties(name string) (map[string]string, error) {

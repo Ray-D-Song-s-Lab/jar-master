@@ -12,6 +12,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestPropertiesHandlesMissingUnitWithNonzeroExit(t *testing.T) {
+	commands := t.TempDir()
+	t.Setenv("PATH", commands)
+	script := "#!/bin/sh\necho 'LoadState=not-found'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(commands, "systemctl"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := properties("chroot-pg")
+	if err != nil || got["LoadState"] != "not-found" {
+		t.Fatalf("missing optional unit: properties = %v, error = %v", got, err)
+	}
+}
+
 func TestMigrationRebasesOnlyManagedPaths(t *testing.T) {
 	p := inventory{Target: "/home/jarmaster", Moves: []move{
 		{From: legacyRoot, To: "/home/jarmaster"},
