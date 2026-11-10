@@ -19,7 +19,7 @@ func ValidateServiceInstallPath() error {
 		if err := installlayout.CheckService("jarmaster", root); err != nil {
 			return err
 		}
-		return installlayout.Prepare(root)
+		return installlayout.Prepare(root, true)
 	}
 	if !isSELinuxEnforcing() {
 		return nil

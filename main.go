@@ -161,7 +161,7 @@ func main() {
 			}
 		}
 		if action == "init" {
-			if diskErr := cli.ConfirmRootDiskSpace(); diskErr != nil {
+			if diskErr := cli.ConfirmInstallDiskSpace(installlayout.Root()); diskErr != nil {
 				if autoInit {
 					cli.ShowAutoInitResult(false, diskErr.Error())
 				}

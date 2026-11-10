@@ -2,11 +2,10 @@ package diskutil
 
 import "fmt"
 
-// MinRootFreeBytes is the recommended free space on the root filesystem for a
-// new Linux installation.
-const MinRootFreeBytes = 200 << 30
+// MinFreeBytes is the recommended free space for a new Linux installation.
+const MinFreeBytes = 200 << 30
 
-// Space describes free space on the root filesystem when it was checked.
+// Space describes free space on the checked filesystem.
 type Space struct {
 	FreeBytes uint64
 	Checked   bool
@@ -14,7 +13,7 @@ type Space struct {
 
 // BelowMin reports whether free is under the recommended 200 GiB.
 func BelowMin(free uint64) bool {
-	return free < MinRootFreeBytes
+	return free < MinFreeBytes
 }
 
 // FormatGiB renders a byte count as a one-decimal GiB value.

@@ -2,14 +2,23 @@
 
 package diskutil
 
-import "testing"
+import (
+	"errors"
+	"io/fs"
+	"path/filepath"
+	"testing"
+)
 
-func TestRootFreeLinux(t *testing.T) {
-	space, err := RootFree()
+func TestFreeLinux(t *testing.T) {
+	dir := t.TempDir()
+	space, err := Free(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !space.Checked {
-		t.Fatal("expected root filesystem to be checked on Linux")
+		t.Fatal("expected the directory filesystem to be checked on Linux")
+	}
+	if _, err := Free(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("expected an error for a missing path, got %v", err)
 	}
 }

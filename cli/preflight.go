@@ -16,26 +16,23 @@ func DirectRunWarning() string {
 	return "警告：直接运行不会将 JarMaster 注册为系统服务，请使用 init 命令。"
 }
 
-func lowRootDiskPrompt(freeBytes uint64) string {
-	return fmt.Sprintf("根目录可用容量过小（当前 %s，建议至少 200 GiB），是否继续安装？[Y/N] ", diskutil.FormatGiB(freeBytes))
-}
-
-func lowRootDiskNonInteractiveWarning(freeBytes uint64) string {
-	return fmt.Sprintf("警告：根目录可用容量过小（当前 %s，建议至少 200 GiB），继续安装。", diskutil.FormatGiB(freeBytes))
-}
-
-func confirmRootDiskSpace(space diskutil.Space, lookupErr error, in io.Reader, out io.Writer, interactive bool) error {
+func confirmInstallDiskSpace(path string, space diskutil.Space, lookupErr error, in io.Reader, out io.Writer, interactive bool) error {
 	if lookupErr != nil {
 		return lookupErr
 	}
 	if !space.Checked || !diskutil.BelowMin(space.FreeBytes) {
 		return nil
 	}
+	location := "根目录"
+	if path != "/" {
+		location = fmt.Sprintf("安装目录 %s 所在分区", path)
+	}
+	warning := fmt.Sprintf("%s可用容量过小（当前 %s，建议至少 %d GiB）", location, diskutil.FormatGiB(space.FreeBytes), diskutil.MinFreeBytes>>30)
 	if !interactive {
-		_, err := fmt.Fprintln(out, lowRootDiskNonInteractiveWarning(space.FreeBytes))
+		_, err := fmt.Fprintln(out, "警告："+warning+"，继续安装。")
 		return err
 	}
-	ok, err := ConfirmYN(in, out, lowRootDiskPrompt(space.FreeBytes))
+	ok, err := ConfirmYN(in, out, warning+"，是否继续安装？[Y/N] ")
 	if err != nil {
 		return err
 	}
@@ -45,10 +42,13 @@ func confirmRootDiskSpace(space diskutil.Space, lookupErr error, in io.Reader, o
 	return nil
 }
 
-// ConfirmRootDiskSpace warns when the root filesystem has less than 200 GiB
-// free. Interactive terminals must answer Y to continue; non-TTY sessions
-// print the warning and continue so scripts are not blocked.
-func ConfirmRootDiskSpace() error {
-	space, err := diskutil.RootFree()
-	return confirmRootDiskSpace(space, err, os.Stdin, os.Stderr, IsStdinTerminal())
+// ConfirmInstallDiskSpace checks the selected layout's filesystem. The legacy
+// layout uses the root filesystem for components and data by default.
+func ConfirmInstallDiskSpace(layoutRoot string) error {
+	path := layoutRoot
+	if path == "" {
+		path = "/"
+	}
+	space, err := diskutil.Free(path)
+	return confirmInstallDiskSpace(path, space, err, os.Stdin, os.Stderr, IsStdinTerminal())
 }

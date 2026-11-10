@@ -133,7 +133,8 @@ func Initialize(root string, create bool) error {
 	} else if installed {
 		return nil
 	}
-	if err := Prepare(root); err != nil {
+	// The service path check reports capacity after the layout is recorded.
+	if err := Prepare(root, false); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(marker), 0755); err != nil {

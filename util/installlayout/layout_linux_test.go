@@ -234,6 +234,9 @@ func TestInitializeHomeProcess(t *testing.T) {
 		if Root() != root {
 			t.Fatal("new home layout not activated")
 		}
+		if err := Prepare(root, true); err != nil {
+			t.Fatal(err)
+		}
 		info, err := os.Stat(filepath.Join(root, Marker))
 		if err != nil || info.Mode().Perm() != 0600 {
 			t.Fatalf("record permissions: %v", err)
@@ -282,7 +285,11 @@ func TestInitializeHomeProcess(t *testing.T) {
 	}
 	child := exec.Command(copyPath, "-test.run=^TestInitializeHomeProcess$", "-test.v")
 	child.Env = append(os.Environ(), "JARMASTER_LAYOUT_CHILD=1")
-	if data, err := child.CombinedOutput(); err != nil {
+	data, err := child.CombinedOutput()
+	if err != nil {
 		t.Fatalf("%v\n%s", err, data)
+	}
+	if count := strings.Count(string(data), "安装目录 "+root+"；分区 "); count != 1 {
+		t.Fatalf("expected one installation space report, got %d\n%s", count, data)
 	}
 }

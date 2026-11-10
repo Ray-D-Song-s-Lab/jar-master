@@ -40,40 +40,48 @@ func TestConfirmYN(t *testing.T) {
 	}
 }
 
-func TestConfirmRootDiskSpace(t *testing.T) {
+func TestConfirmInstallDiskSpace(t *testing.T) {
 	low := diskutil.Space{FreeBytes: 100 << 30, Checked: true}
 	enough := diskutil.Space{FreeBytes: 200 << 30, Checked: true}
 
 	t.Run("skip when not checked", func(t *testing.T) {
-		if err := confirmRootDiskSpace(diskutil.Space{}, nil, strings.NewReader(""), &strings.Builder{}, true); err != nil {
+		if err := confirmInstallDiskSpace("/", diskutil.Space{}, nil, strings.NewReader(""), &strings.Builder{}, true); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Run("skip when enough space", func(t *testing.T) {
-		if err := confirmRootDiskSpace(enough, nil, strings.NewReader(""), &strings.Builder{}, true); err != nil {
+		var out strings.Builder
+		if err := confirmInstallDiskSpace("/home/jarmaster", enough, nil, strings.NewReader(""), &out, true); err != nil {
 			t.Fatal(err)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("unexpected prompt: %q", out.String())
 		}
 	})
 	t.Run("lookup error", func(t *testing.T) {
-		err := confirmRootDiskSpace(diskutil.Space{}, errors.New("statfs"), strings.NewReader(""), &strings.Builder{}, true)
+		err := confirmInstallDiskSpace("/", diskutil.Space{}, errors.New("statfs"), strings.NewReader(""), &strings.Builder{}, true)
 		if err == nil || err.Error() != "statfs" {
 			t.Fatalf("error = %v", err)
 		}
 	})
 	t.Run("interactive yes", func(t *testing.T) {
-		if err := confirmRootDiskSpace(low, nil, strings.NewReader("Y\n"), &strings.Builder{}, true); err != nil {
+		var out strings.Builder
+		if err := confirmInstallDiskSpace("/home/jarmaster", low, nil, strings.NewReader("Y\n"), &out, true); err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "安装目录 /home/jarmaster 所在分区可用容量过小") {
+			t.Fatalf("prompt = %q", out.String())
 		}
 	})
 	t.Run("interactive no", func(t *testing.T) {
-		err := confirmRootDiskSpace(low, nil, strings.NewReader("n\n"), &strings.Builder{}, true)
+		err := confirmInstallDiskSpace("/", low, nil, strings.NewReader("n\n"), &strings.Builder{}, true)
 		if !errors.Is(err, errInitCancelled) {
 			t.Fatalf("error = %v, want cancelled", err)
 		}
 	})
 	t.Run("non interactive continues", func(t *testing.T) {
 		var out strings.Builder
-		if err := confirmRootDiskSpace(low, nil, strings.NewReader(""), &out, false); err != nil {
+		if err := confirmInstallDiskSpace("/", low, nil, strings.NewReader(""), &out, false); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(out.String(), "警告：根目录可用容量过小") {

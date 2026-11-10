@@ -9,9 +9,9 @@ func TestBelowMin(t *testing.T) {
 		want bool
 	}{
 		{name: "zero", free: 0, want: true},
-		{name: "just under", free: MinRootFreeBytes - 1, want: true},
-		{name: "exactly 200 GiB", free: MinRootFreeBytes, want: false},
-		{name: "above", free: MinRootFreeBytes + 1, want: false},
+		{name: "just under", free: MinFreeBytes - 1, want: true},
+		{name: "exactly 200 GiB", free: MinFreeBytes, want: false},
+		{name: "above", free: MinFreeBytes + 1, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -23,7 +23,7 @@ func TestBelowMin(t *testing.T) {
 }
 
 func TestFormatGiB(t *testing.T) {
-	if got := FormatGiB(MinRootFreeBytes); got != "200.0 GiB" {
+	if got := FormatGiB(MinFreeBytes); got != "200.0 GiB" {
 		t.Fatalf("FormatGiB(200 GiB) = %q", got)
 	}
 	if got := FormatGiB(100 << 30); got != "100.0 GiB" {

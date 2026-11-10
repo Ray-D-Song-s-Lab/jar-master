@@ -172,7 +172,7 @@ func selinuxEnabled() (bool, error) {
 func SELinuxEnabled() (bool, error) { return selinuxEnabled() }
 
 // Prepare is used for explicit installation, never for a periodic task.
-func Prepare(root string) error {
+func Prepare(root string, reportSpace bool) error {
 	if err := validateRoot(root); err != nil {
 		return err
 	}
@@ -208,10 +208,12 @@ func Prepare(root string) error {
 	if space.Bavail == 0 {
 		return fmt.Errorf("安装分区无可用空间: %s", root)
 	}
-	fmt.Printf("安装目录 %s；分区 %s (%s)，可用 %.2f GiB\n", root, fields[0], fields[1], float64(space.Bavail)*float64(space.Bsize)/(1<<30))
-	var rootStat, targetStat syscall.Stat_t
-	if syscall.Stat("/", &rootStat) == nil && syscall.Stat(root, &targetStat) == nil && rootStat.Dev == targetStat.Dev {
-		fmt.Println("提示：安装目录与 / 位于同一分区，使用 /home 不会增加可用容量。")
+	if reportSpace {
+		fmt.Printf("安装目录 %s；分区 %s (%s)，可用 %.2f GiB\n", root, fields[0], fields[1], float64(space.Bavail)*float64(space.Bsize)/(1<<30))
+		var rootStat, targetStat syscall.Stat_t
+		if syscall.Stat("/", &rootStat) == nil && syscall.Stat(root, &targetStat) == nil && rootStat.Dev == targetStat.Dev {
+			fmt.Println("提示：安装目录与 / 位于同一分区，使用 /home 不会增加可用容量。")
+		}
 	}
 	enabled, err := selinuxEnabled()
 	if err != nil || !enabled {
