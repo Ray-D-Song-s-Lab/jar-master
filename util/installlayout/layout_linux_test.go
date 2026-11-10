@@ -85,13 +85,15 @@ func TestServiceConflictAndRestrictions(t *testing.T) {
 		{base + "ProtectHome=read-only", false},
 		{base + "InaccessiblePaths=/home", false},
 		{base + "ReadOnlyPaths=/home/jarmaster", false},
+		{base + "ReadOnlyDirectories=/home/jarmaster", false},
+		{base + "InaccessibleDirectories=/home", false},
 		{base + "ReadOnlyPaths=/home/jarmaster/run", false},
 		{base + "ReadOnlyPaths=/srv", true},
 		{"LoadState=loaded\nExecStart={ path=/opt/old/jarmaster ; argv[]=/home/jarmaster ; }", false},
 		{"LoadState=loaded\nExecStart={ path=/home/jarmaster-other/jarmaster ; }", false},
 		{"LoadState=error", false},
 	} {
-		err := checkServiceProperties("jarmaster", "/home/jarmaster", tc.properties)
+		err := checkServiceProperties("jarmaster", "/home/jarmaster", parseServiceProperties(tc.properties))
 		if (err == nil) != tc.valid {
 			t.Fatalf("%s: %v", tc.properties, err)
 		}

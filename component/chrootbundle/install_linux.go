@@ -90,8 +90,8 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	emit("执行 %s 安装脚本，这一步会复制 rootfs 并注册 systemd 服务，请耐心等待...", b.Label)
 	script := filepath.Join(packageDir, "install.sh")
 	installArgs := args(script)
-	if needsMissingUnitCompat(b.ServiceName) {
-		installArgs = append([]string{"-c", missingUnitCompat, "jarmaster-component-install"}, installArgs...)
+	if needsLegacySystemd(b.ServiceName) {
+		installArgs = append([]string{"-c", legacySystemd, "jarmaster-component-install"}, installArgs...)
 	}
 	if err := runStreaming(emit, extraEnv, "bash", installArgs...); err != nil {
 		return fmt.Errorf("%s 安装脚本执行失败: %w", b.Label, err)
@@ -102,27 +102,28 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	return nil
 }
 
-func needsMissingUnitCompat(service string) bool {
+func needsLegacySystemd(service string) bool {
 	out, err := exec.Command("systemctl", "show", service+".service", "--property=LoadState,ExecStart,ProtectHome,InaccessiblePaths,ReadOnlyPaths").Output()
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 1 && strings.Contains("\n"+string(out)+"\n", "\nLoadState=not-found\n")
+	state := "\n" + string(out) + "\n"
+	return errors.As(err, &exit) && exit.ExitCode() == 1 &&
+		(strings.Contains(state, "\nLoadState=not-found\n") || strings.Contains(state, "\nLoadState=loaded\n"))
 }
 
-// systemd 219 may report a missing unit and exit 1. Normalize only this query
-// in the packaged installer shell so its usual service checks can run.
-const missingUnitCompat = `
+// systemd 219 rejects the property names used in the bundled scripts. Query
+// all properties and pass only those needed by their service checks.
+const legacySystemd = `
 systemctl() {
-    if [[ "${1-}" != show ]]; then
+    if [[ "${1-}" != show || "${3-}" != --property=LoadState,ExecStart,ProtectHome,InaccessiblePaths,ReadOnlyPaths || "$#" != 3 ]]; then
         command systemctl "$@"
         return
     fi
-    local output status=0
-    output="$(command systemctl "$@")" || status=$?
-    printf '%s\n' "$output"
-    if [[ $status == 1 && $'\n'$output$'\n' == *$'\nLoadState=not-found\n'* ]]; then
-        return 0
-    fi
-    return "$status"
+    local output
+    output="$(command systemctl show "$2")" || return
+    printf '%s\n' "$output" | sed -n \
+        -e '/^\(LoadState\|ExecStart\|ProtectHome\|InaccessiblePaths\|ReadOnlyPaths\)=/p' \
+        -e 's/^InaccessibleDirectories=/InaccessiblePaths=/p' \
+        -e 's/^ReadOnlyDirectories=/ReadOnlyPaths=/p'
 }
 source "$@"
 `

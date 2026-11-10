@@ -62,26 +62,52 @@ func CheckService(name, root string) error {
 }
 
 func serviceInstalled(name, root string) (bool, error) {
-	data, err := output("systemctl", "show", name+".service", "--property=LoadState,ExecStart,WorkingDirectory,ProtectHome,InaccessiblePaths,ReadOnlyPaths")
-	// Some systemd versions return a nonzero status for a missing unit.
-	if strings.Contains("\n"+data+"\n", "\nLoadState=not-found\n") {
-		return false, nil
-	}
+	props, err := ServiceProperties(name)
 	if err != nil {
 		return false, err
 	}
-	if err := checkServiceProperties(name, root, data); err != nil {
+	if err := checkServiceProperties(name, root, props); err != nil {
 		return false, err
 	}
-	return true, nil
+	return props["LoadState"] != "not-found", nil
 }
 
-func checkServiceProperties(name, root, data string) error {
+// ServiceProperties reads the supported properties on this systemd version.
+// Asking for unknown property names causes systemd 219 to exit unsuccessfully.
+func ServiceProperties(name string) (map[string]string, error) {
+	data, err := exec.Command("systemctl", "show", name+".service").Output()
+	props := parseServiceProperties(string(data))
+	if err != nil && props["LoadState"] != "not-found" {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return nil, fmt.Errorf("systemctl 执行失败: %w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return nil, fmt.Errorf("systemctl 执行失败: %w", err)
+	}
+	return props, nil
+}
+
+func parseServiceProperties(data string) map[string]string {
 	props := map[string]string{}
 	for _, line := range strings.Split(data, "\n") {
 		key, value, _ := strings.Cut(line, "=")
-		props[key] = value
+		switch key {
+		case "InaccessibleDirectories":
+			key = "InaccessiblePaths"
+		case "ReadOnlyDirectories":
+			key = "ReadOnlyPaths"
+		}
+		switch key {
+		case "InaccessiblePaths", "ReadOnlyPaths":
+			props[key] = strings.TrimSpace(props[key] + " " + value)
+		case "LoadState", "FragmentPath", "DropInPaths", "ExecStart", "WorkingDirectory", "ActiveState", "UnitFileState", "MainPID", "ProtectHome", "ProtectSystem", "BindPaths", "BindReadOnlyPaths", "RootDirectory", "RootImage":
+			props[key] = value
+		}
 	}
+	return props
+}
+
+func checkServiceProperties(name, root string, props map[string]string) error {
 	if props["LoadState"] == "not-found" {
 		return nil
 	}

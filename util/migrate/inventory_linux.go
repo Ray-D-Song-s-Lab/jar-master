@@ -142,16 +142,7 @@ func run(name string, args ...string) (string, error) {
 }
 
 func properties(name string) (map[string]string, error) {
-	out, err := run("systemctl", "show", name+".service", "--property=LoadState,FragmentPath,DropInPaths,ExecStart,WorkingDirectory,ActiveState,UnitFileState,MainPID,ProtectHome,ProtectSystem,InaccessiblePaths,ReadOnlyPaths,BindPaths,BindReadOnlyPaths,RootDirectory,RootImage")
-	if err != nil && !strings.Contains("\n"+out+"\n", "\nLoadState=not-found\n") {
-		return nil, err
-	}
-	result := map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
-		key, value, _ := strings.Cut(line, "=")
-		result[key] = value
-	}
-	return result, nil
+	return installlayout.ServiceProperties(name)
 }
 
 func stat(path string) (syscall.Stat_t, error) {
