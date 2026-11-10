@@ -10,6 +10,7 @@ import (
 	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/privilegeutil"
+	"jarmaster-go/util/selinuxtools"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +69,20 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	if installlayout.Root() != "" {
 		if _, err := os.Stat(filepath.Join(packageDir, "install-layout.sh")); err != nil {
 			return fmt.Errorf("%s 安装包不支持 /home 集中布局，请更新组件安装包后重试", b.Label)
+		}
+		enabled, err := installlayout.SELinuxEnabled()
+		if err != nil {
+			return err
+		}
+		if enabled {
+			path, cleanup, err := selinuxtools.ComponentPath()
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			if path != "" {
+				extraEnv = append(extraEnv, "PATH="+path)
+			}
 		}
 	}
 

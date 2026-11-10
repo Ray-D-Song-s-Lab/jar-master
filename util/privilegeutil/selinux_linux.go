@@ -44,8 +44,8 @@ func ValidateServiceInstallPath() error {
 }
 
 func isSELinuxEnforcing() bool {
-	output, err := exec.Command("getenforce").Output()
-	return err == nil && strings.EqualFold(strings.TrimSpace(string(output)), "enforcing")
+	mode, _ := installlayout.SELinuxMode()
+	return mode == "Enforcing"
 }
 
 func selinuxContext(path string) (string, error) {

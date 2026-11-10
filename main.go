@@ -31,11 +31,13 @@ import (
 	"jarmaster-go/util/proxymanager"
 	"jarmaster-go/util/resourceutil"
 	"jarmaster-go/util/routeutil"
+	"jarmaster-go/util/selinuxtools"
 	"jarmaster-go/util/sessionutil"
 	"jarmaster-go/util/updater"
 )
 
 func main() {
+	selinuxtools.SetEmbeddedHelper(embeddedResources, embeddedResourcesRoot+"/selinux/jarmaster-selinux")
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if err := migrate.Run(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

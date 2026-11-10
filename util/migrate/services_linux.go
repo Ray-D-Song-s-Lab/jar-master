@@ -132,10 +132,10 @@ func checkPlatform() error {
 			version = strings.Trim(value, "\"")
 		}
 	}
-	if id == "ubuntu" && version == "24.04" || id == "almalinux" && strings.SplitN(version, ".", 2)[0] == "9" {
+	if id == "ubuntu" && version == "24.04" || id == "almalinux" && strings.SplitN(version, ".", 2)[0] == "9" || id == "centos" && version == "7" {
 		return nil
 	}
-	return fmt.Errorf("此版本的迁移支持 Ubuntu 24.04 和 AlmaLinux 9，当前系统为 %s %s", id, version)
+	return fmt.Errorf("此版本的迁移支持 Ubuntu 24.04、AlmaLinux 9 和 CentOS 7，当前系统为 %s %s", id, version)
 }
 
 func (p *inventory) addProjects() error {

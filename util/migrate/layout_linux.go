@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"jarmaster-go/util/installlayout"
+	"jarmaster-go/util/selinuxtools"
 )
 
 type labelRule struct{ Pattern, Type string }
@@ -62,12 +62,7 @@ func checkLabelTools() error {
 	if err != nil || !enabled {
 		return err
 	}
-	for _, tool := range []string{"semanage", "restorecon", "matchpathcon"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			return fmt.Errorf("SELinux 已启用，请安装 %s", tool)
-		}
-	}
-	return nil
+	return selinuxtools.Check()
 }
 
 func labelType(context string) string {

@@ -12,6 +12,7 @@ pnpm --dir web check  # TypeScript + ESLint
 ```
 
 Release builds embed platform resources via `task fetch-build-resources` (or `task fetch-runtime-resources` for Go tests only).
+Building the Linux amd64 release also requires Zig 0.16.0 to compile its SELinux compatibility helper for the CentOS 7 glibc ABI.
 
 ## Headless CLI
 

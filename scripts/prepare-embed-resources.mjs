@@ -2,6 +2,7 @@
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = join(scriptDir, '..')
@@ -145,6 +146,14 @@ async function main() {
     console.log('linux-arm64 不含 Redis / Nginx 安装包；chroot 发行包只构建 amd64，请连接外部服务。')
   }
   if (target === 'linux-amd64') {
+    const selinuxDir = join(embedRoot, 'selinux')
+    await mkdir(selinuxDir, { recursive: true })
+    execFileSync('zig', [
+      'cc', '-target', 'x86_64-linux-gnu.2.17', '-std=gnu11', '-D_GNU_SOURCE',
+      '-Os', '-Wall', '-Wextra', '-Werror',
+      '-o', join(selinuxDir, 'jarmaster-selinux'),
+      join(scriptDir, 'selinux', 'jarmaster-selinux.c'), '-ldl',
+    ], { stdio: 'inherit' })
     // chroot 发行包只有 amd64 版本，其他目标平台不提供这些组件的自动安装。
     await copyOptionalTargetBundle('redis', target, 'tar.gz')
     await copyOptionalTargetBundle('mysql', target, 'tar.gz')

@@ -99,7 +99,6 @@ if [[ "$LAYOUT" == home ]]; then
   set_home_paths "/home/jarmaster-headless-$TEST_ID"
 elif [[ "$LAYOUT" == migration ]]; then
   require_command rsync
-  [[ "$PLATFORM" != centos7 ]] || usage
   [[ "$(findmnt -n -o TARGET -T /home)" == /home ]] || { echo 'Migration requires a dedicated /home filesystem' >&2; exit 1; }
   INSTALL_DIR=/opt/jarmaster
   MIGRATION_TARGET=/home/jarmaster

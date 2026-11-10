@@ -6,7 +6,7 @@
 
 先用 `findmnt --target /home` 和 `df -h / /home` 确认空间确实来自目标分区。程序所在分区需要可写、允许执行，并支持逐文件 SELinux 标签；不支持 NFS/CIFS、`noexec` 或固定 `context=` 的集中安装。不要为了安装程序全局关闭 SELinux 或放宽个人家目录权限。
 
-在 SELinux 已启用的系统预装 `policycoreutils`、`policycoreutils-python-utils`（CentOS 7 为 `policycoreutils-python`），保证 `getenforce`、`semanage`、`restorecon`、`matchpathcon` 可用。
+SELinux 启用时，JarMaster 优先使用系统的 `semanage`、`restorecon` 和 `matchpathcon`。Linux amd64 发行包内置兼容程序，可以通过系统已有的 `libsemanage` 和 `libselinux` 执行缺少的命令。离线服务器具有兼容的运行库时，只需上传 JarMaster 二进制。其他构建请预装相应系统工具。
 
 下载对应架构程序后执行：
 
@@ -33,7 +33,7 @@ MySQL 和 PG 仍在各自支持的平台、架构上工作；集中布局不会�
 
 ## 迁移已有安装
 
-首版面向 Ubuntu 24.04 和 AlmaLinux 9 上的 `/opt/jarmaster` 标准安装。先在原位置升级并重启到带单命令迁移功能的版本。需要 `rsync`、systemd、独立且持久挂载的 `/home`，以及充足的目标空间。
+支持 Ubuntu 24.04、AlmaLinux 9 和 CentOS 7 上的 `/opt/jarmaster` 标准安装。先在原位置升级并重启到带单命令迁移功能的版本。需要 `rsync`、systemd、独立且持久挂载的 `/home`，以及充足的目标空间。
 
 ```bash
 cd /opt/jarmaster

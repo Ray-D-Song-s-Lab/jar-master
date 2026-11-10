@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+
+	"jarmaster-go/util/selinuxtools"
 )
 
 func validateRoot(root string) error {
@@ -46,7 +48,7 @@ func validateOwnedFile(path string, private bool) error {
 }
 
 func output(name string, args ...string) (string, error) {
-	data, err := exec.Command(name, args...).CombinedOutput()
+	data, err := selinuxtools.CombinedOutput(name, args...)
 	result := strings.TrimSpace(string(data))
 	if err != nil {
 		return result, fmt.Errorf("%s 执行失败: %w: %s", name, err, result)
@@ -106,27 +108,38 @@ func checkServiceProperties(name, root, data string) error {
 	return nil
 }
 
-func selinuxEnabled() (bool, error) {
+func SELinuxMode() (string, error) {
 	data, err := exec.Command("getenforce").Output()
 	if err == nil {
 		value := strings.TrimSpace(string(data))
-		if value == "Disabled" {
-			return false, nil
+		if value == "Disabled" || value == "Enforcing" || value == "Permissive" {
+			return value, nil
 		}
-		if value == "Enforcing" || value == "Permissive" {
-			return true, nil
-		}
-		return false, fmt.Errorf("无法识别 SELinux 状态: %s", value)
+		return "", fmt.Errorf("无法识别 SELinux 状态: %s", value)
 	}
 	if !errors.Is(err, exec.ErrNotFound) {
-		return false, fmt.Errorf("无法读取 SELinux 状态: %w", err)
+		return "", fmt.Errorf("无法读取 SELinux 状态: %w", err)
 	}
-	if _, statErr := os.Stat("/sys/fs/selinux/enforce"); statErr == nil {
-		return false, fmt.Errorf("SELinux 已启用，但无法运行 getenforce: %w", err)
-	} else if !os.IsNotExist(statErr) {
-		return false, statErr
+	data, err = os.ReadFile("/sys/fs/selinux/enforce")
+	if os.IsNotExist(err) {
+		return "Disabled", nil
 	}
-	return false, nil
+	if err != nil {
+		return "", err
+	}
+	switch strings.TrimSpace(string(data)) {
+	case "1":
+		return "Enforcing", nil
+	case "0":
+		return "Permissive", nil
+	default:
+		return "", fmt.Errorf("无法识别 SELinux 状态: %s", data)
+	}
+}
+
+func selinuxEnabled() (bool, error) {
+	mode, err := SELinuxMode()
+	return mode == "Enforcing" || mode == "Permissive", err
 }
 
 // SELinuxEnabled is also used by the offline migration preflight.
@@ -178,10 +191,8 @@ func Prepare(root string) error {
 	if err != nil || !enabled {
 		return err
 	}
-	for _, name := range []string{"semanage", "restorecon", "matchpathcon"} {
-		if _, err := exec.LookPath(name); err != nil {
-			return fmt.Errorf("SELinux 已启用，需要 %s；请安装 policycoreutils-python-utils（CentOS 7 为 policycoreutils-python）及 policycoreutils 后重试", name)
-		}
+	if err := selinuxtools.Check(); err != nil {
+		return err
 	}
 	for path := filepath.Dir(root); path != "/home" && path != "/"; path = filepath.Dir(path) {
 		context, err := output("ls", "-Zd", path)

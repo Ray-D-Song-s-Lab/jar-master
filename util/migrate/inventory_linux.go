@@ -22,6 +22,7 @@ import (
 	"jarmaster-go/component/chrootrabbitmq"
 	"jarmaster-go/component/chrootredis"
 	"jarmaster-go/util/installlayout"
+	"jarmaster-go/util/selinuxtools"
 )
 
 const legacyRoot = "/opt/jarmaster"
@@ -132,7 +133,7 @@ func (p *inventory) rewrite(text string) string {
 }
 
 func run(name string, args ...string) (string, error) {
-	out, err := exec.Command(name, args...).CombinedOutput()
+	out, err := selinuxtools.CombinedOutput(name, args...)
 	result := strings.TrimSpace(string(out))
 	if err != nil {
 		return result, fmt.Errorf("%s: %w: %s", name, err, result)
@@ -236,8 +237,9 @@ func checkHome(target string, empty bool) (string, uint64, error) {
 	if home.Dev == root.Dev {
 		return "", 0, fmt.Errorf("/home 与 / 使用同一文件系统，无法释放根分区容量")
 	}
-	persisted, err := run("systemctl", "show", "home.mount", "--property=FragmentPath", "--value")
-	if err != nil || !(strings.HasPrefix(persisted, "/etc/systemd/system/") || strings.HasPrefix(persisted, "/run/systemd/generator/")) {
+	property, err := run("systemctl", "show", "home.mount", "--property=FragmentPath")
+	persisted, found := strings.CutPrefix(property, "FragmentPath=")
+	if err != nil || !found || !(strings.HasPrefix(persisted, "/etc/systemd/system/") || strings.HasPrefix(persisted, "/run/systemd/generator/")) {
 		return "", 0, fmt.Errorf("请通过 /etc/fstab 或持久的 home.mount 定义 /home 挂载")
 	}
 	var space syscall.Statfs_t
