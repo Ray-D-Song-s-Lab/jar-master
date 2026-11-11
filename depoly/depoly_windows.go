@@ -3,7 +3,10 @@
 package depoly
 
 import (
+	_ "embed"
+	"encoding/base64"
 	"encoding/xml"
+	"fmt"
 	"jarmaster-go/component/jreinstall"
 	"jarmaster-go/db/config"
 	"jarmaster-go/db/project"
@@ -16,7 +19,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/windows"
 )
+
+//go:generate javac --release 8 -cp ../resources/waragent/waragent.jar -d java java/JarMasterWarLauncher.java
+//go:embed java/JarMasterWarLauncher.class
+var warLauncher []byte
 
 // winServiceXML WinSW 服务包装器 XML 结构（对应 deploy.xml）
 type winServiceXML struct {
@@ -77,7 +86,10 @@ func (s *WindowsDepolyService) Install(entity *project.Project) {
 	_ = fileutil.CopyFile(filepath.Join("run/resources", "windows", "deploy.xml"), xmlPath)
 
 	// 修改 XML 配置
-	s.saveConfig(entity)
+	if err := s.saveConfig(entity); err != nil {
+		logutil.Error("保存 Windows 服务配置失败: %v", err)
+		return
+	}
 
 	// 执行安装命令
 	cmdutil.ExecuteWindowCommandWithPath(entity.ServiceName+".exe install", entity.JarPackagePath)
@@ -137,20 +149,18 @@ func (s *WindowsDepolyService) GetStatus(serviceName string) string {
 }
 
 // saveConfig 修改 WinSW XML 配置文件（对应 Java saveConfig）
-func (s *WindowsDepolyService) saveConfig(entity *project.Project) {
+func (s *WindowsDepolyService) saveConfig(entity *project.Project) error {
 	xmlPath := filepath.Join(entity.JarPackagePath, entity.ServiceName+".xml")
 
 	// 读取并解析 XML 模板
 	data, err := os.ReadFile(xmlPath)
 	if err != nil {
-		logutil.Error("saveConfig read XML error: %v, path: %s", err, xmlPath)
-		return
+		return fmt.Errorf("读取服务 XML %s: %w", xmlPath, err)
 	}
 
 	var svcXML winServiceXML
 	if err := xml.Unmarshal(data, &svcXML); err != nil {
-		logutil.Error("saveConfig unmarshal XML error: %v", err)
-		return
+		return fmt.Errorf("解析服务 XML %s: %w", xmlPath, err)
 	}
 
 	// 设置基本信息
@@ -162,21 +172,38 @@ func (s *WindowsDepolyService) saveConfig(entity *project.Project) {
 	// 设置可执行文件路径
 	javaExecutable, resolveErr := jreinstall.ResolveJava(entity.JavaRuntime, entity.JavaHome)
 	if resolveErr != nil {
-		logutil.Error("无法解析 Java 运行时: %v", resolveErr)
-		return
+		return resolveErr
 	}
 	svcXML.Executable = javaExecutable
 
 	// 构建启动参数
-	absJarPath, _ := filepath.Abs(entity.JarPackagePath)
+	absJarPath, err := filepath.Abs(entity.JarPackagePath)
+	if err != nil {
+		return err
+	}
 	var argsBuilder strings.Builder
 
 	if !stringutil.IsEmpty(entity.DepolyBeforeParam) {
 		argsBuilder.WriteString(" " + entity.DepolyBeforeParam + " ")
 	}
-	argsBuilder.WriteString(" -jar " + entity.ServiceName + ".jar")
-	if !stringutil.IsEmpty(entity.DepolyAfterParam) {
-		argsBuilder.WriteString(" " + entity.DepolyAfterParam + " ")
+	if entity.DepolyType == "war" {
+		// Java 8/17 can replace the WAR agent's separator with '?' when
+		// the Windows code page cannot represent it. Pass UTF-8 as ASCII.
+		if err := os.WriteFile(filepath.Join(absJarPath, "JarMasterWarLauncher.class"), warLauncher, 0644); err != nil {
+			return fmt.Errorf("写入 Windows WAR 启动类: %w", err)
+		}
+		param := strings.TrimSpace(entity.DepolyAfterParam)
+		if len(param) >= 2 && param[0] == '"' && param[len(param)-1] == '"' {
+			param = param[1 : len(param)-1]
+		}
+		classpath := windows.EscapeArg(".;" + entity.ServiceName + ".jar")
+		argsBuilder.WriteString(" -cp " + classpath + " JarMasterWarLauncher " +
+			base64.StdEncoding.EncodeToString([]byte(param)))
+	} else {
+		argsBuilder.WriteString(" -jar " + entity.ServiceName + ".jar")
+		if !stringutil.IsEmpty(entity.DepolyAfterParam) {
+			argsBuilder.WriteString(" " + entity.DepolyAfterParam + " ")
+		}
 	}
 	if !stringutil.IsEmpty(entity.DepolyPort) {
 		argsBuilder.WriteString("  --server.port=" + entity.DepolyPort)
@@ -222,12 +249,12 @@ func (s *WindowsDepolyService) saveConfig(entity *project.Project) {
 	// 写出 XML（UTF-8 编码，格式化）
 	output, err := xml.MarshalIndent(svcXML, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
 
 	// 添加 XML 声明
 	xmlContent := xml.Header + string(output)
-	_ = fileutil.WriteFileManageWithEncoding(xmlPath, xmlContent, "UTF-8")
+	return fileutil.WriteFileManageWithEncoding(xmlPath, xmlContent, "UTF-8")
 }
 
 // 确保 WindowsDepolyService 实现了 DepolyService 接口

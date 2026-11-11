@@ -254,7 +254,7 @@ func uninstall(state fixtureState) {
 	action(state.ID, "uninstall", "")
 	current := detail(state.ID)
 	assert(!current.Status.Installed && current.Active.ID == state.Version, "uninstall lost the version or kept the service")
-	data, err := os.ReadFile(filepath.Join(state.DataDir, "native-token"))
+	data, err := os.ReadFile(filepath.Join(current.DataDir, "native-token"))
 	check(err)
 	assert(string(data) == state.Token, "uninstall did not preserve data")
 	action(state.ID, "rollback", state.Version)
