@@ -368,6 +368,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not build native service fixture v1' }
 if ($LASTEXITCODE -ne 0) { throw 'Could not build native service fixture v2' }
 & go -C $Root run ./scripts/headless-test/native-service -root $InstallDir -state $NativeState -first $nativeFirst -second $nativeSecond
 if ($LASTEXITCODE -ne 0) { throw 'Native service deployment integration test failed' }
+& go -C $Root run ./scripts/headless-test/native-service -phase war
+if ($LASTEXITCODE -ne 0) { throw 'War deployment smoke test failed' }
 
 Write-Host '==> disable database backup schedulers for deterministic headless setup'
 Invoke-Api 'mysql/backup/config/save' @{ enabled = $false } | Out-Null

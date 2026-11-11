@@ -22,7 +22,7 @@ import (
 )
 
 var apiBase = flag.String("api", "http://127.0.0.1:18555/api", "JarMaster API base")
-var phase = flag.String("phase", "full", "full, seed, interrupt, recovered, finish, migrated, or rebooted")
+var phase = flag.String("phase", "full", "full, seed, interrupt, recovered, finish, migrated, rebooted, or war")
 var first = flag.String("first", "", "fixture v1 path")
 var second = flag.String("second", "", "fixture v2 path")
 var statePath = flag.String("state", "", "external fixture state path")
@@ -84,6 +84,8 @@ func main() {
 		verifyInterruptedRecovery(readState())
 	case "finish":
 		uninstall(readState())
+	case "war":
+		check(warSmoke())
 	case "full", "seed":
 		assert(*first != "" && *second != "" && *statePath != "", "fixtures and a state file are required")
 		exercise()
@@ -134,9 +136,13 @@ func exercise() {
 		"FIXTURE_OTHER_DATA": filepath.Join("..", "..", state.ID, "data", "native-token"),
 	}, false)
 	writeState(state)
+	// A worker without an HTTP endpoint is still deployable.
+	check(post("/native-services/save", map[string]any{
+		"id": state.OtherID, "name": "native fixture isolation", "args": args,
+	}, nil))
 	otherVersion, err := upload(state.OtherID, *first, f)
 	check(err)
-	action(state.OtherID, "deploy", otherVersion)
+	assert(action(state.OtherID, "deploy", otherVersion).Health == "process", "expected a process-only startup check")
 	assert(getReport(otherPort).OtherDataDenied, "a service could read another service's data")
 	action(state.OtherID, "uninstall", "")
 

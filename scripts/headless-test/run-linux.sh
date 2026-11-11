@@ -305,13 +305,14 @@ CGO_ENABLED=0 go -C "$ROOT" build -ldflags='-X main.version=fixture-v2' -o "$NAT
   -first "$NATIVE_TEST_DIR/native-v1" -second "$NATIVE_TEST_DIR/native-v2"
 "$NATIVE_TEST_DIR/native-check" -phase interrupt -state "$NATIVE_TEST_DIR/state.json"
 systemctl kill --signal=SIGKILL --kill-who=main jarmaster.service
-systemctl start jarmaster.service
+systemctl restart jarmaster.service
 wait_http 'http://127.0.0.1:18555/'
 "$NATIVE_TEST_DIR/native-check" -phase recovered -state "$NATIVE_TEST_DIR/state.json"
 if [[ "$LAYOUT" != migration ]]; then
   "$NATIVE_TEST_DIR/native-check" -phase finish -state "$NATIVE_TEST_DIR/state.json"
 fi
 api_login
+"$NATIVE_TEST_DIR/native-check" -phase war
 
 echo '==> disable database backup schedulers for deterministic headless setup'
 api_expect_ok 'mysql/backup/config/save' '{"enabled":false}' >/dev/null
