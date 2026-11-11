@@ -9,6 +9,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -92,5 +95,21 @@ func warSmoke() (resultErr error) {
 	}
 	var running struct{ Obj string }
 	_ = post("/depoly/getRunningLog", project, &running)
+	if runtime.GOOS == "windows" {
+		status, _ := exec.Command("sc.exe", "query", name).CombinedOutput()
+		log.Printf("WAR service status:\n%s", status)
+	}
+	dir := filepath.Join(*install, "run", "depoly-war", name)
+	for _, path := range []string{
+		filepath.Join(dir, name+".xml"), filepath.Join(dir, name+".wrapper.log"),
+		filepath.Join(dir, "deploylog", name+".wrapper.log"), filepath.Join(dir, "deploylog", name+".err.log"),
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			log.Printf("WAR diagnostic %s: %v", path, err)
+			continue
+		}
+		log.Printf("WAR diagnostic %s:\n%s", path, data[max(0, len(data)-8192):])
+	}
 	return fmt.Errorf("WAR service %s did not serve the fixture: %s", name, running.Obj)
 }

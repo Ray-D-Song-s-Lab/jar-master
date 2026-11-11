@@ -312,7 +312,7 @@ if [[ "$LAYOUT" != migration ]]; then
   "$NATIVE_TEST_DIR/native-check" -phase finish -state "$NATIVE_TEST_DIR/state.json"
 fi
 api_login
-"$NATIVE_TEST_DIR/native-check" -phase war
+"$NATIVE_TEST_DIR/native-check" -phase war -root "$INSTALL_DIR"
 
 echo '==> disable database backup schedulers for deterministic headless setup'
 api_expect_ok 'mysql/backup/config/save' '{"enabled":false}' >/dev/null
