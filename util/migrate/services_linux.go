@@ -74,6 +74,9 @@ func discover(target string) (*inventory, error) {
 	if err := p.addComponent("nginx", config); err != nil {
 		return nil, err
 	}
+	if err := p.addNativeServices(); err != nil {
+		return nil, err
+	}
 	if err := p.inspectSettings(config); err != nil {
 		return nil, err
 	}
@@ -300,7 +303,7 @@ func (p *inventory) rewriteJavaScript(data []byte, item project) ([]byte, error)
 func (p *inventory) prepareServiceFiles() error {
 	for i := range p.Files {
 		file := &p.Files[i]
-		if !strings.HasSuffix(file.Path, ".service") {
+		if len(file.After) > 0 || !strings.HasSuffix(file.Path, ".service") {
 			continue
 		}
 		name := strings.TrimSuffix(filepath.Base(file.Path), ".service")

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	native "jarmaster-go/appservice/nativeservice"
 	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/selinuxtools"
 )
@@ -135,25 +136,38 @@ func (t *transaction) applyLabels() error {
 			paths = append(paths, labelPath{path, label, true})
 		}
 	}
+	addRule := func(pattern, typ string) error {
+		if label, exists := labels[pattern]; exists {
+			if label != typ {
+				return fmt.Errorf("SELinux 规则冲突: %s", pattern)
+			}
+			return nil
+		}
+		t.Labels = append(t.Labels, labelRule{pattern, typ})
+		if err := t.save(); err != nil {
+			return err
+		}
+		if _, err := run("semanage", "fcontext", "-a", "-t", typ, pattern); err != nil {
+			return err
+		}
+		labels[pattern] = typ
+		return nil
+	}
 	for _, item := range paths {
 		pattern := regexp.QuoteMeta(item.path)
 		if item.tree {
 			pattern += "(/.*)?"
 		}
-		if label, exists := labels[pattern]; exists {
-			if label != item.label {
-				return fmt.Errorf("SELinux 规则冲突: %s", pattern)
+		if err := addRule(pattern, item.label); err != nil {
+			return err
+		}
+	}
+	if t.NativeServices {
+		for _, rule := range native.LinuxLabelRules(t.Target) {
+			if err := addRule(rule.Pattern, rule.Type); err != nil {
+				return err
 			}
-			continue
 		}
-		t.Labels = append(t.Labels, labelRule{pattern, item.label})
-		if err := t.save(); err != nil {
-			return err
-		}
-		if _, err := run("semanage", "fcontext", "-a", "-t", item.label, pattern); err != nil {
-			return err
-		}
-		labels[pattern] = item.label
 	}
 	if err := relabel(t.Target, true); err != nil {
 		return err

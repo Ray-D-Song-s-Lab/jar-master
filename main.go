@@ -13,9 +13,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/kardianos/service"
 	"jarmaster-go/appservice"
+	"jarmaster-go/appservice/nativeservice"
 	"jarmaster-go/cli"
 	"jarmaster-go/component/chrootnginx"
 	"jarmaster-go/component/jreinstall"
+	dbnative "jarmaster-go/db/nativeservice"
 	"jarmaster-go/filter"
 	"jarmaster-go/svc"
 	"jarmaster-go/util/commonutil"
@@ -283,6 +285,15 @@ func initApp() {
 	}
 	loglistenerutil.InitLogListenter()
 	databaseutil.InitDataBase()
+	if _, err := os.Stat(dbnative.DatabaseFile); err == nil {
+		manager, err := nativeservice.Default()
+		if err == nil {
+			err = manager.Recover()
+		}
+		if err != nil {
+			logutil.Error("恢复独立二进制服务失败: %v", err)
+		}
+	}
 	appservice.InitBackupDirSizeScanner()
 	appservice.InitMySQLBackupScheduler()
 	appservice.InitPostgresBackupScheduler()

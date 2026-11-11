@@ -10,6 +10,7 @@ import { ServicePage } from './features/services/service-page.tsx'
 import { ProxyPage } from './features/proxies/proxy-page.tsx'
 import { FirewallPage } from './features/firewall/firewall-page.tsx'
 import { ProjectPage } from './features/projects/project-page.tsx'
+import { NativeServicePage } from './features/native-services/native-service-page.tsx'
 import { WarPage } from './features/wars/war-page.tsx'
 import { SshPage } from './features/ssh/ssh-page.tsx'
 import { ManagePage } from './features/manage/manage-page.tsx'
@@ -45,6 +46,7 @@ function App() {
             <Route path="firewall" element={<FirewallPage />} />
             <Route path="projects" element={<ProjectPage />} />
             <Route path="wars" element={<WarPage />} />
+            <Route path="native-services" element={<NativeServicePage />} />
             <Route path="ssh" element={<SshPage />} />
             <Route path="manage" element={<ManagePage />} />
             <Route path="files" element={<SystemFilePage />} />

@@ -30,6 +30,8 @@ $MySQLUser = 'jarmaster_ci'
 $MySQLProcess = $null
 $ApiSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 $PostgresScratchRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { 'C:\' }
+$NativeTestRoot = Join-Path $PostgresScratchRoot "jarmaster-native-headless-$TestId"
+$NativeState = Join-Path $NativeTestRoot 'state.json'
 $PostgresTestRoot = Join-Path $PostgresScratchRoot "jarmaster-postgres-headless-$TestId"
 $PostgresNewStartMarker = Join-Path $PostgresTestRoot 'fail-new-start.once'
 $PostgresRollbackStartMarker = Join-Path $PostgresTestRoot 'fail-rollback-start.once'
@@ -288,6 +290,21 @@ function Cleanup {
     Show-DeployLogs
     Show-MySQLLogs
   }
+  if (Test-Path -LiteralPath $NativeState) {
+    $state = Get-Content -LiteralPath $NativeState -Raw | ConvertFrom-Json
+    foreach ($id in @($state.ID, $state.OtherID)) {
+      if ($id -cmatch '^[a-f0-9]{20}$') {
+        $nativeSvc = "jarmaster-native-$id"
+        if ($Error.Count -gt 0) {
+          Get-ChildItem -Path (Join-Path $InstallDir "run/native-services/$id/logs/*.log") -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "=== $($_.Name) ==="; Get-Content -LiteralPath $_.FullName -Tail 80 }
+        }
+        Stop-Service -Name $nativeSvc -ErrorAction SilentlyContinue
+        if (Get-Service -Name $nativeSvc -ErrorAction SilentlyContinue) { & sc.exe delete $nativeSvc | Out-Null }
+      }
+    }
+  }
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $NativeTestRoot
   if ($MySQLProcess -and -not $MySQLProcess.HasExited) {
     Stop-Process -Id $MySQLProcess.Id -Force -ErrorAction SilentlyContinue
   }
@@ -340,6 +357,17 @@ Pop-Location
 Set-JarMasterHeadlessServiceEnvironment
 Wait-Http 'http://127.0.0.1:18555/'
 Login-Api
+
+Write-Host '==> verify independent binary service deployment'
+New-Item -ItemType Directory -Force -Path $NativeTestRoot | Out-Null
+$nativeFirst = Join-Path $NativeTestRoot 'native-v1.exe'
+$nativeSecond = Join-Path $NativeTestRoot 'native-v2.exe'
+& go -C $Root build -o $nativeFirst ./scripts/headless-test/fixtures/native-service
+if ($LASTEXITCODE -ne 0) { throw 'Could not build native service fixture v1' }
+& go -C $Root build -ldflags '-X main.version=fixture-v2' -o $nativeSecond ./scripts/headless-test/fixtures/native-service
+if ($LASTEXITCODE -ne 0) { throw 'Could not build native service fixture v2' }
+& go -C $Root run ./scripts/headless-test/native-service -root $InstallDir -state $NativeState -first $nativeFirst -second $nativeSecond
+if ($LASTEXITCODE -ne 0) { throw 'Native service deployment integration test failed' }
 
 Write-Host '==> disable database backup schedulers for deterministic headless setup'
 Invoke-Api 'mysql/backup/config/save' @{ enabled = $false } | Out-Null

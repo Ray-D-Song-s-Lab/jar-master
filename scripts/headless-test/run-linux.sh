@@ -132,6 +132,7 @@ request_path() { if [[ "$LAYOUT" == legacy ]]; then printf '%s' "$1"; fi; }
 ADMIN_PASSWORD='abcd@1234'
 API_BASE='http://127.0.0.1:18555/api'
 AUTH_COOKIE="/tmp/jarmaster-headless-$TEST_ID.cookies"
+NATIVE_TEST_DIR=""
 
 cleanup() {
   local exit_code=${1:-0}
@@ -161,6 +162,20 @@ cleanup() {
       journalctl -u "$svc" -n 300 --no-pager || true
     done
   fi
+  if [[ -n "$NATIVE_TEST_DIR" && -s "$NATIVE_TEST_DIR/state.json" ]]; then
+    local id
+    while read -r id; do
+      [[ "$id" =~ ^[a-f0-9]{20}$ ]] || continue
+      local unit="jarmaster-native-$id.service"
+      if (( exit_code != 0 )); then
+        systemctl status "$unit" --no-pager || true
+        journalctl -u "$unit" -n 80 --no-pager || true
+      fi
+      systemctl disable --now "$unit" 2>/dev/null || true
+      unlink "/etc/systemd/system/$unit" 2>/dev/null || true
+      userdel "jm-native-$id" 2>/dev/null || true
+    done < <(jq -r '.ID,.OtherID' "$NATIVE_TEST_DIR/state.json")
+  fi
   if [[ -x "$INSTALL_DIR/jarmaster" ]]; then
     (cd "$INSTALL_DIR" && ./jarmaster stop 2>/dev/null || true)
     (cd "$INSTALL_DIR" && ./jarmaster uninstall 2>/dev/null || true)
@@ -186,6 +201,9 @@ cleanup() {
     "$RABBITMQ_PREFIX" "$RABBITMQ_DATA" "$RABBITMQ_CONF" "$RABBITMQ_LOG" \
     "$MYSQL_BACKUP_DIR"
   rm -f "$AUTH_COOKIE"
+  if [[ -n "$NATIVE_TEST_DIR" ]]; then
+    rm -rf -- "$NATIVE_TEST_DIR"
+  fi
   if [[ "$LAYOUT" != legacy ]] && command -v semanage >/dev/null 2>&1; then
     local rules pattern remainder
     rules="$(semanage fcontext -l -C 2>/dev/null || true)"
@@ -276,6 +294,23 @@ api_expect_error() {
   printf '%s' "$response"
 }
 
+api_login
+
+echo '==> verify independent binary service deployment'
+NATIVE_TEST_DIR="$(mktemp -d)"
+CGO_ENABLED=0 go -C "$ROOT" build -o "$NATIVE_TEST_DIR/native-check" ./scripts/headless-test/native-service
+CGO_ENABLED=0 go -C "$ROOT" build -o "$NATIVE_TEST_DIR/native-v1" ./scripts/headless-test/fixtures/native-service
+CGO_ENABLED=0 go -C "$ROOT" build -ldflags='-X main.version=fixture-v2' -o "$NATIVE_TEST_DIR/native-v2" ./scripts/headless-test/fixtures/native-service
+"$NATIVE_TEST_DIR/native-check" -phase seed -root "$INSTALL_DIR" -state "$NATIVE_TEST_DIR/state.json" \
+  -first "$NATIVE_TEST_DIR/native-v1" -second "$NATIVE_TEST_DIR/native-v2"
+"$NATIVE_TEST_DIR/native-check" -phase interrupt -state "$NATIVE_TEST_DIR/state.json"
+systemctl kill --signal=SIGKILL --kill-who=main jarmaster.service
+systemctl start jarmaster.service
+wait_http 'http://127.0.0.1:18555/'
+"$NATIVE_TEST_DIR/native-check" -phase recovered -state "$NATIVE_TEST_DIR/state.json"
+if [[ "$LAYOUT" != migration ]]; then
+  "$NATIVE_TEST_DIR/native-check" -phase finish -state "$NATIVE_TEST_DIR/state.json"
+fi
 api_login
 
 echo '==> disable database backup schedulers for deterministic headless setup'
@@ -833,6 +868,7 @@ if [[ "$LAYOUT" == migration ]]; then
   done
   curl --fail --silent --show-error -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$RABBIT_URL/queues/%2F/headless-delayed" >/dev/null
   api_login
+  "$NATIVE_TEST_DIR/native-check" -phase migrated -root "$INSTALL_DIR" -state "$NATIVE_TEST_DIR/state.json"
   api_expect_ok 'postgres/backup/config/save' "$(jq -nc --arg backupDir "$PG_BACKUP_DIR" '{enabled:true,mode:"physical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,stopServiceOnRestore:true}')" >/dev/null
   api_expect_ok 'mysql/backup/config/save' "$(jq -nc --arg backupDir "$MYSQL_BACKUP_DIR" '{enabled:true,mode:"logical",backupDir:$backupDir,fullIntervalDays:7,fullAtHour:1,incrementalIntervalMinutes:5,retainFullSets:2,compress:true,stopServiceOnRestore:true}')" >/dev/null
   [[ "$(pg_query 'select count(*) from migration_records')" == 3 ]]

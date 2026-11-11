@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { MachinePage } from '../features/machine/machine-page.tsx'
 import { ProjectPage } from '../features/projects/project-page.tsx'
+import { NativeServicePage } from '../features/native-services/native-service-page.tsx'
 import { WarPage } from '../features/wars/war-page.tsx'
 import { RedisPage } from '../features/redis/redis-page.tsx'
 import { RabbitmqPage } from '../features/rabbitmq/rabbitmq-page.tsx'
@@ -20,6 +21,7 @@ const PAGE_COMPONENTS: Record<string, ComponentType> = {
   Machine: MachinePage,
   JarMaster: ProjectPage,
   WarManage: WarPage,
+  NativeService: NativeServicePage,
   Redis: RedisPage,
   RabbitMQ: RabbitmqPage,
   MySQL: MysqlPage,

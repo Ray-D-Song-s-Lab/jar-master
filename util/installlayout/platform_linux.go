@@ -257,6 +257,14 @@ func checkMount(fs, options string) error {
 	return nil
 }
 
+// EnsureSELinuxRule adds a persistent label for a managed path on SELinux hosts.
+func EnsureSELinuxRule(pattern, label string) error {
+	if err := selinuxtools.Check(); err != nil {
+		return err
+	}
+	return ensureRule(pattern, label)
+}
+
 func ensureRule(pattern, label string) error {
 	current, err := output("semanage", "fcontext", "-l", "-C")
 	if err != nil {

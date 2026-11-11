@@ -65,6 +65,7 @@ type inventory struct {
 	Components                     []component
 	RuntimeMounts                  []runtimeMountRecord
 	External                       []string
+	NativeServices                 bool
 	Bytes, RootBytes, Free         uint64
 }
 
