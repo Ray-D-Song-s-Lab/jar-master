@@ -250,6 +250,18 @@ func (m *Manager) view(service db.Service) (View, error) {
 	if !ValidID(service.ID) {
 		return View{}, errors.New("服务记录中的 ID 无效")
 	}
+	idlePending := false
+	if service.Last.Pending() {
+		if unlock, err := m.lock(service.ID); err == nil {
+			fresh, readErr := m.get(service.ID)
+			unlock()
+			if readErr != nil {
+				return View{}, readErr
+			}
+			service = fresh
+			idlePending = service.Last.Pending()
+		}
+	}
 	status, err := m.platform.status(service.ID)
 	view := View{
 		ID: service.ID, Name: service.Name, DataDir: DataDir(m.root, service.ID), Status: status,
@@ -257,13 +269,8 @@ func (m *Manager) view(service db.Service) (View, error) {
 		Autostart: service.Draft.Autostart, Health: service.Draft.Health,
 		Previous: service.PreviousVersion, Last: operationView(service.Last), Deployment: operationView(service.Deployment),
 	}
-	if service.Last.Pending() && view.Last.Busy {
-		if mutex, ok := m.locks.Load(service.ID); !ok {
-			view.Last.Busy = false
-		} else if mutex.(*sync.Mutex).TryLock() {
-			mutex.(*sync.Mutex).Unlock()
-			view.Last.Busy = false
-		}
+	if idlePending {
+		view.Last.Busy = false
 	}
 	if err != nil {
 		view.Status.State = "unknown"

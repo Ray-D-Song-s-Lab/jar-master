@@ -214,6 +214,26 @@ func TestCommittedSwitchCompletesAutostartAfterReboot(t *testing.T) {
 	}
 }
 
+func TestViewRefreshesOperationThatFinishedDuringPolling(t *testing.T) {
+	m, _ := testManager(t)
+	id, err := m.Save(Edit{Name: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.queue(id, "uninstall", ""); err != nil {
+		t.Fatal(err)
+	}
+	old, err := m.get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.run(id, false)
+	view, err := m.view(old)
+	if err != nil || view.Last.Phase != "succeeded" || view.Last.Busy {
+		t.Fatalf("poll returned a stale operation: %+v %v", view.Last, err)
+	}
+}
+
 func TestPruningKeepsActiveAndPreviousVersions(t *testing.T) {
 	m, _ := testManager(t)
 	id, err := m.Save(Edit{Name: "fixture"})
