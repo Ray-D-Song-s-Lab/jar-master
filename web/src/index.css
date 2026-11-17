@@ -7,6 +7,17 @@
   color: var(--bs-secondary-color) !important;
 }
 
+.btn-outline-secondary:disabled,
+.btn-outline-secondary.disabled,
+fieldset:disabled .btn-outline-secondary,
+.btn-outline-light:disabled,
+.btn-outline-light.disabled,
+fieldset:disabled .btn-outline-light {
+  color: #6c757d;
+  border-color: #adb5bd;
+  opacity: 1;
+}
+
 html,
 body,
 #root {
