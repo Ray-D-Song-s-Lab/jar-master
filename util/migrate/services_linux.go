@@ -195,6 +195,9 @@ func (p *inventory) addProjects() error {
 		if item.name == "" {
 			continue
 		}
+		if _, err := p.rewriteWARParameter(item); err != nil {
+			return err
+		}
 		for _, name := range []string{"jarmaster", "chroot-mysql", "chroot-pg", "chroot-redis", "chroot-rabbitmq", "chroot-nginx"} {
 			if item.name == name {
 				return fmt.Errorf("Java 服务名称与组件冲突: %s", item.name)
@@ -288,8 +291,15 @@ func (p *inventory) rewriteJavaScript(data []byte, item project) ([]byte, error)
 				return nil, fmt.Errorf("无法识别 Java 可执行路径")
 			}
 			end := strings.IndexByte(begin[start+7:], '"')
-			if end < 0 || p.rewrite(begin[start+7+end:]) != begin[start+7+end:] || p.rewrite(args) != args {
+			if end < 0 || p.rewrite(begin[start+7+end:]) != begin[start+7+end:] {
 				return nil, fmt.Errorf("Java 自定义参数引用了旧路径")
+			}
+			if p.rewrite(args) != args {
+				updated, err := p.rewriteWARParameter(item)
+				if err != nil || updated == item.after || strings.TrimSpace(args) != "${APP_NAME} "+item.after {
+					return nil, fmt.Errorf("Java 自定义参数引用了旧路径")
+				}
+				args = strings.Replace(args, item.after, updated, 1)
 			}
 			replaced = p.rewrite(begin) + " -jar " + args + " >> " + p.rewrite(log)
 		default:

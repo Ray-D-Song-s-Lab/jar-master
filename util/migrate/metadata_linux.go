@@ -248,10 +248,16 @@ func openDatabase(root, mode string) (*sql.DB, error) {
 	return db, nil
 }
 
-type project struct{ name, jar, java string }
+type project struct{ id, name, jar, java, kind, after string }
 
 func projects(db *sql.DB) ([]project, error) {
-	rows, err := db.Query("SELECT COALESCE(ServiceName,''), COALESCE(JarPackagePath,''), COALESCE(JavaHome,'') FROM DepolyProject")
+	return projectsFromQuery(db)
+}
+
+func projectsFromQuery(db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) ([]project, error) {
+	rows, err := db.Query("SELECT COALESCE(ProjectID,''), COALESCE(ServiceName,''), COALESCE(JarPackagePath,''), COALESCE(JavaHome,''), COALESCE(DepolyType,''), COALESCE(DepolyAfterParam,'') FROM DepolyProject")
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +265,7 @@ func projects(db *sql.DB) ([]project, error) {
 	var result []project
 	for rows.Next() {
 		var p project
-		if err := rows.Scan(&p.name, &p.jar, &p.java); err != nil {
+		if err := rows.Scan(&p.id, &p.name, &p.jar, &p.java, &p.kind, &p.after); err != nil {
 			return nil, err
 		}
 		if p.name != "" && !safeName.MatchString(p.name) {
@@ -268,6 +274,28 @@ func projects(db *sql.DB) ([]project, error) {
 		result = append(result, p)
 	}
 	return result, rows.Err()
+}
+
+// rewriteWARParameter only changes the generated WAR base directory. Other
+// embedded paths remain subject to the existing custom-argument check.
+func (p *inventory) rewriteWARParameter(item project) (string, error) {
+	value := item.after
+	if p.rewrite(value) == value {
+		return value, nil
+	}
+	if item.kind != "war" || item.jar == "" || len(value) < 2 || value[0] != '"' || value[len(value)-1] != '"' {
+		return "", fmt.Errorf("服务 %s 的启动参数包含无法识别的旧路径", item.name)
+	}
+	parts := strings.Split(value[1:len(value)-1], "★")
+	if len(parts) != 6 || parts[0] != item.name || parts[4] != item.name || parts[1] != absolute(item.jar) {
+		return "", fmt.Errorf("WAR 服务 %s 的启动参数不符合生成格式", item.name)
+	}
+	parts[1] = p.rebase(parts[1])
+	updated := "\"" + strings.Join(parts, "★") + "\""
+	if p.rewrite(updated) != updated {
+		return "", fmt.Errorf("WAR 服务 %s 的其他参数含旧路径", item.name)
+	}
+	return updated, nil
 }
 
 type dbPaths struct {
@@ -296,6 +324,21 @@ func (p *inventory) updateDatabase() error {
 		return err
 	}
 	defer tx.Rollback()
+	list, err := projectsFromQuery(tx)
+	if err != nil {
+		return err
+	}
+	for _, item := range list {
+		updated, err := p.rewriteWARParameter(item)
+		if err != nil {
+			return err
+		}
+		if updated != item.after {
+			if _, err := tx.Exec("UPDATE DepolyProject SET DepolyAfterParam = ? WHERE ProjectID = ? AND DepolyAfterParam = ?", updated, item.id, item.after); err != nil {
+				return err
+			}
+		}
+	}
 	for _, table := range pathColumns {
 		for _, column := range strings.Fields(table.columns) {
 			where := " WHERE " + column + " IS NOT NULL AND " + column + " != ''"
