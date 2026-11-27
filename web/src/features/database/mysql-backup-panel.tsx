@@ -1,3 +1,4 @@
+import { BackupWorkerStatus } from './backup-worker-status.tsx'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Badge, Button, Card, Col, Form, Modal, Row, Stack, Table } from 'react-bootstrap'
@@ -370,7 +371,7 @@ export function MySQLBackupPanel() {
   const runMutation = useMutation({
     mutationFn: runMySQLBackup,
     onSuccess: async () => {
-      toast.success('备份任务已完成')
+      toast.success('备份任务已提交')
       await queryClient.invalidateQueries({ queryKey: ['mysql-backup-status'] })
       await queryClient.invalidateQueries({ queryKey: ['mysql-backup-list'] })
     },
@@ -380,7 +381,7 @@ export function MySQLBackupPanel() {
   const deleteMutation = useMutation({
     mutationFn: deleteMySQLBackupSet,
     onSuccess: async () => {
-      toast.success('备份集已删除')
+      toast.success('删除任务已提交')
       await queryClient.invalidateQueries({ queryKey: ['mysql-backup-list'] })
       await queryClient.invalidateQueries({ queryKey: ['mysql-backup-status'] })
     },
@@ -430,6 +431,7 @@ export function MySQLBackupPanel() {
           )}
         </Stack>
 
+        <BackupWorkerStatus engine="mysql" available={status.workerAvailable} task={status.currentTask} />
         <BackupConfigForm
           formKey={`${status.backupDir}-${status.enabled}-${status.mode}-${status.effectiveMode}-${status.incrementalIntervalMinutes}`}
           initial={configFromStatus(status)}
@@ -442,7 +444,7 @@ export function MySQLBackupPanel() {
         <div className="d-flex gap-2 mb-3">
           <Button
             size="sm"
-            disabled={status.busy || runMutation.isPending}
+            disabled={!status.workerAvailable || status.busy || runMutation.isPending}
             onClick={() => runMutation.mutate('full')}
           >
             立即全量
@@ -450,7 +452,7 @@ export function MySQLBackupPanel() {
           <Button
             size="sm"
             variant="outline-primary"
-            disabled={status.busy || runMutation.isPending}
+            disabled={!status.workerAvailable || status.busy || runMutation.isPending}
             onClick={() => runMutation.mutate('incremental')}
           >
             立即增量
@@ -478,14 +480,14 @@ export function MySQLBackupPanel() {
                 <td>{set.startedAt}</td>
                 <td>{set.fullCompletedAt || '-'}</td>
                 <td className="d-flex gap-1">
-                  <Button size="sm" variant="outline-warning" onClick={() => setRestoreSet(set)} disabled={status.busy}>
+                  <Button size="sm" variant="outline-warning" onClick={() => setRestoreSet(set)} disabled={!status.workerAvailable || status.busy}>
                     恢复
                   </Button>
                   <ConfirmButton
                     title="确认删除该备份集及磁盘文件？"
                     onConfirm={() => deleteMutation.mutate(set.setID)}
                   >
-                    <Button size="sm" variant="outline-danger" disabled={status.busy || deleteMutation.isPending}>删除</Button>
+                    <Button size="sm" variant="outline-danger" disabled={!status.workerAvailable || status.busy || deleteMutation.isPending}>删除</Button>
                   </ConfirmButton>
                 </td>
               </tr>

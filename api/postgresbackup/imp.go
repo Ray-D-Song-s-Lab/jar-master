@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 
 	"jarmaster-go/appservice"
+	"jarmaster-go/util/backupjobs"
+	"jarmaster-go/util/configutil"
 	converutil "jarmaster-go/util/converutil"
 	"jarmaster-go/util/resultutil"
 
@@ -23,6 +25,15 @@ func StatusHandler(c *gin.Context) {
 	result.Add("remote", status.Remote)
 	result.Add("platform", status.Platform)
 	result.Add("backupDir", status.BackupDir)
+	result.Add("workerAvailable", backupjobs.Available("postgres"))
+	tasks, taskErr := backupjobs.Tasks("postgres", true)
+	if taskErr != nil {
+		resultutil.ErrorResultWithMsg(taskErr.Error()).WriteJSON(c)
+		return
+	}
+	if len(tasks) > 0 {
+		result.Add("currentTask", tasks[0])
+	}
 	result.Add("busy", status.Busy)
 	result.Add("currentJob", status.CurrentJob)
 	result.Add("jobMessage", status.JobMessage)
@@ -97,16 +108,23 @@ func RunHandler(c *gin.Context) {
 	if runType == "" {
 		runType = converutil.Convert2String(params["runType"])
 	}
-	if err := appservice.RunPostgresBackup(runType, true); err != nil {
+	task, err := appservice.SubmitDatabaseBackup("postgres", runType, converutil.Convert2String(params["requestID"]))
+	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
-	resultutil.OkResult().WriteJSON(c)
+	resultutil.OkResult().Add("taskID", task.ID).Add("status", task.Status).WriteJSON(c)
 }
 
 func RestoreHandler(c *gin.Context) {
+	lock, lockErr := configutil.LockChanges()
+	if lockErr != nil {
+		resultutil.ErrorResultWithMsg(lockErr.Error()).WriteJSON(c)
+		return
+	}
+	defer lock.Close()
 	params := resultutil.GetParamMap(c)
-	mismatch, manual, err := appservice.RestorePostgresBackup(
+	mismatch, manual, err := appservice.ValidatePostgresRestore(
 		converutil.Convert2String(params["setId"]),
 		converutil.Convert2String(params["pointInTime"]),
 		converutil.Convert2String(params["confirmPassword"]),
@@ -133,15 +151,22 @@ func RestoreHandler(c *gin.Context) {
 		result.WriteJSON(c)
 		return
 	}
-	resultutil.OkResult().WriteJSON(c)
+	task, submitErr := backupjobs.Submit(backupjobs.Request{Engine: "postgres", Action: "restore", SetID: converutil.Convert2String(params["setId"]), PointInTime: converutil.Convert2String(params["pointInTime"]), TargetMismatchConfirmed: converutil.Convert2Boolean(params["targetMismatchConfirmed"]), RequestID: converutil.Convert2String(params["requestID"])}, false)
+	if submitErr != nil {
+		resultutil.ErrorResultWithMsg(submitErr.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().Add("taskID", task.ID).Add("status", task.Status).WriteJSON(c)
 }
 
 func DeleteHandler(c *gin.Context) {
-	if err := appservice.DeletePostgresBackupSet(converutil.Convert2String(resultutil.GetParamMap(c)["setId"])); err != nil {
+	params := resultutil.GetParamMap(c)
+	task, err := appservice.SubmitDatabaseDelete("postgres", converutil.Convert2String(params["setId"]), converutil.Convert2String(params["requestID"]))
+	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
-	resultutil.OkResult().WriteJSON(c)
+	resultutil.OkResult().Add("taskID", task.ID).Add("status", task.Status).WriteJSON(c)
 }
 
 func DownloadHandler(c *gin.Context) {
@@ -175,4 +200,31 @@ func BundleHandler(c *gin.Context) {
 			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		}
 	}
+}
+
+func TaskHandler(c *gin.Context) {
+	params := resultutil.GetParamMap(c)
+	t, err := appservice.TaskDetail("postgres", converutil.Convert2String(params["taskID"]))
+	if err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().Add("task", t).WriteJSON(c)
+}
+func RecoveryHandler(c *gin.Context) {
+	p := resultutil.GetParamMap(c)
+	if err := appservice.AcknowledgeDatabaseRecovery("postgres", converutil.Convert2String(p["taskID"]), converutil.Convert2String(p["confirmPassword"])); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+func RecoveryRetryHandler(c *gin.Context) {
+	p := resultutil.GetParamMap(c)
+	if err := appservice.RetryDatabaseRecovery("postgres", converutil.Convert2String(p["taskID"]), converutil.Convert2String(p["confirmPassword"])); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
 }

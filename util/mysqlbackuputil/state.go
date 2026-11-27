@@ -17,6 +17,8 @@ type JobState struct {
 	startedAt time.Time
 }
 
+var OnMessage func(string)
+
 var globalState JobState
 
 func State() *JobState {
@@ -70,8 +72,11 @@ func (s *JobState) LastErrorFor(prefix string) string {
 
 func (s *JobState) SetMessage(msg string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.message = msg
+	s.mu.Unlock()
+	if OnMessage != nil {
+		OnMessage(msg)
+	}
 }
 
 func (s *JobState) Snapshot() (busy bool, kind, message, lastError string) {

@@ -1,12 +1,14 @@
 package postgresbackup
 
 import (
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/commonutil"
 	"jarmaster-go/util/databaseutil"
 )
 
 const (
 	SetStatusActive    = "active"
+	SetStatusCreating  = "creating"
 	SetStatusCompleted = "completed"
 	SetStatusRestoring = "restoring"
 	SetStatusFailed    = "failed"
@@ -65,14 +67,16 @@ type Tablespace struct {
 	BackupPath   string
 }
 
-func InsertSet(entity *Set) {
+func InsertSet(entity *Set) error {
 	if entity.SetID == "" {
 		entity.SetID = commonutil.GetNewGuid()
 	}
-	databaseutil.Insert[Set]("PostgresBackupSet", *entity)
+	return databaseutil.Insert[Set]("PostgresBackupSet", *entity)
 }
 
-func UpdateSet(entity Set) { databaseutil.Update[Set]("PostgresBackupSet", entity, "SetID") }
+func UpdateSet(entity Set) error {
+	return databaseutil.Update[Set]("PostgresBackupSet", entity, "SetID")
+}
 
 func DeleteSet(setID string) {
 	databaseutil.ExecuteSQL("delete from PostgresBackupTablespace where RunID in (select RunID from PostgresBackupRun where SetID='" + setID + "')")
@@ -105,12 +109,14 @@ func SelectActiveSet() (*Set, error) {
 	return &sets[0], nil
 }
 
-func InsertRun(entity *Run) {
+func InsertRun(entity *Run) error {
 	entity.RunID = commonutil.GetNewGuid()
-	databaseutil.Insert[Run]("PostgresBackupRun", *entity)
+	return databaseutil.Insert[Run]("PostgresBackupRun", *entity)
 }
 
-func UpdateRun(entity Run) { databaseutil.Update[Run]("PostgresBackupRun", entity, "RunID") }
+func UpdateRun(entity Run) error {
+	return databaseutil.Update[Run]("PostgresBackupRun", entity, "RunID")
+}
 
 func SelectRuns(setID string) ([]Run, error) {
 	return databaseutil.SelectListWithOrder[Run]("PostgresBackupRun", "SetID='"+setID+"'", "StartedAt asc")
@@ -151,4 +157,22 @@ func InsertTablespace(entity *Tablespace) {
 
 func SelectTablespaces(runID string) ([]Tablespace, error) {
 	return databaseutil.SelectList[Tablespace]("PostgresBackupTablespace", "RunID='"+runID+"'")
+}
+
+// Complete commits a verified backup and activates a new full chain atomically.
+func Complete(set *Set, run *Run, extra ...backupjobs.Statement) error {
+	statements := extra
+	if run.Type == RunTypeFull {
+		set.Status = SetStatusActive
+		statements = append(statements, backupjobs.Statement{SQL: "UPDATE PostgresBackupSet SET Status='completed' WHERE Status='active' AND SetID<>?", Args: []any{set.SetID}})
+	}
+	r, err := backupjobs.UpdateStatement("PostgresBackupRun", *run, "RunID")
+	if err != nil {
+		return err
+	}
+	st, err := backupjobs.UpdateStatement("PostgresBackupSet", *set, "SetID")
+	if err != nil {
+		return err
+	}
+	return backupjobs.Commit(append(statements, r, st))
 }

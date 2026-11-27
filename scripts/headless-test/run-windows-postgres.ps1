@@ -12,6 +12,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib\backup-tasks.ps1')
 
 $PostgresScratchRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { 'C:\' }
 $PostgresRoot = Join-Path $PostgresScratchRoot "jarmaster-postgres-headless-$TestId"
@@ -72,7 +73,8 @@ function Invoke-Api([string]$Path, [hashtable]$Body = @{}) {
   $json = $Body | ConvertTo-Json -Compress -Depth 20
   $deadline = (Get-Date).AddMinutes(2)
   while ($true) {
-    $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body $json
+    $response = Invoke-BackupSubmission $Path $Body
+    $response = Wait-BackupTaskResult $Path $response
     if ($response.code -eq 0) { return $response }
     if ("$($response.msg)" -like '*正在运行*' -and (Get-Date) -lt $deadline) {
       Start-Sleep -Seconds 2
@@ -84,7 +86,8 @@ function Invoke-Api([string]$Path, [hashtable]$Body = @{}) {
 
 function Invoke-ApiError([string]$Path, [hashtable]$Body = @{}) {
   $json = $Body | ConvertTo-Json -Compress -Depth 20
-  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body $json
+  $response = Invoke-BackupSubmission $Path $Body
+  $response = Wait-BackupTaskResult $Path $response
   if ($response.code -eq 0) { throw "API $Path unexpectedly succeeded" }
   return $response
 }
@@ -495,6 +498,7 @@ function Invoke-Restore([string]$SetId, [string]$PointInTime = '') {
 function Assert-RestoreError([string]$SetId, [string]$ExpectedText = '') {
   $response = Invoke-ApiError 'postgres/backup/restore' @{ setId = $SetId; confirmPassword = $AdminPassword; pointInTime = '' }
   if ($ExpectedText) { Assert-Contains $response.msg $ExpectedText 'restore error did not contain expected text' }
+  if ($response.data.status -eq 'recovery_required') { Invoke-Api 'postgres/backup/recovery/acknowledge' @{ taskID = $response.data.taskID; confirmPassword = $AdminPassword } | Out-Null }
   return $response
 }
 

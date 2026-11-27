@@ -1,6 +1,10 @@
+import type { BackupTask } from './backup-task.ts'
+import { newRequestID } from './backup-task.ts'
 import { downloadFile, post } from '../../api/client.ts'
 
 export interface PostgresBackupStatus {
+  workerAvailable: boolean
+  currentTask?: BackupTask
   enabled: boolean
   mode: 'auto' | 'physical'
   effectiveMode: 'physical' | string
@@ -95,9 +99,9 @@ export const getPostgresBackupStatus = () => post<PostgresBackupStatus>('api/pos
 export const savePostgresBackupConfig = (config: PostgresBackupConfigInput) => post('api/postgres/backup/config/save', config)
 export const listPostgresBackups = (setPageIndex: number, setPageSize: number, runPageIndex: number, runPageSize: number) =>
   post<PostgresBackupList>('api/postgres/backup/list', { setPageIndex, setPageSize, runPageIndex, runPageSize })
-export const runPostgresBackup = (type: 'full' | 'incremental') => post('api/postgres/backup/run', { type })
+export const runPostgresBackup = (type: 'full' | 'incremental') => post('api/postgres/backup/run', { type, requestID: newRequestID() })
 export const restorePostgresBackup = (setId: string, confirmPassword: string, pointInTime = '', targetMismatchConfirmed = false) =>
-  post('api/postgres/backup/restore', { setId, confirmPassword, pointInTime, targetMismatchConfirmed })
-export const deletePostgresBackupSet = (setId: string) => post('api/postgres/backup/delete', { setId })
+  post('api/postgres/backup/restore', { setId, confirmPassword, pointInTime, targetMismatchConfirmed, requestID: newRequestID() })
+export const deletePostgresBackupSet = (setId: string) => post('api/postgres/backup/delete', { setId, requestID: newRequestID() })
 export const downloadPostgresBackupBundle = (setId: string) => downloadFile('api/postgres/backup/bundle', { setId }, `postgres-backup-${setId}.tar.gz`)
 export const downloadPostgresBackupInstructions = (setId: string, name: 'restore-instructions.sh' | 'restore-instructions.ps1') => downloadFile('api/postgres/backup/download', { setId, path: name }, name)

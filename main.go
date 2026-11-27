@@ -20,6 +20,7 @@ import (
 	dbnative "jarmaster-go/db/nativeservice"
 	"jarmaster-go/filter"
 	"jarmaster-go/svc"
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/commonutil"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/databaseutil"
@@ -133,6 +134,29 @@ func main() {
 		os.Exit(1)
 	}
 
+	if len(commandArgs) > 0 && commandArgs[0] == "backup-service" {
+		if len(commandArgs) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: jarmaster backup-service install|upgrade|resume|status|start|stop|uninstall [mysql|postgres|all] [worker-path]")
+			os.Exit(2)
+		}
+		configutil.Init()
+		if err := databaseutil.InitDataBase(); err != nil {
+			panic(err)
+		}
+		engine, source := "all", ""
+		if len(commandArgs) > 2 {
+			engine = commandArgs[2]
+		}
+		if len(commandArgs) > 3 {
+			source = commandArgs[3]
+		}
+		if err := cli.BackupServices(absWorkDir, commandArgs[1], engine, source); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// 无头组件安装与 Jar 启动：与 HTTP 共用 appservice，不启动 Web 服务。
 	if cli.RunHeadless(commandArgs, func() error {
 		return initHeadlessRuntimeResources()
@@ -176,7 +200,14 @@ func main() {
 				if message != "" {
 					fmt.Println(message)
 				}
-				return err
+				if err != nil {
+					return err
+				}
+				configutil.Init()
+				if err := databaseutil.InitDataBase(); err != nil {
+					return err
+				}
+				return cli.BackupServices(absWorkDir, "install", "all", "")
 			}, cli.WaitForHTTPReady)
 			if initErr != nil {
 				if autoInit {
@@ -193,6 +224,10 @@ func main() {
 			return
 		}
 		if action == "uninstall" {
+			if err := cli.BackupServices(absWorkDir, "uninstall", "all", ""); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 			if stopErr := cli.StopBeforeUninstall(s); stopErr != nil {
 				fmt.Printf("Service control %s failed: %v\n", action, stopErr)
 				os.Exit(1)
@@ -202,6 +237,17 @@ func main() {
 		if err != nil {
 			fmt.Printf("Service control %s failed: %v\n", action, err)
 			os.Exit(1)
+		}
+		if action == "install" {
+			resourceutil.InitResource(embeddedResources, embeddedResourcesRoot, embeddedWebapp)
+			configutil.Init()
+			if err := databaseutil.InitDataBase(); err != nil {
+				panic(err)
+			}
+			if err := cli.BackupServices(absWorkDir, "install", "all", ""); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 		}
 		fmt.Printf("Service %s successful\n", action)
 		return
@@ -295,8 +341,9 @@ func initApp() {
 		}
 	}
 	appservice.InitBackupDirSizeScanner()
-	appservice.InitMySQLBackupScheduler()
-	appservice.InitPostgresBackupScheduler()
+	if err := backupjobs.Init(); err != nil {
+		panic(err)
+	}
 	sessionutil.Init()
 	proxymanager.GetManager().Init()
 	enviromentutil.CheckEnvInstall()

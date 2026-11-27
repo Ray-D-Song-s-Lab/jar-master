@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	convertutil "jarmaster-go/util/converutil"
+	"jarmaster-go/util/filelock"
 	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
 	_ "modernc.org/sqlite" // SQLite 驱动
@@ -11,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ---------- 数据结构 ----------
@@ -54,7 +56,7 @@ func GetConnection() (*sql.DB, error) {
 				return
 			}
 		}
-		db, err = sql.Open("sqlite", dbPath+"?_journal_mode=WAL&_foreign_keys=on")
+		db, err = sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 		if err != nil {
 			err = fmt.Errorf("打开数据库失败: %w", err)
 			return
@@ -129,6 +131,22 @@ func ExecuteSQLForQueryInt(sql string) int {
 
 // InitDataBase 创建数据库文件并初始化表结构（对应原 initDataBase）
 func InitDataBase() error {
+	if err := os.MkdirAll("run/database", 0700); err != nil {
+		return err
+	}
+	var schemaLock *os.File
+	var lockErr error
+	for i := 0; i < 50; i++ {
+		schemaLock, lockErr = filelock.Try("run/database/schema.lock")
+		if lockErr == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if lockErr != nil {
+		return lockErr
+	}
+	defer schemaLock.Close()
 	conn, err := GetConnection()
 	if err != nil {
 		return err

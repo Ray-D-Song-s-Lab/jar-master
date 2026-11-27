@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"jarmaster-go/util/taskexec"
 	"path/filepath"
 	"strings"
 
@@ -115,7 +115,7 @@ func logWindowsPathDiagnostics(path string) {
 }
 
 func logWindowsDiagnosticCommand(label, name string, args ...string) {
-	command := exec.Command(name, args...)
+	command := taskexec.Command(name, args...)
 	output, err := command.CombinedOutput()
 	result := strings.TrimSpace(string(output))
 	if err != nil {

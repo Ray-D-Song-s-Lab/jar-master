@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"jarmaster-go/appservice"
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/configutil"
 	converutil "jarmaster-go/util/converutil"
 	"jarmaster-go/util/resultutil"
@@ -25,6 +26,15 @@ func StatusHandler(c *gin.Context) {
 	result.Add("effectiveMode", status.EffectiveMode)
 	result.Add("platform", status.Platform)
 	result.Add("backupDir", status.BackupDir)
+	result.Add("workerAvailable", backupjobs.Available("mysql"))
+	tasks, taskErr := backupjobs.Tasks("mysql", true)
+	if taskErr != nil {
+		resultutil.ErrorResultWithMsg(taskErr.Error()).WriteJSON(c)
+		return
+	}
+	if len(tasks) > 0 {
+		result.Add("currentTask", tasks[0])
+	}
 	result.Add("busy", status.Busy)
 	result.Add("currentJob", status.CurrentJob)
 	result.Add("jobMessage", status.JobMessage)
@@ -98,21 +108,28 @@ func RunHandler(c *gin.Context) {
 	if runType == "" {
 		runType = converutil.Convert2String(paramMap["runType"])
 	}
-	if err := appservice.RunMySQLBackup(runType, true); err != nil {
+	task, err := appservice.SubmitDatabaseBackup("mysql", runType, converutil.Convert2String(paramMap["requestID"]))
+	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
-	resultutil.OkResult().WriteJSON(c)
+	resultutil.OkResult().Add("taskID", task.ID).Add("status", task.Status).WriteJSON(c)
 }
 
 // RestoreHandler POST /api/mysql/backup/restore
 func RestoreHandler(c *gin.Context) {
+	lock, lockErr := configutil.LockChanges()
+	if lockErr != nil {
+		resultutil.ErrorResultWithMsg(lockErr.Error()).WriteJSON(c)
+		return
+	}
+	defer lock.Close()
 	paramMap := resultutil.GetParamMap(c)
 	setID := converutil.Convert2String(paramMap["setId"])
 	pointInTime := converutil.Convert2String(paramMap["pointInTime"])
 	confirmPassword := converutil.Convert2String(paramMap["confirmPassword"])
 	targetMismatchConfirmed := converutil.Convert2Boolean(paramMap["targetMismatchConfirmed"])
-	if mismatch, err := appservice.RestoreMySQLBackup(setID, pointInTime, confirmPassword, targetMismatchConfirmed); err != nil {
+	if mismatch, err := appservice.ValidateMySQLRestore(setID, pointInTime, confirmPassword, targetMismatchConfirmed); err != nil {
 		result := resultutil.ErrorResultWithMsg(err.Error())
 		if mismatch != nil {
 			result.Add("code", "backup_target_mismatch")
@@ -122,21 +139,25 @@ func RestoreHandler(c *gin.Context) {
 		result.WriteJSON(c)
 		return
 	}
-	resultutil.OkResult().WriteJSON(c)
+	task, submitErr := backupjobs.Submit(backupjobs.Request{Engine: "mysql", Action: "restore", SetID: converutil.Convert2String(paramMap["setId"]), PointInTime: converutil.Convert2String(paramMap["pointInTime"]), TargetMismatchConfirmed: converutil.Convert2Boolean(paramMap["targetMismatchConfirmed"]), RequestID: converutil.Convert2String(paramMap["requestID"])}, false)
+	if submitErr != nil {
+		resultutil.ErrorResultWithMsg(submitErr.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().Add("taskID", task.ID).Add("status", task.Status).WriteJSON(c)
 }
 
 // DeleteHandler POST /api/mysql/backup/delete
 func DeleteHandler(c *gin.Context) {
-	paramMap := resultutil.GetParamMap(c)
-	setID := converutil.Convert2String(paramMap["setId"])
-	if err := appservice.DeleteMySQLBackupSet(setID); err != nil {
+	params := resultutil.GetParamMap(c)
+	task, err := appservice.SubmitDatabaseDelete("mysql", converutil.Convert2String(params["setId"]), converutil.Convert2String(params["requestID"]))
+	if err != nil {
 		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
 		return
 	}
-	resultutil.OkResult().WriteJSON(c)
+	resultutil.OkResult().Add("taskID", task.ID).Add("status", task.Status).WriteJSON(c)
 }
 
-// DownloadHandler POST /api/mysql/backup/download
 func DownloadHandler(c *gin.Context) {
 	paramMap := resultutil.GetParamMap(c)
 	setID := converutil.Convert2String(paramMap["setId"])
@@ -148,4 +169,31 @@ func DownloadHandler(c *gin.Context) {
 	}
 	c.Header("Content-Disposition", "attachment; filename="+filepath.Base(abs))
 	c.File(abs)
+}
+
+func TaskHandler(c *gin.Context) {
+	params := resultutil.GetParamMap(c)
+	t, err := appservice.TaskDetail("mysql", converutil.Convert2String(params["taskID"]))
+	if err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().Add("task", t).WriteJSON(c)
+}
+func RecoveryHandler(c *gin.Context) {
+	p := resultutil.GetParamMap(c)
+	if err := appservice.AcknowledgeDatabaseRecovery("mysql", converutil.Convert2String(p["taskID"]), converutil.Convert2String(p["confirmPassword"])); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
+func RecoveryRetryHandler(c *gin.Context) {
+	p := resultutil.GetParamMap(c)
+	if err := appservice.RetryDatabaseRecovery("mysql", converutil.Convert2String(p["taskID"]), converutil.Convert2String(p["confirmPassword"])); err != nil {
+		resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
 }

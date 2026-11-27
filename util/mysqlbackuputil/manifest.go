@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/dbutil"
 )
 
@@ -82,7 +83,7 @@ func PopulateBackupSourceVersion(manifest *BackupManifest, target dbutil.Target)
 }
 
 func ReadBackupManifest(setRoot string) (BackupManifest, error) {
-	data, err := os.ReadFile(ManifestPath(setRoot))
+	data, err := backupjobs.ReadFile(ManifestPath(setRoot))
 	if err != nil {
 		return BackupManifest{}, err
 	}
@@ -149,28 +150,7 @@ func WriteBackupManifest(setRoot string, manifest BackupManifest) error {
 	if err != nil {
 		return err
 	}
-	path := ManifestPath(setRoot)
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".manifest-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return backupjobs.StageFile(ManifestPath(setRoot), data)
 }
 
 func SHA256File(path string) (string, int64, error) {

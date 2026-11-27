@@ -3,8 +3,10 @@ package configutil
 import (
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"jarmaster-go/util/filelock"
 	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/privatefile"
 	"net"
 	"os"
 	"strconv"
@@ -492,6 +494,12 @@ func reloadIfNeeded() {
 // Uses double-checked locking: fast path reads modTime without lock,
 // only acquires write lock when a reload is actually needed.
 func ensureFresh() {
+	mu.RLock()
+	pinned := snapshotPinned
+	mu.RUnlock()
+	if pinned {
+		return
+	}
 	if !needsReload() {
 		return
 	}
@@ -688,8 +696,14 @@ func GetFullConfig() *AppConfig {
 // UpdateCustomConfig updates the custom configuration in memory and persists
 // it to the application-custom.yml file on disk.
 func UpdateCustomConfig(data map[string]interface{}) error {
+	lock, err := filelock.Try(customConfigPath + ".lock")
+	if err != nil {
+		return fmt.Errorf("配置正在更新，请重试: %w", err)
+	}
+	defer lock.Close()
 	mu.Lock()
 	defer mu.Unlock()
+	reloadIfNeeded()
 
 	if customConfig == nil {
 		customConfig = &AppConfig{}
@@ -775,7 +789,7 @@ func UpdateCustomConfig(data map[string]interface{}) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(customConfigPath, dataBytes, configFileMode()); err != nil {
+	if err := privatefile.Write(customConfigPath, dataBytes); err != nil {
 		return err
 	}
 	// Update modTime to match the freshly written file, so subsequent reads

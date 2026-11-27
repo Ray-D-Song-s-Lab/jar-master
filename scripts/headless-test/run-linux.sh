@@ -155,7 +155,7 @@ cleanup() {
     readlink -f "$PG_DATA_ROOT/data/pg_tblspc"/* 2>/dev/null || true
     echo '--- PostgreSQL external tablespace tree ---'
     find "$PG_TABLESPACE_DIR" -maxdepth 5 -printf '%y %p\n' 2>/dev/null | sort | head -200 || true
-    for svc in chroot-mysql chroot-pg jarmaster "$JAR_SERVICE"; do
+    for svc in chroot-mysql chroot-pg jarmaster jarmaster-backup-mysql jarmaster-backup-postgres "$JAR_SERVICE"; do
       echo "--- systemctl status $svc ---"
       systemctl status "$svc" --no-pager || true
       echo "--- journalctl -u $svc (last 300 lines) ---"
@@ -180,7 +180,7 @@ cleanup() {
     (cd "$INSTALL_DIR" && ./jarmaster stop 2>/dev/null || true)
     (cd "$INSTALL_DIR" && ./jarmaster uninstall 2>/dev/null || true)
   fi
-  for svc in chroot-redis chroot-mysql chroot-pg chroot-rabbitmq chroot-nginx jarmaster-rabbitmq "$JAR_SERVICE"; do
+  for svc in jarmaster-backup-mysql jarmaster-backup-postgres chroot-redis chroot-mysql chroot-pg chroot-rabbitmq chroot-nginx jarmaster-rabbitmq "$JAR_SERVICE"; do
     systemctl stop "$svc" 2>/dev/null || true
     systemctl disable "$svc" 2>/dev/null || true
     rm -f "/etc/systemd/system/$svc.service"
@@ -214,7 +214,7 @@ cleanup() {
   return "$exit_code"
 }
 # Only run on an isolated test machine; never stop a pre-existing installation.
-for service in jarmaster chroot-redis chroot-mysql chroot-pg chroot-rabbitmq chroot-nginx jarmaster-rabbitmq; do
+for service in jarmaster jarmaster-backup-mysql jarmaster-backup-postgres chroot-redis chroot-mysql chroot-pg chroot-rabbitmq chroot-nginx jarmaster-rabbitmq; do
   [[ "$(systemctl show "$service.service" --property=LoadState | sed -n 's/^LoadState=//p')" == not-found ]] || {
     echo "Refusing to replace existing service: $service" >&2
     exit 1
@@ -229,6 +229,7 @@ fi
 echo "==> prepare jarmaster ($TEST_ID on $PLATFORM)"
 mkdir -p "$INSTALL_DIR"
 install -m 0755 "$JARMaster_BIN" "$INSTALL_DIR/jarmaster"
+install -m 0755 "$(dirname "$JARMaster_BIN")/backup-worker-linux-amd64" "$INSTALL_DIR/backup-worker-linux-amd64"
 (cd "$INSTALL_DIR" && ./jarmaster init)
 wait_http "http://127.0.0.1:18555/"
 
@@ -253,6 +254,23 @@ api_login() {
   jq -e '.code == 0' <<<"$response" >/dev/null || { echo "login failed: $response" >&2; return 1; }
 }
 
+api_wait_task() {
+  local endpoint=$1 response=$2 task_id engine task status
+  task_id="$(jq -r '.data.taskID // empty' <<<"$response")"
+  if [[ -z "$task_id" ]]; then printf '%s' "$response"; return 0; fi
+  engine="${endpoint%%/*}"
+  for _ in $(seq 1 900); do
+    task="$(api_post "$engine/backup/task" "$(jq -nc --arg taskID "$task_id" '{taskID:$taskID}')")"
+    status="$(jq -er '.data.task.status' <<<"$task")"
+    case "$status" in
+      succeeded) printf '%s' "$response"; return 0 ;;
+      failed|interrupted|recovery_required) echo "Backup task failed: $task" >&2; return 1 ;;
+    esac
+    sleep 1
+  done
+  echo "Task did not complete: $task_id" >&2; return 1
+}
+
 api_expect_ok() {
   local response payload
   payload="${2:-'{}'}"
@@ -261,7 +279,7 @@ api_expect_ok() {
     echo "API $1 failed: $response" >&2
     return 1
   }
-  printf '%s' "$response"
+  api_wait_task "$1" "$response"
 }
 
 api_expect_backup_run() {
@@ -269,10 +287,19 @@ api_expect_backup_run() {
   for _ in $(seq 1 120); do
     response="$(api_post "$endpoint" "$payload")"
     if jq -e '.code == 0' <<<"$response" >/dev/null; then
-      printf '%s' "$response"
+      if [[ "$endpoint" == mysql/backup/run && ! -e "$INSTALL_DIR/.backup-restart-checked" ]] && jq -e '.type == "full"' <<<"$payload" >/dev/null; then
+        local worker_pid
+        worker_pid="$(systemctl show jarmaster-backup-mysql --property=MainPID | sed 's/^MainPID=//')"
+        systemctl restart jarmaster
+        wait_http 'http://127.0.0.1:18555/'
+        api_login
+        [[ "$worker_pid" == "$(systemctl show jarmaster-backup-mysql --property=MainPID | sed 's/^MainPID=//')" ]]
+        touch "$INSTALL_DIR/.backup-restart-checked"
+      fi
+      api_wait_task "$endpoint" "$response" || return 1
       return 0
     fi
-    if jq -e '.msg == "已有备份或恢复任务正在运行"' <<<"$response" >/dev/null; then
+    if jq -e '.msg | test("已有备份|服务不可用")' <<<"$response" >/dev/null; then
       sleep 1
       continue
     fi
@@ -800,6 +827,7 @@ if [[ "$LAYOUT" == migration ]]; then
   # Stop scheduled WAL syncs before migration tries to take its exclusive job lock.
   api_expect_ok 'mysql/backup/config/save' '{"enabled":false}' >/dev/null
   api_expect_ok 'postgres/backup/config/save' '{"enabled":false}' >/dev/null
+  (cd "$INSTALL_DIR" && ./jarmaster backup-service stop all)
   "$JARMaster_BIN" migrate plan --target "$MIGRATION_TARGET"
   fault_tools="$(mktemp -d)"
   printf '#!/bin/sh\nexit 42\n' > "$fault_tools/rsync"
@@ -857,6 +885,7 @@ if [[ "$LAYOUT" == migration ]]; then
   [[ ! -e /opt/jarmaster ]]
   systemctl is-active --quiet jarmaster
   set_home_paths "$MIGRATION_TARGET"
+  (cd "$INSTALL_DIR" && ./jarmaster backup-service upgrade all "$INSTALL_DIR/backup-worker-linux-amd64")
   REDIS_CLI=(chroot "$REDIS_PREFIX/rootfs" /usr/bin/redis-cli -h 127.0.0.1 -p "$REDIS_PORT")
   wait_http "http://127.0.0.1:$NGINX_PORT/jarmaster-health"
   [[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")" == ok ]]

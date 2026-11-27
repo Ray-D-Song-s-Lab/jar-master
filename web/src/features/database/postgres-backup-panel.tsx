@@ -1,3 +1,4 @@
+import { BackupWorkerStatus } from './backup-worker-status.tsx'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Col, Form, Modal, Row, Stack, Table } from 'react-bootstrap'
@@ -137,12 +138,12 @@ export function PostgresBackupPanel() {
   }, [listData, runPageIndex, runPageSize])
   const runMutation = useMutation({
     mutationFn: runPostgresBackup,
-    onSuccess: async () => { toast.success('备份任务已完成'); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }) },
+    onSuccess: async () => { toast.success('备份任务已提交'); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }) },
     onError: (error: Error) => toast.error(error.message),
   })
   const deleteMutation = useMutation({
     mutationFn: deletePostgresBackupSet,
-    onSuccess: async () => { toast.success('备份集已删除'); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }) },
+    onSuccess: async () => { toast.success('删除任务已提交'); await client.invalidateQueries({ queryKey: ['postgres-backup-list'] }); await client.invalidateQueries({ queryKey: ['postgres-backup-status'] }) },
     onError: (error: Error) => toast.error(error.message),
   })
   if (!statusQuery.data) return null
@@ -164,12 +165,13 @@ export function PostgresBackupPanel() {
           <Alert variant={status.walHealthy ? 'success' : 'danger'} className="mb-0 py-2">{status.walHealthy ? `WAL ${status.remote ? 'receiver' : 'archive'} 可用 · summary ${status.walSummaryCount} 项 · 最近归档 ${status.lastArchivedWAL || '-'}` : status.walHealthMessage || 'WAL 前置条件不满足'}</Alert>
           {status.platform.toLowerCase() === 'windows' && <Alert variant={status.autoRestoreAvailable ? 'success' : 'info'} className="mb-0 py-2">Windows 自动恢复：{status.autoRestoreAvailable ? '已启用，目标服务和数据目录已校验' : status.autoRestoreReason || '当前仅支持手工恢复'}<br />受控服务：<code>{status.serviceName || '-'}</code> · 数据目录：<code>{status.dataPath || '-'}</code></Alert>}
         </Stack>
+        <BackupWorkerStatus engine="postgres" available={status.workerAvailable} task={status.currentTask} />
         <ConfigForm key={`${status.backupDir}-${status.enabled}-${status.fullIntervalDays}-${status.mode}`} status={status} onSaved={() => void client.invalidateQueries({ queryKey: ['postgres-backup-status'] })} />
         <hr />
-        <div className="d-flex gap-2 mb-3"><Button size="sm" disabled={status.busy || runMutation.isPending} onClick={() => runMutation.mutate('full')}>立即全量</Button><Button size="sm" variant="outline-primary" disabled={status.busy || runMutation.isPending} onClick={() => runMutation.mutate('incremental')}>立即增量</Button></div>
+        <div className="d-flex gap-2 mb-3"><Button size="sm" disabled={!status.workerAvailable || status.busy || runMutation.isPending} onClick={() => runMutation.mutate('full')}>立即全量</Button><Button size="sm" variant="outline-primary" disabled={!status.workerAvailable || status.busy || runMutation.isPending} onClick={() => runMutation.mutate('incremental')}>立即增量</Button></div>
         <Table size="sm" responsive bordered className="small mb-0"><thead><tr><th>备份集</th><th>状态</th><th>开始</th><th>全量完成</th><th>操作</th></tr></thead><tbody>
           {sets.length === 0 && <tr><td colSpan={5} className="text-center text-secondary">暂无备份</td></tr>}
-          {sets.map(set => <tr key={set.setID}><td><code>{set.setID}</code><div className="text-secondary">{set.sourceHost || '来源未知'}:{set.sourcePort || '-'}</div></td><td>{set.status}{set.manualRestore && <div className="text-info">手工恢复</div>}</td><td>{set.startedAt}</td><td>{set.fullCompletedAt || '-'}</td><td className="d-flex gap-1"><Button size="sm" variant="outline-warning" disabled={status.busy} onClick={() => setRestoreSet(set)}>恢复</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载</Button><ConfirmButton title="确认删除该 PostgreSQL 备份集及磁盘文件？" onConfirm={() => deleteMutation.mutate(set.setID)}><Button size="sm" variant="outline-danger" disabled={status.busy || deleteMutation.isPending}>删除</Button></ConfirmButton></td></tr>)}
+          {sets.map(set => <tr key={set.setID}><td><code>{set.setID}</code><div className="text-secondary">{set.sourceHost || '来源未知'}:{set.sourcePort || '-'}</div></td><td>{set.status}{set.manualRestore && <div className="text-info">手工恢复</div>}</td><td>{set.startedAt}</td><td>{set.fullCompletedAt || '-'}</td><td className="d-flex gap-1"><Button size="sm" variant="outline-warning" disabled={!status.workerAvailable || status.busy} onClick={() => setRestoreSet(set)}>恢复</Button><Button size="sm" variant="outline-secondary" onClick={() => void downloadPostgresBackupBundle(set.setID)}>下载</Button><ConfirmButton title="确认删除该 PostgreSQL 备份集及磁盘文件？" onConfirm={() => deleteMutation.mutate(set.setID)}><Button size="sm" variant="outline-danger" disabled={!status.workerAvailable || status.busy || deleteMutation.isPending}>删除</Button></ConfirmButton></td></tr>)}
         </tbody></Table>
         <BackupPagination current={setPageIndex} pageSize={setPageSize} total={listData?.setTotal ?? 0} onChange={setSetPageIndex} onPageSizeChange={pageSize => { setSetPageSize(pageSize); setSetPageIndex(1) }} />
         <div className="mt-3">

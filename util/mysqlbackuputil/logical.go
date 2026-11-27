@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+"jarmaster-go/util/taskexec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -490,7 +491,7 @@ func pipeCommand(producer []string, producerArgs []string, consumer []string, co
 
 func newToolCommand(command []string, args ...string) *exec.Cmd {
 	fullArgs := append(append([]string{}, command[1:]...), args...)
-	return exec.Command(command[0], fullArgs...)
+	return taskexec.Command(command[0], fullArgs...)
 }
 
 func runToolCommand(logFn func(string), command []string, args ...string) error {

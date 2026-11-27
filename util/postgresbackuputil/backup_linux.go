@@ -11,8 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"jarmaster-go/util/taskexec"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"regexp"
@@ -125,7 +125,7 @@ func syncRemoteWAL(target dbutil.Target, backupDir, setID, slot string, logFn fu
 }
 
 func runWrapperCommand(logFn func(string), args ...string) (cliResult, error) {
-	cmd := exec.Command(wrapperPath(), args...)
+	cmd := taskexec.Command(wrapperPath(), args...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	stderr, err := cmd.StderrPipe()
@@ -150,6 +150,7 @@ func runWrapperCommand(logFn func(string), args ...string) (cliResult, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		_ = taskexec.Kill(cmd)
 		_ = cmd.Wait()
 		return cliResult{}, err
 	}
@@ -752,7 +753,7 @@ func copyFolderPreserve(source, destination string) error {
 	// copy the source directory itself below destination instead of its content.
 	// Keep the literal suffix to make PG_VERSION land directly in the target.
 	sourceContents := strings.TrimRight(source, string(os.PathSeparator)) + string(os.PathSeparator) + "."
-	command := exec.Command("cp", "-a", sourceContents, destination)
+	command := taskexec.Command("cp", "-a", sourceContents, destination)
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("复制 PostgreSQL 备份目录失败: %w: %s", err, strings.TrimSpace(string(output)))
 	}

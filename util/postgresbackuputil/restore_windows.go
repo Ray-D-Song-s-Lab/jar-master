@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"jarmaster-go/util/taskexec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -515,7 +515,7 @@ func createWindowsJunction(link, target string) error {
 	// Pass the command and paths as separate process arguments. This lets the
 	// Windows process launcher quote paths once, avoiding nested quote parsing
 	// when cmd.exe evaluates the /c command line.
-	output, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput()
+	output, err := taskexec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("mklink 失败: %w: %s", err, strings.TrimSpace(string(output)))
 	}

@@ -3,13 +3,13 @@ package mysqlbackuputil
 import (
 	"bufio"
 	"io"
+	"jarmaster-go/util/taskexec"
 	"os"
-	"os/exec"
 	"strings"
 )
 
 func runCommand(logFn func(string), name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := taskexec.Command(name, args...)
 	reader, writer := io.Pipe()
 	cmd.Stdout = writer
 	cmd.Stderr = writer
@@ -30,8 +30,16 @@ func runCommand(logFn func(string), name string, args ...string) error {
 			logFn(line)
 		}
 	}
+	scanErr := scanner.Err()
+	if scanErr != nil {
+		_ = taskexec.Kill(cmd)
+	}
 	_ = reader.CloseWithError(io.EOF)
-	return <-done
+	waitErr := <-done
+	if scanErr != nil {
+		return scanErr
+	}
+	return waitErr
 }
 
 func mergeEnv(base, overrides []string) []string {
@@ -58,7 +66,7 @@ func mergeEnv(base, overrides []string) []string {
 }
 
 func runCommandEnv(logFn func(string), extraEnv []string, name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := taskexec.Command(name, args...)
 	if len(extraEnv) > 0 {
 		cmd.Env = mergeEnv(os.Environ(), extraEnv)
 	}
@@ -82,6 +90,14 @@ func runCommandEnv(logFn func(string), extraEnv []string, name string, args ...s
 			logFn(line)
 		}
 	}
+	scanErr := scanner.Err()
+	if scanErr != nil {
+		_ = taskexec.Kill(cmd)
+	}
 	_ = reader.CloseWithError(io.EOF)
-	return <-done
+	waitErr := <-done
+	if scanErr != nil {
+		return scanErr
+	}
+	return waitErr
 }

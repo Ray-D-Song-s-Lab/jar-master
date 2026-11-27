@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/dbutil"
 )
 
@@ -95,7 +95,7 @@ func NewBackupManifest(platform, mode string, target dbutil.Target, systemIdenti
 }
 
 func ReadBackupManifest(setRoot string) (BackupManifest, error) {
-	data, err := os.ReadFile(ManifestPath(setRoot))
+	data, err := backupjobs.ReadFile(ManifestPath(setRoot))
 	if err != nil {
 		return BackupManifest{}, err
 	}
@@ -114,31 +114,7 @@ func WriteBackupManifest(setRoot string, manifest BackupManifest) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(setRoot, 0750); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(setRoot, ".manifest-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, ManifestPath(setRoot))
+	return backupjobs.StageFile(ManifestPath(setRoot), data)
 }
 
 func CheckBackupTarget(setRoot string, target dbutil.Target) *BackupTargetMismatch {

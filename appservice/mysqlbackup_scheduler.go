@@ -46,14 +46,12 @@ func runMySQLBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		if !retry.due(now) {
 			return
 		}
-		if err := RunMySQLBackup(mysqlbackup.RunTypeFull, false); err != nil {
+		if err := queueScheduled("mysql", mysqlbackup.RunTypeFull); err != nil {
 			if err == errBackupJobBusy {
 				return
 			}
 			retry.failed(now, cfg.FullAtHour)
 			logutil.Error("scheduled initial MySQL full backup: %v", err)
-		} else {
-			retry.reset()
 		}
 		return
 	}
@@ -68,27 +66,25 @@ func runMySQLBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		if !retry.due(now) {
 			return
 		}
-		if err := RunMySQLBackup(mysqlbackup.RunTypeFull, false); err != nil {
+		if err := queueScheduled("mysql", mysqlbackup.RunTypeFull); err != nil {
 			if err == errBackupJobBusy {
 				return
 			}
 			retry.failed(now, cfg.FullAtHour)
 			logutil.Error("scheduled MySQL full backup to rebuild missing active chain: %v", err)
-		} else {
-			retry.reset()
 		}
 		return
 	}
 	retry.reset()
 	lastInc := lastSuccessfulBackupTime(mysqlbackup.RunTypeIncremental)
 	if ShouldRunFullBackup(now, cfg, lastFull) {
-		if err := RunMySQLBackup(mysqlbackup.RunTypeFull, false); err != nil {
+		if err := queueScheduled("mysql", mysqlbackup.RunTypeFull); err != nil {
 			logutil.Error("scheduled full backup: %v", err)
 		}
 		return
 	}
 	if ShouldRunIncrementalBackup(now, cfg, lastInc) {
-		if err := RunMySQLBackup(mysqlbackup.RunTypeIncremental, false); err != nil {
+		if err := queueScheduled("mysql", mysqlbackup.RunTypeIncremental); err != nil {
 			logutil.Error("scheduled incremental backup: %v", err)
 		}
 	}

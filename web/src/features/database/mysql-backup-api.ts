@@ -1,6 +1,10 @@
+import type { BackupTask } from './backup-task.ts'
+import { newRequestID } from './backup-task.ts'
 import { post } from '../../api/client.ts'
 
 export interface MySQLBackupStatus {
+  workerAvailable: boolean
+  currentTask?: BackupTask
   enabled: boolean
   mode: 'auto' | 'physical' | 'logical'
   effectiveMode: 'physical' | 'logical' | ''
@@ -87,10 +91,10 @@ export const listMySQLBackups = (setPageIndex: number, setPageSize: number, runP
   post<MySQLBackupList>('api/mysql/backup/list', { setPageIndex, setPageSize, runPageIndex, runPageSize })
 
 export const runMySQLBackup = (type: 'full' | 'incremental') =>
-  post('api/mysql/backup/run', { type })
+  post('api/mysql/backup/run', { type, requestID: newRequestID() })
 
 export const restoreMySQLBackup = (setId: string, confirmPassword: string, pointInTime?: string, targetMismatchConfirmed = false) =>
-  post('api/mysql/backup/restore', { setId, confirmPassword, pointInTime: pointInTime ?? '', targetMismatchConfirmed })
+  post('api/mysql/backup/restore', { setId, confirmPassword, pointInTime: pointInTime ?? '', targetMismatchConfirmed, requestID: newRequestID() })
 
 export const deleteMySQLBackupSet = (setId: string) =>
-  post('api/mysql/backup/delete', { setId })
+  post('api/mysql/backup/delete', { setId, requestID: newRequestID() })

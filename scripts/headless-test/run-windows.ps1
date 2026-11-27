@@ -3,6 +3,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib\backup-tasks.ps1')
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $TestId = if ($env:GITHUB_RUN_ID) { $env:GITHUB_RUN_ID } else { "local-$([guid]::NewGuid().ToString('N').Substring(0,8))" }
 $InstallDir = "C:\jarmaster-headless-$TestId"
@@ -84,6 +85,9 @@ function Set-JarMasterHeadlessServiceEnvironment {
     }
   }
 
+  $backupRegistry = 'HKLM:\SYSTEM\CurrentControlSet\Services\jarmaster-backup-postgres'
+  New-ItemProperty -LiteralPath $backupRegistry -Name Environment -PropertyType MultiString -Value $serviceEnvironment -Force | Out-Null
+  Restart-Service -Name 'jarmaster-backup-postgres' -Force -ErrorAction Stop
   Stop-Service -Name $JarMasterService -Force -ErrorAction Stop
   (Get-Service -Name $JarMasterService -ErrorAction Stop).WaitForStatus(
     [System.ServiceProcess.ServiceControllerStatus]::Stopped,
@@ -212,13 +216,14 @@ function Show-MySQLLogs {
 }
 
 function Invoke-Api([string]$Path, [hashtable]$Body = @{}) {
-  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
+  $response = Invoke-BackupSubmission $Path $Body
+  $response = Wait-BackupTaskResult $Path $response
   if ($response.code -ne 0) { throw "API $Path failed: $($response.msg)" }
   return $response
 }
 
 function Assert-ApiError([string]$Path, [hashtable]$Body = @{}) {
-  $response = Invoke-RestMethod -Method Post -Uri "$ApiBase/$Path" -WebSession $ApiSession -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress)
+  $response = Invoke-BackupSubmission $Path $Body
   if ($response.code -eq 0) { throw "API $Path unexpectedly succeeded" }
   return $response
 }
@@ -351,6 +356,7 @@ if (-not (Test-Path $Binary)) { throw "missing binary: $Binary" }
 Write-Host "==> prepare jarmaster ($TestId)"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item $Binary (Join-Path $InstallDir 'jarmaster.exe') -Force
+Copy-Item (Join-Path (Split-Path $Binary) 'backup-worker-windows-amd64.exe') (Join-Path $InstallDir 'backup-worker-windows-amd64.exe') -Force
 Push-Location $InstallDir
 & .\jarmaster.exe init
 Pop-Location

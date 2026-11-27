@@ -2,7 +2,7 @@ package postgresbackuputil
 
 import (
 	"fmt"
-	"os"
+	"jarmaster-go/util/backupjobs"
 	"path/filepath"
 	"strings"
 	"time"
@@ -38,10 +38,10 @@ func EnsureRestoreInstructions(setRoot, setID, pointInTime string, tablespaceMap
 	}
 	sh := renderRestoreShell(setID, inputs, mappings, targetTime, restoreWALDirExpr(manifest))
 	ps1 := renderRestorePowerShell(setID, inputs, mappings, targetTime, restoreWALDirExpr(manifest))
-	if err := os.WriteFile(filepath.Join(setRoot, "restore-instructions.sh"), []byte(sh), 0600); err != nil {
+	if err := backupjobs.StageFile(filepath.Join(setRoot, "restore-instructions.sh"), []byte(sh)); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(setRoot, "restore-instructions.ps1"), []byte(ps1), 0600); err != nil {
+	if err := backupjobs.StageFile(filepath.Join(setRoot, "restore-instructions.ps1"), []byte(ps1)); err != nil {
 		return err
 	}
 	if manifest.Version == ManifestVersion {

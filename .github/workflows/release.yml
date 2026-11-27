@@ -43,6 +43,11 @@ jobs:
         run: pnpm --dir web build
       - name: Fetch immutable build resources
         run: task fetch-build-resources
+      - name: Validate release sources
+        run: |
+          go test ./...
+          go test -race ./util/backupjobs ./util/backupservice ./appservice
+          pnpm --dir web check
       - name: Build Windows amd64 binary
         run: task build:windows
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -50,10 +55,22 @@ jobs:
           version: 0.16.0
       - name: Build Linux amd64 binary
         run: task build:linux-amd64
+      - name: Prepare backup helper patches and checksums
+        run: |
+          tar -xOf resources/mysql/linux-amd64.tar.gz --wildcards '*/bin/chroot-mysql-pxb' > build/chroot-mysql-pxb
+          tar -xOf resources/postgres/linux-amd64.tar.gz --wildcards '*/bin/chroot-pg-backup' > build/chroot-pg-backup
+          chmod 0755 build/chroot-mysql-pxb build/chroot-pg-backup
+          (cd build && sha256sum jarmaster-* backup-worker-* chroot-mysql-pxb chroot-pg-backup > SHA256SUMS)
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
+          generate_release_notes: true
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           files: |
             build/jarmaster-windows-amd64.exe
             build/jarmaster-linux-amd64
+            build/backup-worker-windows-amd64.exe
+            build/backup-worker-linux-amd64
+            build/chroot-mysql-pxb
+            build/chroot-pg-backup
+            build/SHA256SUMS

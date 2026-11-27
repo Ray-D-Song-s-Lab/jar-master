@@ -49,14 +49,12 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		if !retry.due(now) {
 			return
 		}
-		if err := RunPostgresBackup(postgresbackup.RunTypeFull, false); err != nil {
+		if err := queueScheduled("postgres", postgresbackup.RunTypeFull); err != nil {
 			if err == errBackupJobBusy {
 				return
 			}
 			retry.failed(now, cfg.FullAtHour)
 			logutil.Error("scheduled initial PostgreSQL full backup: %v", err)
-		} else {
-			retry.reset()
 		}
 		return
 	}
@@ -72,45 +70,32 @@ func runPostgresBackupSchedule(now time.Time, retry *initialFullRetryState) {
 		if !retry.due(now) {
 			return
 		}
-		if err := RunPostgresBackup(postgresbackup.RunTypeFull, false); err != nil {
+		if err := queueScheduled("postgres", postgresbackup.RunTypeFull); err != nil {
 			if err == errBackupJobBusy {
 				return
 			}
 			retry.failed(now, cfg.FullAtHour)
 			logutil.Error("scheduled PostgreSQL full backup to rebuild missing active chain: %v", err)
-		} else {
-			retry.reset()
 		}
 		return
 	}
 
-	var walErr error
-	if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
-		walErr = postgresbackuputil.SyncRemoteWAL(target, absoluteBackupDir(cfg.BackupDir), activeSet.SetID, activeSet.ReplicationSlot, nil)
-	} else {
-		walErr = postgresbackuputil.SyncWAL(target, absoluteBackupDir(cfg.BackupDir), nil)
-	}
-	if walErr != nil {
-		setPostgresWALSyncError(walErr)
-	} else {
-		setPostgresWALSyncError(nil)
-	}
-	busy, _, _, _ = mysqlbackuputil.State().Snapshot()
-	if busy {
-		return
-	}
 	retry.reset()
 	lastIncremental := lastPostgresBackupTime(postgresbackup.RunTypeIncremental)
 	if ShouldRunPostgresFull(now, cfg, lastFull) {
-		if err := RunPostgresBackup(postgresbackup.RunTypeFull, false); err != nil {
+		if err := queueScheduled("postgres", postgresbackup.RunTypeFull); err != nil {
 			logutil.Error("scheduled PostgreSQL full backup: %v", err)
 		}
 		return
 	}
 	if ShouldRunPostgresIncremental(now, cfg, lastIncremental) {
-		if err := RunPostgresBackup(postgresbackup.RunTypeIncremental, false); err != nil {
+		if err := queueScheduled("postgres", postgresbackup.RunTypeIncremental); err != nil {
 			logutil.Error("scheduled PostgreSQL incremental backup: %v", err)
 		}
+		return
+	}
+	if err := queueScheduled("postgres", "wal-sync"); err != nil {
+		logutil.Error("scheduled PostgreSQL WAL sync: %v", err)
 	}
 }
 

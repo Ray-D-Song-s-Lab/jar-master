@@ -10,11 +10,13 @@ import (
 
 	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/db/mysqlbackup"
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/commonutil"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/dbutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/mysqlbackuputil"
+	"jarmaster-go/util/postgresbackuputil"
 )
 
 type MySQLBackupConfigRequest struct {
@@ -103,7 +105,7 @@ func SaveMySQLBackupConfig(req MySQLBackupConfigRequest) error {
 
 func GetMySQLBackupStatus() (MySQLBackupStatus, error) {
 	backupCfg := configutil.GetMySQLBackupConfig()
-	busy, kind, msg, lastErr := mysqlbackuputil.State().SnapshotFor("mysql-")
+	busy, kind, msg, lastErr := DatabaseWorkerState("mysql")
 	dirSize := getBackupDirSizeStatus(absoluteBackupDir(backupCfg.BackupDir))
 	lastFullAt, lastIncAt := lastSuccessfulFinishedAtStrings()
 	status := MySQLBackupStatus{
@@ -172,7 +174,7 @@ func lastSuccessfulBackupTime(runType string) time.Time {
 	return t
 }
 
-func RunMySQLBackup(runType string, manual bool) error {
+func RunMySQLBackup(runType string, manual bool) (retErr error) {
 	backupCfg := configutil.GetMySQLBackupConfig()
 	if !backupCfg.Enabled && !manual {
 		return nil
@@ -197,7 +199,8 @@ func RunMySQLBackup(runType string, manual bool) error {
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			state.Finish(fmt.Errorf("%v", r))
+			retErr = fmt.Errorf("%v", r)
+			state.Finish(retErr)
 		}
 	}()
 
@@ -216,26 +219,22 @@ func RunMySQLBackup(runType string, manual bool) error {
 }
 
 func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig, logFn func(string)) error {
-	// Close previous active chains before starting a new full backup.
-	if activeSets, _ := mysqlbackup.SelectSets("Status='" + mysqlbackup.SetStatusActive + "'"); len(activeSets) > 0 {
-		for _, s := range activeSets {
-			s.Status = mysqlbackup.SetStatusCompleted
-			mysqlbackup.UpdateSet(s)
-		}
-	}
 	setID := mysqlbackuputil.NewSetID()
 	setRoot := mysqlbackuputil.SetRoot(absoluteBackupDir(backupCfg.WithDefaults().BackupDir), setID)
 	if err := fileutil.InitFolderPath(setRoot); err != nil {
 		return err
 	}
 	set := &mysqlbackup.Set{
+		SetID:      setID,
 		StartedAt:  time.Now().Format(time.RFC3339),
-		Status:     mysqlbackup.SetStatusActive,
+		Status:     mysqlbackup.SetStatusCreating,
 		Platform:   mysqlbackuputil.PlatformName(),
 		BackupDir:  setRoot,
 		Compressed: mysqlbackuputil.PlatformName() == "linux" && backupCfg.Compress,
 	}
-	mysqlbackup.InsertSet(set)
+	if err := mysqlbackup.InsertSet(set); err != nil {
+		return err
+	}
 
 	run := &mysqlbackup.Run{
 		SetID:     set.SetID,
@@ -243,16 +242,22 @@ func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig,
 		Status:    mysqlbackup.RunStatusRunning,
 		StartedAt: time.Now().Format(time.RFC3339),
 	}
-	mysqlbackup.InsertRun(run)
+	if err := mysqlbackup.InsertRun(run); err != nil {
+		return err
+	}
 
 	result, err := mysqlbackuputil.RunFullBackup(target, setRoot, backupCfg.Compress, backupCfg.LinuxThrottleMBps, logFn)
 	if err != nil {
 		run.Status = mysqlbackup.RunStatusFailed
 		run.ErrorMsg = err.Error()
 		run.FinishedAt = time.Now().Format(time.RFC3339)
-		mysqlbackup.UpdateRun(*run)
+		if saveErr := mysqlbackup.UpdateRun(*run); saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
 		set.Status = mysqlbackup.SetStatusFailed
-		mysqlbackup.UpdateSet(*set)
+		if err := mysqlbackup.UpdateSet(*set); err != nil {
+			return err
+		}
 		return err
 	}
 	run.Status = mysqlbackup.RunStatusSuccess
@@ -268,13 +273,13 @@ func runFullBackup(target dbutil.Target, backupCfg configutil.MySQLBackupConfig,
 	run.BinlogEndPosition = result.BinlogEndPosition
 	run.ManifestPath = result.ManifestPath
 	run.Checksum = result.Checksum
-	mysqlbackup.UpdateRun(*run)
-
 	set.FullCompletedAt = run.FinishedAt
 	set.LastLSN = result.ToLSN
 	set.BinlogFile = result.BinlogFile
 	set.BinlogPosition = result.BinlogPosition
-	mysqlbackup.UpdateSet(*set)
+	if err := mysqlbackup.Complete(set, run); err != nil {
+		return err
+	}
 	return enforceRetention(backupCfg)
 }
 
@@ -309,14 +314,18 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 		Status:    mysqlbackup.RunStatusRunning,
 		StartedAt: time.Now().Format(time.RFC3339),
 	}
-	mysqlbackup.InsertRun(run)
+	if err := mysqlbackup.InsertRun(run); err != nil {
+		return err
+	}
 
 	result, err := mysqlbackuputil.RunIncrementalBackup(target, setRoot, baseDir, runID, set.Compressed, backupCfg.LinuxThrottleMBps, logFn)
 	if err != nil {
 		run.Status = mysqlbackup.RunStatusFailed
 		run.ErrorMsg = err.Error()
 		run.FinishedAt = time.Now().Format(time.RFC3339)
-		mysqlbackup.UpdateRun(*run)
+		if saveErr := mysqlbackup.UpdateRun(*run); saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
 		return err
 	}
 	run.Status = mysqlbackup.RunStatusSuccess
@@ -332,13 +341,10 @@ func runIncrementalBackup(target dbutil.Target, backupCfg configutil.MySQLBackup
 	run.BinlogEndPosition = result.BinlogEndPosition
 	run.ManifestPath = result.ManifestPath
 	run.Checksum = result.Checksum
-	mysqlbackup.UpdateRun(*run)
-
 	set.LastLSN = result.ToLSN
 	set.BinlogFile = result.BinlogFile
 	set.BinlogPosition = result.BinlogPosition
-	mysqlbackup.UpdateSet(*set)
-	return nil
+	return mysqlbackup.Complete(set, run)
 }
 
 func validateBackupChainMode(setRoot string, mode mysqlbackuputil.BackupMode, target dbutil.Target) error {
@@ -372,13 +378,33 @@ type BackupTargetMismatch struct {
 	Current BackupTarget
 }
 
-func RestoreMySQLBackup(setID, pointInTime, confirmPassword string, targetMismatchConfirmed bool) (*BackupTargetMismatch, error) {
-	if !verifyAdminPassword(confirmPassword) {
+func ValidateMySQLRestore(setID, pointInTime, password string, confirmed bool) (*BackupTargetMismatch, error) {
+	if !verifyAdminPassword(password) {
 		return nil, errors.New("管理员密码不正确")
 	}
 	set, err := mysqlbackup.SelectSet(setID)
 	if err != nil || set == nil {
 		return nil, errors.New("备份集不存在")
+	}
+	target := mysqlTarget()
+	root := absoluteBackupDir(set.BackupDir)
+	if mysqlbackuputil.PlatformName() == "linux" {
+		if _, e := mysqlbackuputil.ReadBackupManifest(root); e != nil && !mysqlbackuputil.IsLocalTarget(target) {
+			return nil, errors.New("Linux PXB 备份集只能恢复到本机 MySQL")
+		}
+	}
+	if m := mysqlbackuputil.CheckBackupTarget(root, target); m != nil && !confirmed {
+		return &BackupTargetMismatch{Source: BackupTarget{Host: m.Source.Host, Port: m.Source.Port, User: m.Source.User}, Current: BackupTarget{Host: m.Current.Host, Port: m.Current.Port, User: m.Current.User}}, errors.New("备份来源与当前 MySQL 目标不一致，请确认后重试")
+	}
+	return nil, nil
+}
+func RestoreMySQLBackup(setID, pointInTime, confirmPassword string, targetMismatchConfirmed bool) (mismatchResult *BackupTargetMismatch, retErr error) {
+	if mismatch, err := ValidateMySQLRestore(setID, pointInTime, confirmPassword, targetMismatchConfirmed); err != nil {
+		return mismatch, err
+	}
+	set, err := mysqlbackup.SelectSet(setID)
+	if err != nil {
+		return nil, err
 	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("mysql-restore") {
@@ -386,44 +412,25 @@ func RestoreMySQLBackup(setID, pointInTime, confirmPassword string, targetMismat
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			state.Finish(fmt.Errorf("%v", r))
+			retErr = fmt.Errorf("%v", r)
 		}
+		state.Finish(retErr)
 	}()
-
 	set.Status = mysqlbackup.SetStatusRestoring
-	mysqlbackup.UpdateSet(*set)
-	logFn := func(line string) { state.SetMessage(line) }
-	target := mysqlTarget()
-	backupCfg := configutil.GetMySQLBackupConfig()
-	setRoot := absoluteBackupDir(set.BackupDir)
-	if set.BackupDir == "" {
-		setRoot = mysqlbackuputil.SetRoot(absoluteBackupDir(backupCfg.BackupDir), set.SetID)
+	if err = mysqlbackup.UpdateSet(*set); err != nil {
+		return nil, err
 	}
-	if mysqlbackuputil.PlatformName() == "linux" {
-		if _, manifestErr := mysqlbackuputil.ReadBackupManifest(setRoot); manifestErr != nil && !mysqlbackuputil.IsLocalTarget(target) {
-			state.Finish(nil)
-			set.Status = mysqlbackup.SetStatusActive
-			mysqlbackup.UpdateSet(*set)
-			return nil, errors.New("Linux PXB 备份集只能恢复到本机 MySQL，请使用 logical 备份集")
-		}
-	}
-	if mismatch := mysqlbackuputil.CheckBackupTarget(setRoot, target); mismatch != nil && !targetMismatchConfirmed {
-		state.Finish(nil)
-		set.Status = mysqlbackup.SetStatusActive
-		mysqlbackup.UpdateSet(*set)
-		return &BackupTargetMismatch{Source: BackupTarget{Host: mismatch.Source.Host, Port: mismatch.Source.Port, User: mismatch.Source.User}, Current: BackupTarget{Host: target.Host, Port: target.Port, User: target.User}}, errors.New("备份来源与当前 MySQL 目标不一致，请确认后重试")
-	}
-	runErr := mysqlbackuputil.RestoreBackup(target, setRoot, pointInTime, backupCfg.StopServiceOnRestore, set.Compressed, logFn)
-	if runErr != nil {
-		set.Status = mysqlbackup.SetStatusFailed
-		mysqlbackup.UpdateSet(*set)
-		state.Finish(runErr)
-		return nil, runErr
+	cfg := configutil.GetMySQLBackupConfig()
+	err = mysqlbackuputil.RestoreBackup(mysqlTarget(), absoluteBackupDir(set.BackupDir), pointInTime, cfg.StopServiceOnRestore, set.Compressed, state.SetMessage)
+	if err != nil {
+		return nil, err
 	}
 	set.Status = mysqlbackup.SetStatusCompleted
-	mysqlbackup.UpdateSet(*set)
-	state.Finish(nil)
-	return nil, nil
+	statement, err := backupjobs.UpdateStatement("MySQLBackupSet", *set, "SetID")
+	if err != nil {
+		return nil, err
+	}
+	return nil, backupjobs.Commit([]backupjobs.Statement{statement})
 }
 
 func DeleteMySQLBackupSet(setID string) error {
@@ -435,7 +442,12 @@ func DeleteMySQLBackupSet(setID string) error {
 		return errors.New("备份集正在恢复中，无法删除")
 	}
 	if set.BackupDir != "" {
-		_ = os.RemoveAll(absoluteBackupDir(set.BackupDir))
+		if !postgresbackuputil.IsWithin(absoluteBackupDir(configutil.GetMySQLBackupConfig().BackupDir), absoluteBackupDir(set.BackupDir)) {
+			return errors.New("备份路径不在配置目录内")
+		}
+		if err := os.RemoveAll(absoluteBackupDir(set.BackupDir)); err != nil {
+			return err
+		}
 	}
 	mysqlbackup.DeleteSet(setID)
 	return nil

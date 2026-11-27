@@ -14,6 +14,7 @@ import (
 
 	"jarmaster-go/component/chrootdb"
 	"jarmaster-go/db/postgresbackup"
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/configutil"
 	"jarmaster-go/util/dbutil"
 	"jarmaster-go/util/fileutil"
@@ -147,8 +148,7 @@ func SavePostgresBackupConfig(req PostgresBackupConfigRequest) error {
 
 func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
 	cfg := configutil.GetPostgresBackupConfig()
-	state := mysqlbackuputil.State()
-	busy, job, message, lastErr := state.SnapshotFor("postgres-")
+	busy, job, message, lastErr := DatabaseWorkerState("postgres")
 	status := PostgresBackupStatus{
 		Enabled:                    cfg.Enabled,
 		Mode:                       cfg.Mode,
@@ -218,7 +218,7 @@ func GetPostgresBackupStatus() (PostgresBackupStatus, error) {
 	return status, nil
 }
 
-func RunPostgresBackup(runType string, manual bool) error {
+func RunPostgresBackup(runType string, manual bool) (retErr error) {
 	cfg := configutil.GetPostgresBackupConfig()
 	if !cfg.Enabled && !manual {
 		return nil
@@ -238,7 +238,8 @@ func RunPostgresBackup(runType string, manual bool) error {
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			state.Finish(fmt.Errorf("%v", recovered))
+			retErr = fmt.Errorf("%v", recovered)
+			state.Finish(retErr)
 		}
 	}()
 	logFn := func(line string) { state.SetMessage(line) }
@@ -256,10 +257,6 @@ func RunPostgresBackup(runType string, manual bool) error {
 }
 
 func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, logFn func(string)) error {
-	for _, set := range mustPostgresSets("Status='" + postgresbackup.SetStatusActive + "'") {
-		set.Status = postgresbackup.SetStatusCompleted
-		postgresbackup.UpdateSet(set)
-	}
 	backupDir := absoluteBackupDir(cfg.BackupDir)
 	setID := postgresbackuputil.NewSetID()
 	setRoot := postgresbackuputil.SetRoot(backupDir, setID)
@@ -279,15 +276,19 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	}
 	manualRestore := postgresbackuputil.IsRemoteTarget(target)
 	set := &postgresbackup.Set{
-		SetID: setID, StartedAt: time.Now().Format(time.RFC3339), Status: postgresbackup.SetStatusActive,
+		SetID: setID, StartedAt: time.Now().Format(time.RFC3339), Status: postgresbackup.SetStatusCreating,
 		Mode: string(configuredMode), Format: "physical", BackupDir: setRoot,
 		SourceHost: target.Host, SourcePort: target.Port, SourceUser: target.User,
 		SourceTLSMode: postgresbackuputil.TargetTLSMode(target.TLSMode), ServerVersion: serverVersion,
 		ManualRestore: manualRestore,
 	}
-	postgresbackup.InsertSet(set)
+	if err := postgresbackup.InsertSet(set); err != nil {
+		return err
+	}
 	run := &postgresbackup.Run{SetID: set.SetID, Type: postgresbackup.RunTypeFull, Status: postgresbackup.RunStatusRunning, StartedAt: time.Now().Format(time.RFC3339)}
-	postgresbackup.InsertRun(run)
+	if err := postgresbackup.InsertRun(run); err != nil {
+		return err
+	}
 	tablespaces, err := dbutil.PostgreSQLTablespaces(target)
 	if err != nil {
 		return finishPostgresRun(run, set, err)
@@ -295,6 +296,16 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	mappings, err := postgresTablespaceMappings(target, setRoot, run.RunID, tablespaces)
 	if err != nil {
 		return finishPostgresRun(run, set, err)
+	}
+	if postgresbackuputil.IsRemoteTarget(target) || postgresbackuputil.PlatformName() == "windows" {
+		set.ReplicationSlot = postgresbackuputil.ReplicationSlotName(set.SetID)
+		set.SystemIdentifier, err = dbutil.PostgreSQLSystemIdentifier(target)
+		if err != nil {
+			return finishPostgresRun(run, set, err)
+		}
+		if err = postgresbackup.UpdateSet(*set); err != nil {
+			return err
+		}
 	}
 	result, err := postgresbackuputil.RunFullBackup(target, backupDir, set.SetID, mappings, logFn)
 	if err != nil {
@@ -307,8 +318,13 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 		return finishPostgresRun(run, set, fmt.Errorf("写入 PostgreSQL 备份清单失败: %w", err))
 	}
 	storePostgresRun(run, result)
+	extra := []backupjobs.Statement{{SQL: "DELETE FROM PostgresBackupTablespace WHERE RunID=?", Args: []any{run.RunID}}}
 	for _, ts := range tablespaces {
-		postgresbackup.InsertTablespace(&postgresbackup.Tablespace{RunID: run.RunID, OID: ts.OID, Name: ts.Name, OriginalPath: ts.Location, BackupPath: postgresbackuputil.TablespaceDir(setRoot, ts.OID, run.RunID)})
+		statement, statementErr := backupjobs.InsertStatement("PostgresBackupTablespace", &postgresbackup.Tablespace{RunID: run.RunID, OID: ts.OID, Name: ts.Name, OriginalPath: ts.Location, BackupPath: postgresbackuputil.TablespaceDir(setRoot, ts.OID, run.RunID)})
+		if statementErr != nil {
+			return finishPostgresRun(run, set, statementErr)
+		}
+		extra = append(extra, statement)
 	}
 	if err := postgresbackuputil.EnsureRestoreInstructions(setRoot, setID, "", postgresRestoreTablespaceMappings(tablespaces)); err != nil {
 		return finishPostgresRun(run, set, fmt.Errorf("生成 PostgreSQL 恢复命令失败: %w", err))
@@ -318,7 +334,9 @@ func runPostgresFull(target dbutil.Target, cfg configutil.PostgresBackupConfig, 
 	set.SystemIdentifier = result.SystemIdentifier
 	set.ReplicationSlot = result.ReplicationSlot
 	set.WALHealthy = true
-	postgresbackup.UpdateSet(*set)
+	if err := postgresbackup.Complete(set, run, extra...); err != nil {
+		return err
+	}
 	if err := enforcePostgresRetention(cfg); err != nil {
 		return err
 	}
@@ -339,7 +357,9 @@ func runPostgresIncremental(target dbutil.Target, cfg configutil.PostgresBackupC
 		return errors.New("未找到成功的前置 manifest，备份链已断裂")
 	}
 	run := &postgresbackup.Run{SetID: set.SetID, Type: postgresbackup.RunTypeIncremental, Status: postgresbackup.RunStatusRunning, StartedAt: time.Now().Format(time.RFC3339), BaseRunID: baseRun.RunID}
-	postgresbackup.InsertRun(run)
+	if err := postgresbackup.InsertRun(run); err != nil {
+		return err
+	}
 	tablespaces, err := dbutil.PostgreSQLTablespaces(target)
 	if err != nil {
 		return finishPostgresRun(run, set, err)
@@ -362,8 +382,13 @@ func runPostgresIncremental(target dbutil.Target, cfg configutil.PostgresBackupC
 		return finishPostgresRun(run, set, fmt.Errorf("更新 PostgreSQL 备份清单失败: %w", err))
 	}
 	storePostgresRun(run, result)
+	extra := []backupjobs.Statement{{SQL: "DELETE FROM PostgresBackupTablespace WHERE RunID=?", Args: []any{run.RunID}}}
 	for _, ts := range tablespaces {
-		postgresbackup.InsertTablespace(&postgresbackup.Tablespace{RunID: run.RunID, OID: ts.OID, Name: ts.Name, OriginalPath: ts.Location, BackupPath: postgresbackuputil.TablespaceDir(set.BackupDir, ts.OID, run.RunID)})
+		statement, statementErr := backupjobs.InsertStatement("PostgresBackupTablespace", &postgresbackup.Tablespace{RunID: run.RunID, OID: ts.OID, Name: ts.Name, OriginalPath: ts.Location, BackupPath: postgresbackuputil.TablespaceDir(set.BackupDir, ts.OID, run.RunID)})
+		if statementErr != nil {
+			return finishPostgresRun(run, set, statementErr)
+		}
+		extra = append(extra, statement)
 	}
 	if err := postgresbackuputil.EnsureRestoreInstructions(set.BackupDir, set.SetID, "", postgresRestoreTablespaceMappings(tablespaces)); err != nil {
 		return finishPostgresRun(run, set, fmt.Errorf("生成 PostgreSQL 恢复命令失败: %w", err))
@@ -372,18 +397,23 @@ func runPostgresIncremental(target dbutil.Target, cfg configutil.PostgresBackupC
 	set.SystemIdentifier = result.SystemIdentifier
 	set.ReplicationSlot = result.ReplicationSlot
 	set.WALHealthy = true
-	postgresbackup.UpdateSet(*set)
-	return nil
+	return postgresbackup.Complete(set, run, extra...)
 }
 
 func finishPostgresRun(run *postgresbackup.Run, set *postgresbackup.Set, err error) error {
 	run.Status = postgresbackup.RunStatusFailed
 	run.ErrorMsg = err.Error()
 	run.FinishedAt = time.Now().Format(time.RFC3339)
-	postgresbackup.UpdateRun(*run)
-	set.Status = postgresbackup.SetStatusFailed
+	if saveErr := postgresbackup.UpdateRun(*run); saveErr != nil {
+		return errors.Join(err, saveErr)
+	}
+	if run.Type == postgresbackup.RunTypeFull {
+		set.Status = postgresbackup.SetStatusFailed
+	}
 	set.ErrorMsg = err.Error()
-	postgresbackup.UpdateSet(*set)
+	if saveErr := postgresbackup.UpdateSet(*set); saveErr != nil {
+		return errors.Join(err, saveErr)
+	}
 	return err
 }
 
@@ -396,7 +426,6 @@ func storePostgresRun(run *postgresbackup.Run, result postgresbackuputil.BackupR
 	run.BackupStartLSN = result.BackupStartLSN
 	run.BackupEndLSN = result.BackupEndLSN
 	run.SystemIdentifier = result.SystemIdentifier
-	postgresbackup.UpdateRun(*run)
 }
 
 func validatePostgresActiveSet(set *postgresbackup.Set, target dbutil.Target, cfg configutil.PostgresBackupConfig) error {
@@ -480,7 +509,7 @@ func postgresRestoreTablespaceMappings(spaces []dbutil.PostgresTablespace) []str
 	return mappings
 }
 
-func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMismatchConfirmed bool) (*PostgresBackupTargetMismatch, *PostgresManualRestoreError, error) {
+func ValidatePostgresRestore(setID, pointInTime, confirmPassword string, targetMismatchConfirmed bool) (mismatchResult *PostgresBackupTargetMismatch, manualResult *PostgresManualRestoreError, retErr error) {
 	if !verifyAdminPassword(confirmPassword) {
 		return nil, nil, errors.New("管理员密码不正确")
 	}
@@ -535,6 +564,17 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 			InstructionsPath: "/api/postgres/backup/download?setId=" + setID + "&path=restore-instructions.sh",
 		}, nil
 	}
+	return nil, nil, nil
+}
+
+func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMismatchConfirmed bool) (mismatchResult *PostgresBackupTargetMismatch, manualResult *PostgresManualRestoreError, retErr error) {
+	if mismatch, manual, err := ValidatePostgresRestore(setID, pointInTime, confirmPassword, targetMismatchConfirmed); err != nil || manual != nil {
+		return mismatch, manual, err
+	}
+	set, err := postgresbackup.SelectSet(setID)
+	if err != nil {
+		return nil, nil, err
+	}
 	state := mysqlbackuputil.State()
 	if !state.TryBegin("postgres-restore") {
 		kind, startedAt, message := state.BusyDetails()
@@ -543,11 +583,15 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			state.Finish(fmt.Errorf("%v", recovered))
+			retErr = fmt.Errorf("%v", recovered)
+			state.Finish(retErr)
 		}
 	}()
 	set.Status = postgresbackup.SetStatusRestoring
-	postgresbackup.UpdateSet(*set)
+	if err = postgresbackup.UpdateSet(*set); err != nil {
+		state.Finish(err)
+		return nil, nil, err
+	}
 	runs, err := postgresbackup.SelectRuns(setID)
 	if err != nil {
 		state.Finish(err)
@@ -581,16 +625,22 @@ func RestorePostgresBackup(setID, pointInTime, confirmPassword string, targetMis
 		}
 	}
 	if err != nil {
-		set.Status = postgresbackup.SetStatusFailed
+		set.Status = postgresbackup.SetStatusRestoring
 		set.ErrorMsg = err.Error()
-		postgresbackup.UpdateSet(*set)
+		if saveErr := postgresbackup.UpdateSet(*set); saveErr != nil {
+			err = errors.Join(err, saveErr)
+		}
 		state.Finish(err)
 		return nil, nil, err
 	}
 	set.Status = postgresbackup.SetStatusCompleted
-	postgresbackup.UpdateSet(*set)
-	state.Finish(nil)
-	return nil, nil, nil
+	statement, saveErr := backupjobs.UpdateStatement("PostgresBackupSet", *set, "SetID")
+	if saveErr != nil {
+		return nil, nil, saveErr
+	}
+	saveErr = backupjobs.Commit([]backupjobs.Statement{statement})
+	state.Finish(saveErr)
+	return nil, nil, saveErr
 }
 
 func postgresRestoreChain(runs []postgresbackup.Run, pointInTime string) ([]postgresbackup.Run, error) {

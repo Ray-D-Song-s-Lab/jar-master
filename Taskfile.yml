@@ -50,6 +50,7 @@ tasks:
       - task: prepare-embed-resources
         vars: { TARGET: '{{OS}}-{{ARCH}}' }
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}} .
+      - go build -o {{.BUILD_DIR}}/backup-worker{{if eq OS "windows"}}.exe{{end}} ./cmd/backup-worker
 
   build:windows:
     env:
@@ -60,6 +61,7 @@ tasks:
       - task: prepare-embed-resources
         vars: { TARGET: windows-amd64 }
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-windows-amd64.exe .
+      - go build -o {{.BUILD_DIR}}/backup-worker-windows-amd64.exe ./cmd/backup-worker
 
   build:linux-amd64:
     env:
@@ -70,6 +72,7 @@ tasks:
       - task: prepare-embed-resources
         vars: { TARGET: linux-amd64 }
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-linux-amd64 .
+      - go build -o {{.BUILD_DIR}}/backup-worker-linux-amd64 ./cmd/backup-worker
 
   build:linux-arm64:
     env:
@@ -80,6 +83,7 @@ tasks:
       - task: prepare-embed-resources
         vars: { TARGET: linux-arm64 }
       - go build -o {{.BUILD_DIR}}/{{.APP_NAME}}-linux-arm64 .
+      - go build -o {{.BUILD_DIR}}/backup-worker-linux-arm64 ./cmd/backup-worker
 
   prepare-embed-resources:
     internal: true

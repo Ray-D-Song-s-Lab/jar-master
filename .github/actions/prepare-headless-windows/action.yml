@@ -37,6 +37,9 @@ runs:
     - name: Build Windows headless integration binary
       shell: bash
       run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags=headless_integration -o build/jarmaster-windows-headless-amd64.exe .
+    - name: Build Windows headless backup worker
+      shell: bash
+      run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags=headless_integration -o build/backup-worker-windows-amd64.exe ./cmd/backup-worker
     - name: Build Windows headless seed helper
       shell: bash
       run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o build/headless-seed-project.exe ./scripts/headless-test/seed-project

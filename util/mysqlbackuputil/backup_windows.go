@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+"jarmaster-go/util/taskexec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -341,7 +342,7 @@ func runCommandToFile(logFn func(string), name string, args []string, destinatio
 		return err
 	}
 	defer file.Close()
-	cmd := exec.Command(name, args...)
+	cmd := taskexec.Command(name, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -450,7 +451,7 @@ func importDump(client, defaults, dumpPath string, compressed bool) error {
 		defer zip.Close()
 		reader = zip
 	}
-	cmd := exec.Command(client, defaults)
+	cmd := taskexec.Command(client, defaults)
 	cmd.Stdin = reader
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -486,8 +487,8 @@ func applyManifestBinlogs(setRoot string, manifest BackupManifest, pointInTime, 
 }
 
 func pipeCommand(producer string, producerArgs []string, consumer string, consumerArgs []string) error {
-	left := exec.Command(producer, producerArgs...)
-	right := exec.Command(consumer, consumerArgs...)
+	left := taskexec.Command(producer, producerArgs...)
+	right := taskexec.Command(consumer, consumerArgs...)
 	reader, err := left.StdoutPipe()
 	if err != nil {
 		return err

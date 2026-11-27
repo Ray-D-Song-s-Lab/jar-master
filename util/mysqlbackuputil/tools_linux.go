@@ -4,6 +4,7 @@ package mysqlbackuputil
 
 import (
 	"os/exec"
+"jarmaster-go/util/taskexec"
 )
 
 func execLookPathImpl(name string) (string, error) {
@@ -11,5 +12,5 @@ func execLookPathImpl(name string) (string, error) {
 }
 
 func execOutputImpl(name string, args []string) ([]byte, error) {
-	return exec.Command(name, args...).Output()
+	return taskexec.Command(name, args...).Output()
 }

@@ -321,7 +321,7 @@ func TestMigrationPreservesBackupHistory(t *testing.T) {
 	}
 	defer db.Close()
 	for _, statement := range []string{
-		"CREATE TABLE DepolyProject(JarPackagePath TEXT, JavaHome TEXT, DepolyBeforeParam TEXT, DepolyAfterParam TEXT)",
+		"CREATE TABLE DepolyProject(ProjectID TEXT, ServiceName TEXT, DepolyType TEXT, JarPackagePath TEXT, JavaHome TEXT, DepolyBeforeParam TEXT, DepolyAfterParam TEXT)",
 		"CREATE TABLE DepolyUploadVersion(VersionPath TEXT)",
 		"CREATE TABLE DepolyConfig(ConfigID TEXT, ConfigValue TEXT)",
 		"CREATE TABLE ExecuteCommand(CommandContent TEXT)",

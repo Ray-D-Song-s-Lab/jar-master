@@ -1,6 +1,7 @@
 package mysqlbackup
 
 import (
+	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/commonutil"
 	"jarmaster-go/util/databaseutil"
 	"jarmaster-go/util/logutil"
@@ -8,6 +9,7 @@ import (
 
 const (
 	SetStatusActive    = "active"
+	SetStatusCreating  = "creating"
 	SetStatusCompleted = "completed"
 	SetStatusRestoring = "restoring"
 	SetStatusFailed    = "failed"
@@ -54,14 +56,15 @@ type Run struct {
 	Checksum            string
 }
 
-func InsertSet(entity *Set) {
-	entity.SetID = commonutil.GetNewGuid()
-	databaseutil.Insert[Set]("MySQLBackupSet", *entity)
-	logutil.Info("Insert MySQLBackupSet: %s", entity.SetID)
+func InsertSet(entity *Set) error {
+	if entity.SetID == "" {
+		entity.SetID = commonutil.GetNewGuid()
+	}
+	return databaseutil.Insert[Set]("MySQLBackupSet", *entity)
 }
 
-func UpdateSet(entity Set) {
-	databaseutil.Update[Set]("MySQLBackupSet", entity, "SetID")
+func UpdateSet(entity Set) error {
+	return databaseutil.Update[Set]("MySQLBackupSet", entity, "SetID")
 }
 
 func DeleteSet(setID string) {
@@ -99,14 +102,13 @@ func SelectActiveSet() (*Set, error) {
 	return &list[0], nil
 }
 
-func InsertRun(entity *Run) {
+func InsertRun(entity *Run) error {
 	entity.RunID = commonutil.GetNewGuid()
-	databaseutil.Insert[Run]("MySQLBackupRun", *entity)
-	logutil.Info("Insert MySQLBackupRun: %s", entity.RunID)
+	return databaseutil.Insert[Run]("MySQLBackupRun", *entity)
 }
 
-func UpdateRun(entity Run) {
-	databaseutil.Update[Run]("MySQLBackupRun", entity, "RunID")
+func UpdateRun(entity Run) error {
+	return databaseutil.Update[Run]("MySQLBackupRun", entity, "RunID")
 }
 
 func SelectRuns(setID string) ([]Run, error) {
@@ -153,4 +155,22 @@ func LastSuccessfulRunByType(runType string) (*Run, error) {
 		return nil, err
 	}
 	return &list[0], nil
+}
+
+// Complete commits a verified backup and activates a new full chain atomically.
+func Complete(set *Set, run *Run, extra ...backupjobs.Statement) error {
+	statements := extra
+	if run.Type == RunTypeFull {
+		set.Status = SetStatusActive
+		statements = append(statements, backupjobs.Statement{SQL: "UPDATE MySQLBackupSet SET Status='completed' WHERE Status='active' AND SetID<>?", Args: []any{set.SetID}})
+	}
+	r, err := backupjobs.UpdateStatement("MySQLBackupRun", *run, "RunID")
+	if err != nil {
+		return err
+	}
+	st, err := backupjobs.UpdateStatement("MySQLBackupSet", *set, "SetID")
+	if err != nil {
+		return err
+	}
+	return backupjobs.Commit(append(statements, r, st))
 }

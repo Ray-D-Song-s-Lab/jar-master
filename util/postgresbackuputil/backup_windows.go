@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"jarmaster-go/util/taskexec"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -146,7 +147,7 @@ func pgEnvWithApplicationName(target dbutil.Target, passFile, applicationName st
 }
 
 func runPostgresCommand(logFn func(string), name string, args []string, env []string) error {
-	cmd := exec.Command(name, args...)
+	cmd := taskexec.Command(name, args...)
 	cmd.Env = append(os.Environ(), env...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
@@ -168,6 +169,7 @@ func runPostgresCommand(logFn func(string), name string, args []string, env []st
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		_ = taskexec.Kill(cmd)
 		_ = cmd.Wait()
 		return err
 	}

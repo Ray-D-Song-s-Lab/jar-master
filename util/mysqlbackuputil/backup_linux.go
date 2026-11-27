@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"jarmaster-go/util/taskexec"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -62,7 +62,7 @@ func pxbCommonArgs(target dbutil.Target, setRoot string) []string {
 }
 
 func runPXBCommand(logFn func(string), args ...string) (pxbCLIResult, error) {
-	cmd := exec.Command(pxbCLIPath(), args...)
+	cmd := taskexec.Command(pxbCLIPath(), args...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	stderr, err := cmd.StderrPipe()
@@ -81,11 +81,15 @@ func runPXBCommand(logFn func(string), args ...string) (pxbCLIResult, error) {
 			continue
 		}
 		stderrLines = append(stderrLines, line)
+		if len(stderrLines) > 40 {
+			stderrLines = stderrLines[len(stderrLines)-40:]
+		}
 		if logFn != nil {
 			logFn(line)
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		_ = taskexec.Kill(cmd)
 		_ = cmd.Wait()
 		return pxbCLIResult{}, err
 	}
