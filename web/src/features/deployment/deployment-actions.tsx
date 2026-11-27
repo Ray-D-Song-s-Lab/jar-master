@@ -13,7 +13,17 @@ export interface DeploymentProject {
   depolyType: string
 }
 
-function UploadButton({ accept, onUpload, onUploaded }: { accept: string; onUpload: (file: File, onProgress: (percent: number) => void) => Promise<void>; onUploaded: () => Promise<unknown> }) {
+function UploadButton({
+  accept,
+  compact,
+  onUpload,
+  onUploaded,
+}: {
+  accept: string
+  compact?: boolean
+  onUpload: (file: File, onProgress: (percent: number) => void) => Promise<void>
+  onUploaded: () => Promise<unknown>
+}) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState<number>()
   const toast = useToast()
@@ -25,8 +35,15 @@ function UploadButton({ accept, onUpload, onUploaded }: { accept: string; onUplo
   return (
     <>
       <input ref={inputRef} className="d-none" type="file" accept={accept} onChange={event => { const file = event.target.files?.[0]; if (file) mutation.mutate(file); event.target.value = '' }} />
-      <Button disabled={mutation.isPending} onClick={() => inputRef.current?.click()}>上传</Button>
-      {progress !== undefined && <ProgressBar now={progress} style={{ width: 112 }} />}
+      <Button
+        size={compact ? 'sm' : undefined}
+        variant={compact ? 'outline-primary' : 'primary'}
+        disabled={mutation.isPending}
+        onClick={() => inputRef.current?.click()}
+      >
+        上传
+      </Button>
+      {progress !== undefined && <ProgressBar now={progress} style={{ width: compact ? 72 : 112, height: compact ? 10 : undefined }} />}
     </>
   )
 }
@@ -112,7 +129,7 @@ function BackupModal({ projectID, onClose }: { projectID: string; onClose: () =>
   )
 }
 
-export function DeploymentActions({ project }: { project: DeploymentProject }) {
+export function DeploymentActions({ project, compact = false }: { project: DeploymentProject; compact?: boolean }) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [logOpen, setLogOpen] = useState(false)
@@ -126,25 +143,51 @@ export function DeploymentActions({ project }: { project: DeploymentProject }) {
   })
   const status = project.projectStatus
   if (status === '启动中' || status === '停止中') return null
+  const btnSize = compact ? 'sm' : undefined
   return (
     <>
-      <Stack direction="horizontal" gap={2} className="mt-3 flex-wrap">
-        {(status === '未上传' || status === '未安装' || status === '已停止') && <UploadButton accept={project.depolyType === 'war' ? '.war' : '.jar'} onUpload={(file, progress) => uploadDeployment(project.projectID, file, progress)} onUploaded={() => queryClient.invalidateQueries({ queryKey: listQueryKey })} />}
-        {status === '未安装' && <Button disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('install')}>安装</Button>}
+      <Stack direction="horizontal" gap={compact ? 1 : 2} className={compact ? 'flex-wrap' : 'mt-3 flex-wrap'}>
+        {(status === '未上传' || status === '未安装' || status === '已停止') && (
+          <UploadButton
+            compact={compact}
+            accept={project.depolyType === 'war' ? '.war' : '.jar'}
+            onUpload={(file, progress) => uploadDeployment(project.projectID, file, progress)}
+            onUploaded={() => queryClient.invalidateQueries({ queryKey: listQueryKey })}
+          />
+        )}
+        {status === '未安装' && (
+          <Button size={btnSize} variant="primary" disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('install')}>
+            安装
+          </Button>
+        )}
         {status === '已停止' && (
           <>
-            <Button disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('start')}>启动</Button>
-            <Button variant="danger" disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('uninstall')}>卸载</Button>
-            <Button onClick={() => setBackupOpen(true)}>还原备份</Button>
+            <Button size={btnSize} variant="primary" disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('start')}>
+              启动
+            </Button>
+            <Button size={btnSize} variant={compact ? 'outline-secondary' : 'primary'} onClick={() => setBackupOpen(true)}>
+              备份
+            </Button>
+            <Button size={btnSize} variant={compact ? 'outline-danger' : 'danger'} disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('uninstall')}>
+              卸载
+            </Button>
           </>
         )}
         {status === '运行中' && (
           <>
-            <Button variant="danger" disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('stop')}>停止</Button>
-            <Button onClick={() => setPreUploadOpen(true)}>先传后更</Button>
+            <Button size={btnSize} variant={compact ? 'outline-danger' : 'danger'} disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('stop')}>
+              停止
+            </Button>
+            <Button size={btnSize} variant={compact ? 'outline-primary' : 'primary'} onClick={() => setPreUploadOpen(true)}>
+              先传后更
+            </Button>
           </>
         )}
-        {project.lastDepolyDate && <Button onClick={() => setLogOpen(true)}>日志</Button>}
+        {project.lastDepolyDate && (
+          <Button size={btnSize} variant={compact ? 'outline-secondary' : 'primary'} onClick={() => setLogOpen(true)}>
+            日志
+          </Button>
+        )}
       </Stack>
       {logOpen && <LogModal projectID={project.projectID} onClose={() => setLogOpen(false)} />}
       {preUploadOpen && <PreUploadModal projectID={project.projectID} depolyType={project.depolyType} onClose={() => setPreUploadOpen(false)} />}

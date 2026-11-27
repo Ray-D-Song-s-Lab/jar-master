@@ -30,11 +30,25 @@ export function LoginPage() {
   })
 
   return (
-    <main className="min-vh-100 d-flex align-items-center justify-content-center bg-light p-4">
-      <Card className="w-100" style={{ maxWidth: 420 }}>
-        <Card.Body>
-          <h3 className="text-center mb-1">JarMaster</h3>
-          <p className="text-secondary text-center mb-4">请输入账号密码登录</p>
+    <main
+      className="min-vh-100 d-flex align-items-center justify-content-center p-3"
+      style={{
+        backgroundColor: 'var(--jm-bg)',
+        backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
+        backgroundSize: '20px 20px',
+      }}
+    >
+      <Card className="w-100" style={{ maxWidth: 380 }}>
+        <Card.Body className="p-4">
+          <div className="d-flex align-items-center justify-content-center gap-2 mb-1">
+            <span className="console-brand-mark">
+              <i className="bi bi-box-seam-fill" />
+            </span>
+            <h4 className="mb-0 fw-bold">JarMaster</h4>
+          </div>
+          <p className="text-secondary text-center mb-3" style={{ fontSize: '0.78rem' }}>
+            轻量级应用部署与服务器运维控制台
+          </p>
           <Form onSubmit={handleSubmit(values => loginMutation.mutate(values))}>
             <Form.Group className="mb-3" controlId="username">
               <Form.Label>用户名</Form.Label>
@@ -63,7 +77,7 @@ export function LoginPage() {
               </div>
             </Form.Group>
             <Button type="submit" variant="primary" className="w-100" disabled={loginMutation.isPending}>
-              {loginMutation.isPending ? '登录中...' : '登录'}
+              {loginMutation.isPending ? '登录中...' : '登录控制台'}
             </Button>
           </Form>
           {loginMutation.error && (

@@ -29,7 +29,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <ToastContainer position="top-end" className="p-3" style={{ zIndex: 2000 }}>
+      <ToastContainer position="top-end" className="p-2" style={{ zIndex: 2000 }}>
         {toasts.map(toast => (
           <Toast
             key={toast.id}
@@ -38,9 +38,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             delay={3000}
             onClose={() => remove(toast.id)}
             show
+            className="border-0 shadow-sm"
           >
-            <Toast.Body className={toast.variant === 'danger' ? 'text-white' : undefined}>
-              {toast.message}
+            <Toast.Body className="text-white d-flex align-items-center gap-2 py-2 px-3">
+              <i className={`bi ${toast.variant === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+              <span>{toast.message}</span>
             </Toast.Body>
           </Toast>
         ))}

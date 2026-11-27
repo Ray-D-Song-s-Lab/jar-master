@@ -43,7 +43,7 @@ export function MultiSelect({
       <Dropdown.Toggle variant="outline-secondary" className="text-start text-truncate" style={style}>
         {label}
       </Dropdown.Toggle>
-      <Dropdown.Menu style={{ minWidth: '100%' }}>
+      <Dropdown.Menu popperConfig={{ strategy: 'fixed' }} style={{ minWidth: '100%' }}>
         {allowClear && value.length > 0 && (
           <Dropdown.Item
             onClick={() => {

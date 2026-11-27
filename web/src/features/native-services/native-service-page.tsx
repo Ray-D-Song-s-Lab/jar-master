@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Alert, Badge, Button, Card, Form, Modal, ProgressBar, Stack, Table } from 'react-bootstrap'
+import { useMemo, useState } from 'react'
+import { Alert, Badge, Button, Card, Col, Dropdown, Form, Modal, ProgressBar, Row, Stack, Table } from 'react-bootstrap'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
+import { DataTable } from '../shared/data-table.tsx'
 import { useToast } from '../shared/use-toast.ts'
+import { useDeployViewMode } from '../shared/use-deploy-view-mode.ts'
+import { ViewModeToggle } from '../shared/view-mode-toggle.tsx'
 import {
   binaryServiceLogs, controlBinaryService, detailBinaryService, listBinaryServices,
   servicePending, uploadBinaryVersion, type BinaryService, type Operation, type ServiceAction,
@@ -143,9 +146,12 @@ function LogsModal({ service, onClose }: { service: BinaryService, onClose: () =
 export function NativeServicePage() {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const [keyword, setKeyword] = useState('')
   const [editor, setEditor] = useState<BinaryService | 'new' | null>(null)
   const [deploy, setDeploy] = useState<string | null>(null)
   const [logs, setLogs] = useState<BinaryService | null>(null)
+  const [uninstallTarget, setUninstallTarget] = useState<BinaryService | null>(null)
+  const [viewMode, setViewMode] = useDeployViewMode()
   const services = useQuery({
     queryKey: key,
     queryFn: listBinaryServices,
@@ -158,48 +164,196 @@ export function NativeServicePage() {
   })
   const run = (id: string, name: ServiceAction, version?: string) => action.mutate({ id, action: name, version })
 
+  const filteredServices = useMemo(() => {
+    const query = keyword.trim().toLowerCase()
+    const list = services.data ?? []
+    if (!query) return list
+    return list.filter(item =>
+      item.name.toLowerCase().includes(query) || item.dataDir.toLowerCase().includes(query),
+    )
+  }, [keyword, services.data])
+
   return (
-    <Stack gap={3}>
-      <div><Button onClick={() => setEditor('new')}>新建服务</Button></div>
-      {services.error && <Alert variant="danger">{services.error.message}</Alert>}
-      {services.isLoading && <CenteredSpin />}
-      {services.data?.length === 0 && <p className="text-body-secondary">暂无服务</p>}
-      {services.data?.map(service => {
-        const state = states[service.status.state]
-        const submitting = action.isPending && action.variables.id === service.id
-        const pending = servicePending(service.last) || submitting
-        const canControl = service.status.installed && !pending && !service.statusError
-        return (
-          <Card key={service.id}>
-            <Card.Body>
-              <Stack gap={2}>
-                <div className="d-flex flex-wrap align-items-center gap-2">
-                  <Card.Title className="mb-0">{service.name}</Card.Title>
-                  <Badge bg={state.color}>{state.label}</Badge>
-                  {service.status.enabled && <Badge bg="secondary">开机启动</Badge>}
-                </div>
-                <div>当前版本 {service.active?.name ?? '无'}</div>
-                <div>工作目录 <code className="text-break">{service.dataDir}</code></div>
-                {service.statusError && <div className="text-danger">{service.statusError}</div>}
-                {service.deployment && service.last?.id !== service.deployment.id && <OperationResult op={service.deployment} />}
-                <OperationResult op={service.last} />
-                <Stack direction="horizontal" gap={2} className="flex-wrap">
-                  <Button size="sm" variant="primary" onClick={() => setDeploy(service.id)}>部署与版本</Button>
-                  <Button size="sm" variant="outline-secondary" disabled={pending} onClick={() => setEditor(service)}>编辑配置</Button>
-                  <Button size="sm" variant="outline-secondary" disabled={!canControl || service.status.state === 'running'} onClick={() => run(service.id, 'start')}>启动</Button>
-                  <Button size="sm" variant="outline-secondary" disabled={!canControl || service.status.state !== 'running'} onClick={() => run(service.id, 'stop')}>停止</Button>
-                  <Button size="sm" variant="outline-secondary" disabled={!canControl} onClick={() => run(service.id, 'restart')}>重启</Button>
-                  <Button size="sm" variant="outline-secondary" onClick={() => setLogs(service)}>日志</Button>
-                  <ConfirmButton title="卸载系统服务？配置、版本和数据将保留。" onConfirm={() => run(service.id, 'uninstall')}>
-                    <Button size="sm" variant="outline-danger" disabled={!canControl}>卸载</Button>
-                  </ConfirmButton>
-                  {servicePending(service.last) && !service.last?.busy && <Button size="sm" variant="outline-warning" disabled={submitting} onClick={() => run(service.id, 'recover')}>恢复中断操作</Button>}
-                </Stack>
-              </Stack>
-            </Card.Body>
-          </Card>
+    <Stack gap={2} className="w-100">
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 border-bottom">
+        <Form.Control
+          style={{ width: 220 }}
+          value={keyword}
+          placeholder="搜索服务名称或工作目录"
+          onChange={event => setKeyword(event.target.value)}
+        />
+        <Stack direction="horizontal" gap={2} className="flex-wrap align-items-center">
+          <ViewModeToggle value={viewMode} onChange={setViewMode} />
+          <Button size="sm" variant="primary" onClick={() => setEditor('new')}>
+            <i className="bi bi-plus-lg me-1" />
+            新建服务
+          </Button>
+        </Stack>
+      </div>
+      {services.error ? (
+        <Alert variant="danger">{services.error.message}</Alert>
+      ) : viewMode === 'card' ? (
+        services.isLoading ? (
+          <CenteredSpin variant="section" />
+        ) : filteredServices.length === 0 ? (
+          <div className="border rounded text-center text-secondary py-4">暂无服务</div>
+        ) : (
+          <Row className="g-2">
+            {filteredServices.map(service => {
+              const state = states[service.status.state]
+              const submitting = action.isPending && action.variables.id === service.id
+              const pending = servicePending(service.last) || submitting
+              const canControl = service.status.installed && !pending && !service.statusError
+              const canRecover = servicePending(service.last) && !service.last?.busy
+              return (
+                <Col key={service.id} md={6} xl={4}>
+                  <Card className="h-100">
+                    <Card.Header className="d-flex align-items-center justify-content-between gap-2">
+                      <span className="fw-semibold text-truncate">{service.name}</span>
+                      <Stack direction="horizontal" gap={1} className="flex-shrink-0">
+                        <Badge bg={state.color}>{state.label}</Badge>
+                        {service.status.enabled && <Badge bg="secondary">自启</Badge>}
+                      </Stack>
+                    </Card.Header>
+                    <Card.Body className="d-flex flex-column justify-content-between gap-2">
+                      <div style={{ fontSize: '0.75rem' }}>
+                        <div className="text-truncate" title={service.active?.name ?? '-'}>
+                          <span className="text-secondary">当前版本：</span>
+                          <span className="jm-mono">{service.active?.name ?? '-'}</span>
+                        </div>
+                        <div className="text-truncate mt-1" title={service.dataDir}>
+                          <span className="text-secondary">工作目录：</span>
+                          <span className="jm-mono text-secondary">{service.dataDir}</span>
+                        </div>
+                        {service.statusError && <div className="text-danger mt-1">{service.statusError}</div>}
+                        {service.deployment && service.last?.id !== service.deployment.id && (
+                          <div className="mt-1"><OperationResult op={service.deployment} /></div>
+                        )}
+                        {service.last && <div className="mt-1"><OperationResult op={service.last} /></div>}
+                      </div>
+                      <div className="pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
+                        <Stack direction="horizontal" gap={1} className="flex-wrap">
+                          <Button size="sm" variant="primary" onClick={() => setDeploy(service.id)}>部署与版本</Button>
+                          {service.status.state === 'running' ? (
+                            <Button size="sm" variant="outline-danger" disabled={!canControl} onClick={() => run(service.id, 'stop')}>停止</Button>
+                          ) : (
+                            <Button size="sm" variant="outline-primary" disabled={!canControl} onClick={() => run(service.id, 'start')}>启动</Button>
+                          )}
+                          <Button size="sm" variant="outline-secondary" disabled={!canControl} onClick={() => run(service.id, 'restart')}>重启</Button>
+                          <Button size="sm" variant="outline-secondary" onClick={() => setLogs(service)}>日志</Button>
+                        </Stack>
+                        <Dropdown align="end">
+                          <Dropdown.Toggle size="sm" variant="outline-secondary">管理</Dropdown.Toggle>
+                          <Dropdown.Menu popperConfig={{ strategy: 'fixed' }}>
+                            <Dropdown.Item disabled={pending} onClick={() => setEditor(service)}>编辑配置</Dropdown.Item>
+                            {canRecover && (
+                              <Dropdown.Item disabled={submitting} onClick={() => run(service.id, 'recover')}>
+                                恢复中断操作
+                              </Dropdown.Item>
+                            )}
+                            <Dropdown.Divider />
+                            <Dropdown.Item className="text-danger" disabled={!canControl} onClick={() => setUninstallTarget(service)}>
+                              卸载服务
+                            </Dropdown.Item>
+                          </Dropdown.Menu>
+                        </Dropdown>
+                      </div>
+                    </Card.Body>
+                  </Card>
+                </Col>
+              )
+            })}
+          </Row>
         )
-      })}
+      ) : (
+        <DataTable<BinaryService>
+          loading={services.isLoading}
+          dataSource={filteredServices}
+          rowKey="id"
+          pagination={false}
+          locale={{ emptyText: '暂无服务' }}
+          columns={[
+            {
+              title: '服务 / 工作目录',
+              dataIndex: 'name',
+              render: (_, service) => (
+                <div>
+                  <div className="fw-semibold">{service.name}</div>
+                  <div className="jm-mono text-secondary text-break" style={{ fontSize: '0.72rem' }}>
+                    {service.dataDir}
+                  </div>
+                  {service.statusError && <div className="text-danger" style={{ fontSize: '0.72rem' }}>{service.statusError}</div>}
+                  {service.deployment && service.last?.id !== service.deployment.id && (
+                    <div style={{ fontSize: '0.72rem' }}><OperationResult op={service.deployment} /></div>
+                  )}
+                  {service.last && (
+                    <div style={{ fontSize: '0.72rem' }}><OperationResult op={service.last} /></div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              title: '状态',
+              width: 145,
+              render: (_, service) => {
+                const state = states[service.status.state]
+                return (
+                  <Stack direction="horizontal" gap={1} className="flex-wrap">
+                    <Badge bg={state.color}>{state.label}</Badge>
+                    {service.status.enabled && <Badge bg="secondary">自启</Badge>}
+                  </Stack>
+                )
+              },
+            },
+            {
+              title: '当前版本',
+              width: 180,
+              render: (_, service) => (
+                <span className="jm-mono text-secondary" style={{ fontSize: '0.75rem' }}>
+                  {service.active?.name ?? '-'}
+                </span>
+              ),
+            },
+            {
+              title: '操作',
+              width: 340,
+              render: (_, service) => {
+                const submitting = action.isPending && action.variables.id === service.id
+                const pending = servicePending(service.last) || submitting
+                const canControl = service.status.installed && !pending && !service.statusError
+                const canRecover = servicePending(service.last) && !service.last?.busy
+                return (
+                  <Stack direction="horizontal" gap={1} className="flex-wrap align-items-center">
+                    <Button size="sm" variant="primary" onClick={() => setDeploy(service.id)}>部署与版本</Button>
+                    {service.status.state === 'running' ? (
+                      <Button size="sm" variant="outline-danger" disabled={!canControl} onClick={() => run(service.id, 'stop')}>停止</Button>
+                    ) : (
+                      <Button size="sm" variant="outline-primary" disabled={!canControl} onClick={() => run(service.id, 'start')}>启动</Button>
+                    )}
+                    <Button size="sm" variant="outline-secondary" disabled={!canControl} onClick={() => run(service.id, 'restart')}>重启</Button>
+                    <Button size="sm" variant="outline-secondary" onClick={() => setLogs(service)}>日志</Button>
+                    <Dropdown align="end">
+                      <Dropdown.Toggle size="sm" variant="outline-secondary">管理</Dropdown.Toggle>
+                      <Dropdown.Menu popperConfig={{ strategy: 'fixed' }}>
+                        <Dropdown.Item disabled={pending} onClick={() => setEditor(service)}>编辑配置</Dropdown.Item>
+                        {canRecover && (
+                          <Dropdown.Item disabled={submitting} onClick={() => run(service.id, 'recover')}>
+                            恢复中断操作
+                          </Dropdown.Item>
+                        )}
+                        <Dropdown.Divider />
+                        <Dropdown.Item className="text-danger" disabled={!canControl} onClick={() => setUninstallTarget(service)}>
+                          卸载服务
+                        </Dropdown.Item>
+                      </Dropdown.Menu>
+                    </Dropdown>
+                  </Stack>
+                )
+              },
+            },
+          ]}
+        />
+      )}
       {editor && <BinaryServiceForm service={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} onSaved={id => {
         if (editor === 'new') setDeploy(id)
         setEditor(null)
@@ -207,6 +361,22 @@ export function NativeServicePage() {
       }} />}
       {deploy && <DeploymentModal id={deploy} onClose={() => setDeploy(null)} onAction={run} />}
       {logs && <LogsModal service={logs} onClose={() => setLogs(null)} />}
+      <Modal show={Boolean(uninstallTarget)} onHide={() => setUninstallTarget(null)} centered size="sm">
+        <Modal.Body>卸载系统服务「{uninstallTarget?.name}」？配置、版本和数据将保留。</Modal.Body>
+        <Modal.Footer>
+          <Button size="sm" variant="secondary" onClick={() => setUninstallTarget(null)}>取消</Button>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              if (uninstallTarget) run(uninstallTarget.id, 'uninstall')
+              setUninstallTarget(null)
+            }}
+          >
+            卸载
+          </Button>
+        </Modal.Footer>
+      </Modal>
     </Stack>
   )
 }

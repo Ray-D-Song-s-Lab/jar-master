@@ -1,6 +1,6 @@
 import Editor from '@monaco-editor/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Form, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
+import { Alert, Button, Card, Col, Form, Modal, ProgressBar, Row, Spinner, Stack } from 'react-bootstrap'
 import { useForm } from 'react-hook-form'
 import { useRef, useState } from 'react'
 import { post, upload } from '../../api/client.ts'
@@ -9,6 +9,8 @@ import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { DataTable } from '../shared/data-table.tsx'
 import { DownloadButton } from '../shared/download-button.tsx'
 import { useToast } from '../shared/use-toast.ts'
+import { useDeployViewMode } from '../shared/use-deploy-view-mode.ts'
+import { ViewModeToggle } from '../shared/view-mode-toggle.tsx'
 import { getZipProgress } from '../files/system-api.ts'
 
 interface FileInfo { fileName: string; fileID: string; checkDir: boolean; createDate: string; lastModifyDate: string }
@@ -114,6 +116,7 @@ export function StaticPage() {
   const [editing, setEditing] = useState<string>()
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [progress, setProgress] = useState<number>()
+  const [viewMode, setViewMode] = useDeployViewMode()
   const query = useQuery({ queryKey: ['static-files', prefix], queryFn: () => list(prefix) })
   const refresh = () => client.invalidateQueries({ queryKey: ['static-files', prefix] })
 
@@ -164,50 +167,114 @@ export function StaticPage() {
   const parts = prefix.split('/').filter(Boolean)
 
   return (
-    <Stack gap={4} className="w-100">
-      <Stack direction="horizontal" gap={2} className="flex-wrap">
-        <Button variant="outline-secondary" onClick={() => setPrefix('')}>根目录</Button>
-        {parts.map((part, index) => (
-          <Button key={`${part}-${index}`} variant="link" onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}>
-            {part}
+    <Stack gap={2} className="w-100">
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 border-bottom">
+        <Stack direction="horizontal" gap={1} className="flex-wrap align-items-center">
+          <Button size="sm" variant="outline-secondary" onClick={() => setPrefix('')}>根目录</Button>
+          {parts.map((part, index) => (
+            <span key={`${part}-${index}`} className="d-inline-flex align-items-center gap-1">
+              <span className="text-secondary">/</span>
+              <Button size="sm" variant="link" className="px-1 py-0 text-decoration-none" onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}>
+                {part}
+              </Button>
+            </span>
+          ))}
+        </Stack>
+        <Stack direction="horizontal" gap={2} className="flex-wrap align-items-center">
+          <ViewModeToggle value={viewMode} onChange={setViewMode} />
+          {progress !== undefined && (
+            <ProgressBar now={progress} label={`${progress}%`} style={{ width: '7rem', height: '1.25rem' }} />
+          )}
+          <Button size="sm" variant="outline-secondary" onClick={() => setNewFolderOpen(true)}>
+            <i className="bi bi-folder-plus me-1" />
+            新建文件夹
           </Button>
-        ))}
-        <Button onClick={() => setNewFolderOpen(true)}>新建文件夹</Button>
-        <input
-          ref={input}
-          className="d-none"
-          type="file"
-          onChange={event => {
-            const file = event.target.files?.[0]
-            if (file) uploadMutation.mutate({ file, autounzip: false })
-            event.target.value = ''
-          }}
-        />
-        <Button variant="primary" disabled={uploadMutation.isPending} onClick={() => input.current?.click()}>
-          {uploadMutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
-          上传文件
-        </Button>
-        <input
-          ref={zipInput}
-          className="d-none"
-          type="file"
-          accept=".zip"
-          onChange={event => {
-            const file = event.target.files?.[0]
-            if (file) uploadMutation.mutate({ file, autounzip: true })
-            event.target.value = ''
-          }}
-        />
-        <Button disabled={uploadMutation.isPending} onClick={() => zipInput.current?.click()}>
-          {uploadMutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
-          上传压缩包（自动解压）
-        </Button>
-        {progress !== undefined && (
-          <ProgressBar now={progress} label={`${progress}%`} style={{ width: '7rem', height: '1.5rem' }} />
-        )}
-      </Stack>
+          <input
+            ref={input}
+            className="d-none"
+            type="file"
+            onChange={event => {
+              const file = event.target.files?.[0]
+              if (file) uploadMutation.mutate({ file, autounzip: false })
+              event.target.value = ''
+            }}
+          />
+          <Button size="sm" variant="primary" disabled={uploadMutation.isPending} onClick={() => input.current?.click()}>
+            {uploadMutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+            上传文件
+          </Button>
+          <input
+            ref={zipInput}
+            className="d-none"
+            type="file"
+            accept=".zip"
+            onChange={event => {
+              const file = event.target.files?.[0]
+              if (file) uploadMutation.mutate({ file, autounzip: true })
+              event.target.value = ''
+            }}
+          />
+          <Button size="sm" variant="outline-primary" disabled={uploadMutation.isPending} onClick={() => zipInput.current?.click()}>
+            {uploadMutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+            上传压缩包（自动解压）
+          </Button>
+        </Stack>
+      </div>
       {query.error ? (
         <Alert variant="danger">{query.error.message}</Alert>
+      ) : viewMode === 'card' ? (
+        query.isLoading ? (
+          <CenteredSpin variant="section" />
+        ) : (query.data?.length ?? 0) === 0 ? (
+          <div className="border rounded text-center text-secondary py-4">暂无文件</div>
+        ) : (
+          <Row className="g-2">
+            {query.data?.map(file => (
+              <Col key={file.fileID} sm={6} md={4} xl={3}>
+                <Card className="h-100">
+                  <Card.Header className="d-flex align-items-center justify-content-between gap-2">
+                    {file.checkDir ? (
+                      <Button
+                        variant="link"
+                        className="p-0 fw-semibold text-start text-truncate text-decoration-none d-inline-flex align-items-center gap-2"
+                        onClick={() => setPrefix(`${prefix}/${file.fileName}`.replace(/^\//, ''))}
+                      >
+                        <i className="bi bi-folder-fill text-warning" />
+                        <span className="text-truncate">{file.fileName}</span>
+                      </Button>
+                    ) : (
+                      <span className="fw-semibold text-truncate d-inline-flex align-items-center gap-2">
+                        <i className="bi bi-file-earmark-code text-primary" />
+                        <span className="text-truncate">{file.fileName}</span>
+                      </span>
+                    )}
+                  </Card.Header>
+                  <Card.Body className="d-flex flex-column justify-content-between gap-2">
+                    <div className="text-secondary jm-mono tabular-nums" style={{ fontSize: '0.72rem' }}>
+                      <div>修改：{file.lastModifyDate}</div>
+                      <div>创建：{file.createDate}</div>
+                    </div>
+                    <Stack direction="horizontal" gap={1} className="pt-2 border-top flex-wrap">
+                      {!file.checkDir && (
+                        <>
+                          <Button size="sm" variant="outline-secondary" onClick={() => setEditing(file.fileName)}>编辑</Button>
+                          <DownloadButton path="api/static/file/download" params={{ prefix, fileName: file.fileName }} filename={file.fileName} />
+                        </>
+                      )}
+                      <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'zip', file })}>压缩</Button>
+                      {file.fileName.endsWith('.zip') && (
+                        <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'unzip', file })}>解压</Button>
+                      )}
+                      <ConfirmButton title="确认删除？" okText="删除" onConfirm={() => actionMutation.mutate({ kind: 'delete', file })}>
+                        <Button size="sm" variant="outline-danger">删除</Button>
+                      </ConfirmButton>
+                    </Stack>
+                  </Card.Body>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+        )
       ) : (
         <DataTable<FileInfo>
           loading={query.isLoading}

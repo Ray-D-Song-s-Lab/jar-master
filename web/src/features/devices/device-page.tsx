@@ -122,51 +122,80 @@ export function DevicePage() {
   const devices = [localDevice, ...(devicesQuery.data ?? [])]
 
   return (
-    <main className="container-xl py-4">
-      <div className="mb-4">
-        <h2 className="mb-1">主机管理</h2>
-        <p className="text-secondary">选择要管理的 JarMaster 主机。</p>
-        <Button variant="primary" className="mt-3" onClick={() => setEditingDevice(null)}>新增主机</Button>
-      </div>
-      {devicesQuery.isLoading ? <CenteredSpin variant="section" /> : devicesQuery.error ? <Alert variant="danger">{devicesQuery.error.message}</Alert> : (
-        <Row className="g-3">
-          {devices.map(device => (
-            <Col key={device.deviceID} sm={6} lg={4}>
-              <Card>
-                <Card.Header>{device.deviceName}</Card.Header>
-                <Card.Body>
-                  <Stack gap={3}>
-                    <span className="text-secondary">{device.deviceVisitAddress || '本机'}</span>
-                    <Stack direction="horizontal" gap={2} className="flex-wrap">
-                      <Button
-                        variant="primary"
-                        disabled={connectMutation.isPending && connectMutation.variables === device.deviceID}
-                        onClick={() => connectMutation.mutate(device.deviceID)}
-                      >
-                        进入管理
-                      </Button>
-                      {device.deviceID !== LOCAL_DEVICE_ID && (
-                        <>
-                          <Button variant="outline-secondary" onClick={() => setEditingDevice(device)}>编辑</Button>
-                          <ConfirmButton title="确认删除此主机？" okText="删除" onConfirm={() => deleteMutation.mutate(device.deviceID)}>
-                            <Button variant="danger" disabled={deleteMutation.isPending && deleteMutation.variables === device.deviceID}>删除</Button>
-                          </ConfirmButton>
-                        </>
-                      )}
-                    </Stack>
-                  </Stack>
-                </Card.Body>
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      )}
-      {connectMutation.error && (
-        <Alert variant="danger" className="mt-3">
-          {connectMutation.error.name === 'AbortError' ? '主机连接超时' : connectMutation.error.message}
-        </Alert>
-      )}
-      {editingDevice !== undefined && <DeviceForm device={editingDevice} onClose={() => setEditingDevice(undefined)} />}
-    </main>
+    <div className="min-vh-100 d-flex flex-column" style={{ backgroundColor: 'var(--jm-bg)' }}>
+      <header className="console-topbar d-flex align-items-center justify-content-between px-3">
+        <div className="console-brand">
+          <span className="console-brand-mark">
+            <i className="bi bi-box-seam-fill" />
+          </span>
+          <span>JarMaster</span>
+          <span className="text-secondary fw-normal" style={{ fontSize: '0.78rem' }}>/ 主机列表</span>
+        </div>
+        <Button variant="primary" size="sm" onClick={() => setEditingDevice(null)}>
+          <i className="bi bi-plus-lg me-1" />
+          新增主机
+        </Button>
+      </header>
+      <main className="container-xl py-3">
+        <div className="d-flex align-items-center justify-content-between mb-2">
+          <span className="text-secondary" style={{ fontSize: '0.78rem' }}>
+            共 <strong className="text-body tabular-nums">{devices.length}</strong> 台受管主机，点击进入控制台
+          </span>
+        </div>
+        {devicesQuery.isLoading ? <CenteredSpin variant="section" /> : devicesQuery.error ? <Alert variant="danger">{devicesQuery.error.message}</Alert> : (
+          <Row className="g-2">
+            {devices.map(device => {
+              const isLocal = device.deviceID === LOCAL_DEVICE_ID
+              return (
+                <Col key={device.deviceID} sm={6} lg={4} xl={3}>
+                  <Card className="h-100">
+                    <Card.Header className="d-flex align-items-center justify-content-between gap-2">
+                      <span className="d-inline-flex align-items-center gap-2 text-truncate">
+                        <span className="console-host-dot" />
+                        <span className="text-truncate">{device.deviceName}</span>
+                      </span>
+                      <span className={`badge ${isLocal ? 'text-bg-primary' : 'text-bg-light border'}`}>
+                        {isLocal ? '本机' : '远程'}
+                      </span>
+                    </Card.Header>
+                    <Card.Body className="d-flex flex-column justify-content-between gap-3">
+                      <div className="jm-mono text-secondary text-truncate" style={{ fontSize: '0.75rem' }}>
+                        <i className="bi bi-link-45deg me-1" />
+                        {device.deviceVisitAddress || 'localhost (当前实例)'}
+                      </div>
+                      <Stack direction="horizontal" gap={2} className="flex-wrap">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={connectMutation.isPending && connectMutation.variables === device.deviceID}
+                          onClick={() => connectMutation.mutate(device.deviceID)}
+                        >
+                          <i className="bi bi-box-arrow-in-right me-1" />
+                          进入管理
+                        </Button>
+                        {!isLocal && (
+                          <>
+                            <Button variant="outline-secondary" size="sm" onClick={() => setEditingDevice(device)}>编辑</Button>
+                            <ConfirmButton title="确认删除此主机？" okText="删除" onConfirm={() => deleteMutation.mutate(device.deviceID)}>
+                              <Button variant="outline-danger" size="sm" disabled={deleteMutation.isPending && deleteMutation.variables === device.deviceID}>删除</Button>
+                            </ConfirmButton>
+                          </>
+                        )}
+                      </Stack>
+                    </Card.Body>
+                  </Card>
+                </Col>
+              )
+            })}
+          </Row>
+        )}
+        {connectMutation.error && (
+          <Alert variant="danger" className="mt-3">
+            {connectMutation.error.name === 'AbortError' ? '主机连接超时' : connectMutation.error.message}
+          </Alert>
+        )}
+        {editingDevice !== undefined && <DeviceForm device={editingDevice} onClose={() => setEditingDevice(undefined)} />}
+      </main>
+    </div>
   )
 }

@@ -1,23 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Badge, Button, Card, Col, Form, Modal, Row, Stack } from 'react-bootstrap'
 import { Controller, useForm } from 'react-hook-form'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { listGroups } from '../groups/api.ts'
 import { listServices } from '../services/api.ts'
 import { deleteProject, listProjects, saveProject } from './api.ts'
 import type { Project, ProjectSummary } from './api.ts'
 import { DeploymentActions } from '../deployment/deployment-actions.tsx'
-import { CommandModal } from '../commands/command-modal.tsx'
-import { ConfigModal } from '../configs/config-modal.tsx'
-import { VersionModal } from '../versions/version-modal.tsx'
-import { ProjectFileModal } from '../project-files/project-file-modal.tsx'
-import { ProjectInfoModal } from './project-info-modal.tsx'
+import { DeploymentManageMenu } from '../deployment/deployment-manage-menu.tsx'
 import { ServiceAddressLink } from '../shared/service-address.tsx'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
-import { ConfirmButton } from '../shared/confirm-button.tsx'
+import { DataTable } from '../shared/data-table.tsx'
 import { MultiSelect, SingleSelect } from '../shared/multi-select.tsx'
 import { useToast } from '../shared/use-toast.ts'
+import { useDeployViewMode } from '../shared/use-deploy-view-mode.ts'
+import { ViewModeToggle } from '../shared/view-mode-toggle.tsx'
 
 interface ProjectFormValues extends Omit<Project, 'projectID' | 'groupGuid' | 'dependService' | 'sortNum'> {
   sortNum: number
@@ -41,19 +39,6 @@ const statusBadge: Record<string, string> = {
 }
 
 const projectStatusOptions = ['未上传', '未安装', '已停止', '运行中', '启动中', '停止中'].map(value => ({ value, label: value }))
-
-function InfoGrid({ items }: { items: { label: string; value: ReactNode; span?: number }[] }) {
-  return (
-    <Row className="g-2">
-      {items.map(item => (
-        <Col key={item.label} sm={item.span === 2 ? 12 : 6}>
-          <span className="text-secondary">{item.label}：</span>
-          {item.value}
-        </Col>
-      ))}
-    </Row>
-  )
-}
 
 function ProjectModal({ project, onClose }: { project: Project | null; onClose: () => void }) {
   const toast = useToast()
@@ -227,6 +212,7 @@ export function ProjectPage() {
   const [projectStatus, setProjectStatus] = useState('')
   const [filters, setFilters] = useState({ projectName: '', groupGuid: '', projectStatus: '' })
   const [editingProject, setEditingProject] = useState<Project | null | undefined>()
+  const [viewMode, setViewMode] = useDeployViewMode()
   const projectsQuery = useQuery({ queryKey: ['projects', filters], queryFn: () => listProjects(filters) })
   const deleteMutation = useMutation({
     mutationFn: deleteProject,
@@ -237,97 +223,183 @@ export function ProjectPage() {
   const groupOptions = groupsQuery.data?.map(group => ({ value: group.groupID, label: group.groupName })) ?? []
 
   return (
-    <Stack gap={3} className="w-100">
-      <Stack direction="horizontal" gap={2} className="flex-wrap">
-        <Form.Control
-          style={{ width: 200 }}
-          value={projectName}
-          placeholder="项目名称"
-          onChange={event => setProjectName(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter') search() }}
+    <Stack gap={2} className="w-100">
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 border-bottom">
+        <Stack direction="horizontal" gap={2} className="flex-wrap align-items-center">
+          <Form.Control
+            style={{ width: 170 }}
+            value={projectName}
+            placeholder="项目名称"
+            onChange={event => setProjectName(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Enter') search() }}
+          />
+          <MultiSelect allowClear style={{ width: 160 }} value={groupGuid} placeholder="所属分类" options={groupOptions} onChange={setGroupGuid} />
+          <SingleSelect allowClear style={{ width: 120 }} value={projectStatus} placeholder="项目状态" options={projectStatusOptions} onChange={setProjectStatus} />
+          <Button size="sm" variant="primary" onClick={search}>搜索</Button>
+        </Stack>
+        <Stack direction="horizontal" gap={2} className="flex-wrap align-items-center">
+          <ViewModeToggle value={viewMode} onChange={setViewMode} />
+          <Button size="sm" variant="primary" onClick={() => setEditingProject(null)}>
+            <i className="bi bi-plus-lg me-1" />
+            新增项目
+          </Button>
+          <Button size="sm" variant="outline-secondary" onClick={() => navigate('/console/groups')}>分类配置</Button>
+          <Button size="sm" variant="outline-secondary" onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>
+        </Stack>
+      </div>
+      {projectsQuery.error ? (
+        <Alert variant="danger">{projectsQuery.error.message}</Alert>
+      ) : viewMode === 'card' ? (
+        projectsQuery.isLoading ? (
+          <CenteredSpin variant="section" />
+        ) : (projectsQuery.data?.length ?? 0) === 0 ? (
+          <div className="border rounded text-center text-secondary py-4">暂无数据</div>
+        ) : (
+          <Row className="g-2">
+            {projectsQuery.data?.map(project => (
+              <Col key={project.projectID} md={6} xl={4}>
+                <Card className="h-100">
+                  <Card.Header className="d-flex align-items-center justify-content-between gap-2">
+                    <div className="min-width-0">
+                      <div className="fw-semibold text-truncate">{project.projectName}</div>
+                      <div className="jm-mono text-secondary fw-normal text-truncate" style={{ fontSize: '0.7rem' }}>
+                        {project.serviceName}
+                      </div>
+                    </div>
+                    <Badge bg={statusBadge[project.projectStatus] ?? 'secondary'}>{project.projectStatus}</Badge>
+                  </Card.Header>
+                  <Card.Body className="d-flex flex-column justify-content-between gap-2">
+                    <Row className="g-1" style={{ fontSize: '0.75rem' }}>
+                      <Col xs={6}>
+                        <span className="text-secondary">地址：</span>
+                        {project.depolyPort ? <span className="jm-mono"><ServiceAddressLink port={project.depolyPort} /></span> : '-'}
+                      </Col>
+                      <Col xs={6}>
+                        <span className="text-secondary">分类：</span>
+                        {project.groupName || '未分类'}
+                      </Col>
+                      <Col xs={6}>
+                        <span className="text-secondary">运行时：</span>
+                        {project.javaHome || (project.javaRuntime === 'embedded-8' ? 'JRE 8' : 'JRE 17')}
+                      </Col>
+                      <Col xs={6}>
+                        <span className="text-secondary">部署：</span>
+                        <span className="jm-mono tabular-nums">{project.lastDepolyDate || '-'}</span>
+                      </Col>
+                      {project.dependService && (
+                        <Col xs={12} className="text-truncate" title={project.dependService}>
+                          <span className="text-secondary">依赖：</span>
+                          <span className="jm-mono">{project.dependService}</span>
+                        </Col>
+                      )}
+                      {project.depolyRemark && (
+                        <Col xs={12} className="text-truncate" title={project.depolyRemark}>
+                          <span className="text-secondary">备注：</span>
+                          {project.depolyRemark}
+                        </Col>
+                      )}
+                    </Row>
+                    <div className="pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
+                      <DeploymentActions project={project} compact />
+                      <DeploymentManageMenu
+                        project={project}
+                        deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID}
+                        onEdit={() => setEditingProject(project)}
+                        onDelete={() => deleteMutation.mutate(project.projectID)}
+                      />
+                    </div>
+                  </Card.Body>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+        )
+      ) : (
+        <DataTable<ProjectSummary>
+          loading={projectsQuery.isLoading}
+          dataSource={projectsQuery.data}
+          rowKey="projectID"
+          pagination={false}
+          columns={[
+            {
+              title: '项目 / 服务',
+              dataIndex: 'projectName',
+              render: (_, project) => (
+                <div>
+                  <div className="d-flex align-items-center gap-2 flex-wrap">
+                    <span className="fw-semibold">{project.projectName}</span>
+                    {project.depolyRemark && (
+                      <span className="text-secondary text-truncate" style={{ fontSize: '0.72rem', maxWidth: 220 }} title={project.depolyRemark}>
+                        {project.depolyRemark}
+                      </span>
+                    )}
+                  </div>
+                  <div className="jm-mono text-secondary" style={{ fontSize: '0.72rem' }}>
+                    {project.serviceName}
+                    {project.dependService && <span className="ms-2">· 依赖: {project.dependService}</span>}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              title: '状态',
+              dataIndex: 'projectStatus',
+              width: 86,
+              render: (_, project) => (
+                <Badge bg={statusBadge[project.projectStatus] ?? 'secondary'}>{project.projectStatus}</Badge>
+              ),
+            },
+            {
+              title: '端口 / 地址',
+              dataIndex: 'depolyPort',
+              width: 170,
+              render: (_, project) => project.depolyPort ? (
+                <div className="jm-mono" style={{ fontSize: '0.75rem' }}>
+                  <ServiceAddressLink port={project.depolyPort} />
+                </div>
+              ) : <span className="text-secondary">-</span>,
+            },
+            {
+              title: '运行时 / 分类',
+              width: 165,
+              render: (_, project) => (
+                <div>
+                  <div>{project.javaHome || (project.javaRuntime === 'embedded-8' ? '内置 JRE 8' : '内置 JRE 17')}</div>
+                  <div className="text-secondary" style={{ fontSize: '0.72rem' }}>
+                    {project.groupName || '未分类'} · 排序 {project.sortNum}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              title: '最近部署',
+              dataIndex: 'lastDepolyDate',
+              width: 145,
+              render: (_, project) => (
+                <span className="jm-mono text-secondary tabular-nums" style={{ fontSize: '0.74rem' }} title={`创建于 ${project.createDate}`}>
+                  {project.lastDepolyDate || '-'}
+                </span>
+              ),
+            },
+            {
+              title: '操作',
+              width: 310,
+              render: (_, project) => (
+                <Stack direction="horizontal" gap={1} className="flex-wrap align-items-center">
+                  <DeploymentActions project={project} compact />
+                  <DeploymentManageMenu
+                    project={project}
+                    deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID}
+                    onEdit={() => setEditingProject(project)}
+                    onDelete={() => deleteMutation.mutate(project.projectID)}
+                  />
+                </Stack>
+              ),
+            },
+          ]}
         />
-        <MultiSelect allowClear style={{ width: 200 }} value={groupGuid} placeholder="所属分类" options={groupOptions} onChange={setGroupGuid} />
-        <SingleSelect allowClear style={{ width: 120 }} value={projectStatus} placeholder="项目状态" options={projectStatusOptions} onChange={setProjectStatus} />
-        <Button variant="primary" onClick={search}>搜索</Button>
-      </Stack>
-      <Stack direction="horizontal" gap={2} className="flex-wrap">
-        <Button variant="primary" onClick={() => setEditingProject(null)}>新增项目</Button>
-        <Button variant="outline-secondary" onClick={() => navigate('/console/groups')}>分类配置</Button>
-        <Button variant="outline-secondary" onClick={() => navigate('/console/manage?type=jar')}>导入导出</Button>
-      </Stack>
-      {projectsQuery.isLoading ? <CenteredSpin variant="section" /> : projectsQuery.error ? <Alert variant="danger">{projectsQuery.error.message}</Alert> : (
-        <Row className="g-3">
-          {projectsQuery.data?.map(project => (
-            <Col key={project.projectID} xl={6}>
-              <ProjectCard
-                project={project}
-                deleting={deleteMutation.isPending && deleteMutation.variables === project.projectID}
-                onEdit={() => setEditingProject(project)}
-                onDelete={() => deleteMutation.mutate(project.projectID)}
-              />
-            </Col>
-          ))}
-        </Row>
       )}
       {editingProject !== undefined && <ProjectModal project={editingProject} onClose={() => setEditingProject(undefined)} />}
     </Stack>
-  )
-}
-
-function ProjectCard({ project, deleting, onEdit, onDelete }: { project: ProjectSummary; deleting: boolean; onEdit: () => void; onDelete: () => void }) {
-  const [commandsOpen, setCommandsOpen] = useState(false)
-  const [configsOpen, setConfigsOpen] = useState(false)
-  const [versionsOpen, setVersionsOpen] = useState(false)
-  const [filesOpen, setFilesOpen] = useState(false)
-  const [infoOpen, setInfoOpen] = useState(false)
-  const transitional = project.projectStatus === '启动中' || project.projectStatus === '停止中'
-  return (
-    <Card className="h-100">
-      <Card.Header className="d-flex justify-content-between align-items-center">
-        {project.projectName}
-        <Badge bg={statusBadge[project.projectStatus] ?? 'secondary'}>{project.projectStatus}</Badge>
-      </Card.Header>
-      <Card.Body>
-        <InfoGrid items={[
-          { label: '服务名称', value: project.serviceName },
-          { label: '端口', value: project.depolyPort || '-' },
-          { label: '服务地址', value: project.depolyPort ? <ServiceAddressLink port={project.depolyPort} /> : '-' },
-          { label: 'Java 运行时', value: project.javaHome || (project.javaRuntime === 'embedded-8' ? '内置 JRE 8' : '内置 JRE 17') },
-          { label: '分类', value: project.groupName || '-' },
-          { label: '排序', value: project.sortNum },
-          { label: '创建时间', value: project.createDate },
-          { label: '部署时间', value: project.lastDepolyDate || '-' },
-          { label: '服务依赖', value: project.dependService || '-', span: 2 },
-          { label: '部署备注', value: project.depolyRemark || '-', span: 2 },
-        ]} />
-        {!transitional && (project.projectStatus === '未上传' || project.projectStatus === '未安装') && (
-          <Stack direction="horizontal" gap={2} className="flex-wrap mt-3">
-            <Button variant="outline-secondary" onClick={onEdit}>编辑</Button>
-            <ConfirmButton title="确认删除此项目？" okText="删除" onConfirm={onDelete}>
-              <Button variant="danger" disabled={deleting}>删除</Button>
-            </ConfirmButton>
-          </Stack>
-        )}
-        {!transitional && !['未上传', '未安装'].includes(project.projectStatus) && (
-          <Stack direction="horizontal" gap={2} className="mt-3">
-            <Button variant="outline-secondary" onClick={() => setInfoOpen(true)}>修改信息</Button>
-          </Stack>
-        )}
-        <DeploymentActions project={project} />
-        <Stack direction="horizontal" gap={2} className="flex-wrap mt-3">
-          <Button variant="outline-secondary" onClick={() => setCommandsOpen(true)}>项目脚本（{project.commandCount}）</Button>
-          <Button variant="outline-secondary" onClick={() => setConfigsOpen(true)}>配置文件（{project.configFileCount}）</Button>
-          <Button variant="outline-secondary" onClick={() => setFilesOpen(true)}>项目文件</Button>
-          {(project.projectStatus === '未安装' || project.projectStatus === '已停止') && (
-            <Button variant="outline-secondary" onClick={() => setVersionsOpen(true)}>版本管理</Button>
-          )}
-        </Stack>
-        {commandsOpen && <CommandModal projectID={project.projectID} onClose={() => setCommandsOpen(false)} />}
-        {configsOpen && <ConfigModal projectID={project.projectID} onClose={() => setConfigsOpen(false)} />}
-        {versionsOpen && <VersionModal projectID={project.projectID} onClose={() => setVersionsOpen(false)} />}
-        {filesOpen && <ProjectFileModal projectID={project.projectID} onClose={() => setFilesOpen(false)} />}
-        {infoOpen && <ProjectInfoModal projectID={project.projectID} onClose={() => setInfoOpen(false)} />}
-      </Card.Body>
-    </Card>
   )
 }
