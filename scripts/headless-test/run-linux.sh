@@ -229,7 +229,6 @@ fi
 echo "==> prepare jarmaster ($TEST_ID on $PLATFORM)"
 mkdir -p "$INSTALL_DIR"
 install -m 0755 "$JARMaster_BIN" "$INSTALL_DIR/jarmaster"
-install -m 0755 "$(dirname "$JARMaster_BIN")/backup-worker-linux-amd64" "$INSTALL_DIR/backup-worker-linux-amd64"
 (cd "$INSTALL_DIR" && ./jarmaster init)
 wait_http "http://127.0.0.1:18555/"
 
@@ -885,7 +884,7 @@ if [[ "$LAYOUT" == migration ]]; then
   [[ ! -e /opt/jarmaster ]]
   systemctl is-active --quiet jarmaster
   set_home_paths "$MIGRATION_TARGET"
-  (cd "$INSTALL_DIR" && ./jarmaster backup-service upgrade all "$INSTALL_DIR/backup-worker-linux-amd64")
+  (cd "$INSTALL_DIR" && ./jarmaster backup-service upgrade all)
   REDIS_CLI=(chroot "$REDIS_PREFIX/rootfs" /usr/bin/redis-cli -h 127.0.0.1 -p "$REDIS_PORT")
   wait_http "http://127.0.0.1:$NGINX_PORT/jarmaster-health"
   [[ "$(curl -sf "http://127.0.0.1:$NGINX_PORT/jarmaster-health")" == ok ]]

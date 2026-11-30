@@ -356,7 +356,6 @@ if (-not (Test-Path $Binary)) { throw "missing binary: $Binary" }
 Write-Host "==> prepare jarmaster ($TestId)"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item $Binary (Join-Path $InstallDir 'jarmaster.exe') -Force
-Copy-Item (Join-Path (Split-Path $Binary) 'backup-worker-windows-amd64.exe') (Join-Path $InstallDir 'backup-worker-windows-amd64.exe') -Force
 Push-Location $InstallDir
 & .\jarmaster.exe init
 Pop-Location

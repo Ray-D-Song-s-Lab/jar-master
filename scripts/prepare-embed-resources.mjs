@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promi
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { prepareBackupWorker } from './prepare-backup-worker.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = join(scriptDir, '..')
@@ -173,6 +174,7 @@ async function main() {
   } else if (target === 'linux-arm64') {
     console.log('linux-arm64 不含内置 JRE；部署 Java 应用时请配置外部 Java 路径或 JAVA_HOME。')
   }
+  if (supportedTargets.has(target)) await prepareBackupWorker(target)
   console.log(`已准备 ${target} 的嵌入资源: ${embedRoot}`)
 }
 

@@ -45,6 +45,7 @@ jobs:
         run: task fetch-build-resources
       - name: Validate release sources
         run: |
+          node --test scripts/prepare-embed-resources.test.mjs
           go test ./...
           go test -race ./util/backupjobs ./util/backupservice ./appservice
           pnpm --dir web check
@@ -60,7 +61,7 @@ jobs:
           tar -xOf resources/mysql/linux-amd64.tar.gz --wildcards '*/bin/chroot-mysql-pxb' > build/chroot-mysql-pxb
           tar -xOf resources/postgres/linux-amd64.tar.gz --wildcards '*/bin/chroot-pg-backup' > build/chroot-pg-backup
           chmod 0755 build/chroot-mysql-pxb build/chroot-pg-backup
-          (cd build && sha256sum jarmaster-* backup-worker-* chroot-mysql-pxb chroot-pg-backup > SHA256SUMS)
+          (cd build && sha256sum jarmaster-* chroot-mysql-pxb chroot-pg-backup > SHA256SUMS)
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -69,8 +70,6 @@ jobs:
           files: |
             build/jarmaster-windows-amd64.exe
             build/jarmaster-linux-amd64
-            build/backup-worker-windows-amd64.exe
-            build/backup-worker-linux-amd64
             build/chroot-mysql-pxb
             build/chroot-pg-backup
             build/SHA256SUMS

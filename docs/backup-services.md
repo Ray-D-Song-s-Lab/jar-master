@@ -8,13 +8,19 @@ the two engines can run concurrently.
 
 ## Build and install
 
-`task build`, the platform build tasks and release builds produce a separate
-`backup-worker` binary beside JarMaster. Place the matching worker binary next
-to JarMaster before running `init` or `install`; both commands install the worker
-services. Existing installations use:
+`task build`, platform builds and releases embed the matching `backup-worker`
+inside the JarMaster executable. Installation and `backup-service upgrade` release
+it automatically under `run/backup-worker/releases/<content-hash>/`; users only
+need to download JarMaster. The worker still runs as two independent system
+services, with its own executable and lifetime.
+
+The build prepares the worker first, then embeds it in main. The worker itself
+has no embedded worker payload, so there is no recursive build or packaging.
+Existing installations use:
 
 ```text
 jarmaster backup-service install all
+jarmaster backup-service upgrade all
 jarmaster backup-service status all
 ```
 
@@ -22,8 +28,9 @@ Linux commands must run as root; Windows commands must run from an elevated
 terminal. Linux uses systemd (including version 219); Windows uses the Service
 Control Manager and separate process Job Objects. Services start at boot and
 restart on unexpected failure. A disabled backup configuration leaves its
-worker idle. Development can run `backup-worker --root ABSOLUTE_DIR
---engine mysql --console` (or `postgres`) without registering a service.
+worker idle. Development can build `./cmd/backup-worker` explicitly and run it with
+`--root ABSOLUTE_DIR --engine mysql --console` (or `postgres`) without
+registering a service. `task dev` also prepares the native embedded worker.
 
 The worker needs the existing configuration and database resources prepared by
 JarMaster initialization. It does not extract resources, start HTTP or initialize
@@ -41,16 +48,18 @@ other JarMaster components. It reads configuration changes between jobs.
    JarMaster v0.1.41 also publishes both scripts as standalone release assets.
    Replace only the helper scripts, atomically, after verifying `SHA256SUMS`.
    Database reinstallation is unnecessary.
-4. Place the new JarMaster and platform worker binary in the installation
-   directory. Run `backup-service install all`, then start the new JarMaster.
+4. Place the new JarMaster in the installation directory. Run
+   `backup-service install all` (or `upgrade all` for existing worker services),
+   then start the new JarMaster. No adjacent worker download is required.
 5. Check both workers, an incremental backup for each configured engine, and a
    full rotation. Perform a restore rehearsal in a disposable environment.
 
-`backup-service upgrade all [WORKER_BINARY]` drains each running worker, waits
+`backup-service upgrade all` uses the embedded worker, drains each running worker, waits
 for its current task, installs an immutable version of the executable, and
 restarts the independent services. Queued jobs stay queued. The previous
-executable is retained under `run/backup-worker/releases`; pass it explicitly to
-roll back to a compatible protocol version. Do not edit helpers or client-tool
+executable is retained under `run/backup-worker/releases`; an explicit
+`backup-service upgrade all WORKER_BINARY` override remains available for
+debugging or rollback to a compatible protocol version. Do not edit helpers or client-tool
 directories while a backup or restore is running. If an upgrade command is
 interrupted while draining, run `backup-service resume all` to allow new claims.
 
@@ -103,6 +112,7 @@ identity match. Unconfirmed ownership and active slots are preserved.
 ## Validation
 
 ```bash
+node --test scripts/prepare-embed-resources.test.mjs
 go test ./...
 go test -race ./util/backupjobs ./util/backupservice ./appservice
 pnpm --dir web check

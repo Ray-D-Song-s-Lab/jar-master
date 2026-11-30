@@ -40,6 +40,7 @@ import (
 )
 
 func main() {
+	cli.SetEmbeddedBackupWorker(embeddedResources, embeddedResourcesRoot)
 	selinuxtools.SetEmbeddedHelper(embeddedResources, embeddedResourcesRoot+"/selinux/jarmaster-selinux")
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if err := migrate.Run(os.Args[2:]); err != nil {

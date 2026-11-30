@@ -48,19 +48,9 @@ func Control(root, engine, action, source string) error {
 		if err != nil {
 			return err
 		}
-		digest := fmt.Sprintf("%x", sha256.Sum256(data))
-		name := "backup-worker"
-		if runtime.GOOS == "windows" {
-			name += ".exe"
-		}
-		dest := filepath.Join(root, "run", "backup-worker", "releases", digest[:16], name)
-		if _, err := os.Stat(dest); os.IsNotExist(err) {
-			if err = privatefile.Write(dest, data); err != nil {
-				return err
-			}
-			if err = os.Chmod(dest, 0700); err != nil {
-				return err
-			}
+		dest, err := StageExecutable(root, data)
+		if err != nil {
+			return err
 		}
 		old, err := service.New(&controller{}, Config(root, engine, dest))
 		if err != nil {
@@ -139,4 +129,35 @@ func Status(name string) (service.Status, error) {
 		return service.StatusUnknown, err
 	}
 	return s.Status()
+}
+
+// StageExecutable publishes a worker without replacing any running executable.
+func StageExecutable(root string, data []byte) (string, error) {
+	if len(data) == 0 {
+		return "", fmt.Errorf("内嵌备份程序为空，请重新构建 JarMaster")
+	}
+	sum := sha256.Sum256(data)
+	digest := fmt.Sprintf("%x", sum)
+	name := "backup-worker"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	dest := filepath.Join(root, "run", "backup-worker", "releases", digest[:16], name)
+	existing, err := os.ReadFile(dest)
+	if err == nil {
+		if sha256.Sum256(existing) != sum {
+			return "", fmt.Errorf("备份程序校验失败: %s", dest)
+		}
+		return dest, nil
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+	if err = privatefile.Write(dest, data); err != nil {
+		return "", err
+	}
+	if err = os.Chmod(dest, 0700); err != nil {
+		return "", err
+	}
+	return dest, nil
 }
