@@ -286,6 +286,56 @@ select.form-select {
   padding: 0.35rem 0.75rem;
 }
 
+.jm-metric-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.jm-metric-trigger:hover {
+  background-color: var(--jm-accent-soft);
+  border-color: #bfdbfe;
+}
+
+.jm-telemetry-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px 7px;
+  background-color: var(--jm-surface-subtle);
+  border: 1px solid var(--jm-border);
+  border-radius: 5px;
+}
+
+.jm-telemetry-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.jm-telemetry-item:hover {
+  background-color: var(--jm-surface);
+  border-color: #bfdbfe;
+}
+
 .console-content {
   flex: 1;
   min-height: 0;

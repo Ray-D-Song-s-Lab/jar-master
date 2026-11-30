@@ -1,4 +1,5 @@
 import { post, upload } from '../../api/client.ts'
+import type { MetricPreview } from '../shared/metrics-api.ts'
 
 const base = 'api/native-services'
 
@@ -44,6 +45,9 @@ export interface BinaryService {
   previous: string
   last: Operation | null
   deployment: Operation | null
+  cpuPercent?: number
+  memoryBytes?: number
+  metricPreview?: MetricPreview[]
 }
 
 export interface ServiceEdit {

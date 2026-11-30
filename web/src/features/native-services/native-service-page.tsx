@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Card, Col, Dropdown, Form, Modal, ProgressBar, Ro
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { DataTable } from '../shared/data-table.tsx'
+import { CardTelemetryStrip, ServiceMetricCell, ServiceMetricsModal } from '../shared/metric-charts.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { useDeployViewMode } from '../shared/use-deploy-view-mode.ts'
 import { ViewModeToggle } from '../shared/view-mode-toggle.tsx'
@@ -151,6 +152,7 @@ export function NativeServicePage() {
   const [deploy, setDeploy] = useState<string | null>(null)
   const [logs, setLogs] = useState<BinaryService | null>(null)
   const [uninstallTarget, setUninstallTarget] = useState<BinaryService | null>(null)
+  const [metricsTarget, setMetricsTarget] = useState<{ id: string; name: string }>()
   const [viewMode, setViewMode] = useDeployViewMode()
   const services = useQuery({
     queryKey: key,
@@ -231,6 +233,13 @@ export function NativeServicePage() {
                         )}
                         {service.last && <div className="mt-1"><OperationResult op={service.last} /></div>}
                       </div>
+                      <CardTelemetryStrip
+                        running={service.status.state === 'running'}
+                        cpuPercent={service.cpuPercent}
+                        memoryBytes={service.memoryBytes}
+                        previews={service.metricPreview}
+                        onOpenChart={() => setMetricsTarget({ id: service.id, name: service.name })}
+                      />
                       <div className="pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
                         <Stack direction="horizontal" gap={1} className="flex-wrap">
                           <Button size="sm" variant="primary" onClick={() => setDeploy(service.id)}>部署与版本</Button>
@@ -307,7 +316,7 @@ export function NativeServicePage() {
             },
             {
               title: '当前版本',
-              width: 180,
+              width: 155,
               render: (_, service) => (
                 <span className="jm-mono text-secondary" style={{ fontSize: '0.75rem' }}>
                   {service.active?.name ?? '-'}
@@ -315,8 +324,34 @@ export function NativeServicePage() {
               ),
             },
             {
+              title: 'CPU',
+              width: 112,
+              render: (_, service) => (
+                <ServiceMetricCell
+                  kind="cpu"
+                  running={service.status.state === 'running'}
+                  value={service.cpuPercent}
+                  previews={service.metricPreview}
+                  onClick={() => setMetricsTarget({ id: service.id, name: service.name })}
+                />
+              ),
+            },
+            {
+              title: '内存',
+              width: 120,
+              render: (_, service) => (
+                <ServiceMetricCell
+                  kind="memory"
+                  running={service.status.state === 'running'}
+                  value={service.memoryBytes}
+                  previews={service.metricPreview}
+                  onClick={() => setMetricsTarget({ id: service.id, name: service.name })}
+                />
+              ),
+            },
+            {
               title: '操作',
-              width: 340,
+              width: 310,
               render: (_, service) => {
                 const submitting = action.isPending && action.variables.id === service.id
                 const pending = servicePending(service.last) || submitting
@@ -361,6 +396,14 @@ export function NativeServicePage() {
       }} />}
       {deploy && <DeploymentModal id={deploy} onClose={() => setDeploy(null)} onAction={run} />}
       {logs && <LogsModal service={logs} onClose={() => setLogs(null)} />}
+      {metricsTarget && (
+        <ServiceMetricsModal
+          serviceType="native"
+          serviceId={metricsTarget.id}
+          serviceName={metricsTarget.name}
+          onClose={() => setMetricsTarget(undefined)}
+        />
+      )}
       <Modal show={Boolean(uninstallTarget)} onHide={() => setUninstallTarget(null)} centered size="sm">
         <Modal.Body>卸载系统服务「{uninstallTarget?.name}」？配置、版本和数据将保留。</Modal.Body>
         <Modal.Footer>

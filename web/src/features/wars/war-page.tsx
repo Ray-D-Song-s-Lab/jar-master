@@ -12,6 +12,7 @@ import { deleteWar, listWars, saveWar } from './api.ts'
 import type { WarProject, WarSummary } from './api.ts'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { DataTable } from '../shared/data-table.tsx'
+import { CardTelemetryStrip, ServiceMetricCell, ServiceMetricsModal } from '../shared/metric-charts.tsx'
 import { MultiSelect, SingleSelect } from '../shared/multi-select.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { useDeployViewMode } from '../shared/use-deploy-view-mode.ts'
@@ -215,8 +216,13 @@ export function WarPage() {
   const [status, setStatus] = useState('')
   const [filters, setFilters] = useState({ projectName: '', groupGuid: '', projectStatus: '' })
   const [editing, setEditing] = useState<WarProject | null | undefined>()
+  const [metricsTarget, setMetricsTarget] = useState<{ id: string; name: string }>()
   const [viewMode, setViewMode] = useDeployViewMode()
-  const warsQuery = useQuery({ queryKey: ['wars', filters], queryFn: () => listWars(filters) })
+  const warsQuery = useQuery({
+    queryKey: ['wars', filters],
+    queryFn: () => listWars(filters),
+    refetchInterval: 10_000,
+  })
   const deleteMutation = useMutation({
     mutationFn: deleteWar,
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['wars'] }); toast.success('删除成功') },
@@ -304,6 +310,14 @@ export function WarPage() {
                         </Col>
                       )}
                     </Row>
+                    <CardTelemetryStrip
+                      running={project.projectStatus === '运行中'}
+                      cpuPercent={project.cpuPercent}
+                      memoryBytes={project.memoryBytes}
+                      previews={project.metricPreview}
+                      extraMemLabel={`${project.initMemorySize}/${project.maxMemorySize}M`}
+                      onOpenChart={() => setMetricsTarget({ id: project.projectID, name: project.projectName })}
+                    />
                     <div className="pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
                       <DeploymentActions project={project} compact />
                       <DeploymentManageMenu
@@ -356,7 +370,7 @@ export function WarPage() {
             },
             {
               title: '端口 / 路由',
-              width: 185,
+              width: 165,
               render: (_, project) => (
                 <div className="jm-mono" style={{ fontSize: '0.75rem' }}>
                   <div>{project.warPort ? <ServiceAddressLink port={project.warPort} /> : '-'}</div>
@@ -365,8 +379,34 @@ export function WarPage() {
               ),
             },
             {
-              title: '运行时 / 内存',
-              width: 165,
+              title: 'CPU',
+              width: 112,
+              render: (_, project) => (
+                <ServiceMetricCell
+                  kind="cpu"
+                  running={project.projectStatus === '运行中'}
+                  value={project.cpuPercent}
+                  previews={project.metricPreview}
+                  onClick={() => setMetricsTarget({ id: project.projectID, name: project.projectName })}
+                />
+              ),
+            },
+            {
+              title: '内存',
+              width: 120,
+              render: (_, project) => (
+                <ServiceMetricCell
+                  kind="memory"
+                  running={project.projectStatus === '运行中'}
+                  value={project.memoryBytes}
+                  previews={project.metricPreview}
+                  onClick={() => setMetricsTarget({ id: project.projectID, name: project.projectName })}
+                />
+              ),
+            },
+            {
+              title: '运行时 / 内存配置',
+              width: 145,
               render: (_, project) => (
                 <div>
                   <div>{project.javaHome || (project.javaRuntime === 'embedded-8' ? '内置 JRE 8' : '内置 JRE 17')}</div>
@@ -379,7 +419,7 @@ export function WarPage() {
             {
               title: '最近部署',
               dataIndex: 'lastDepolyDate',
-              width: 145,
+              width: 138,
               render: (_, project) => (
                 <span className="jm-mono text-secondary tabular-nums" style={{ fontSize: '0.74rem' }}>
                   {project.lastDepolyDate || '-'}
@@ -388,7 +428,7 @@ export function WarPage() {
             },
             {
               title: '操作',
-              width: 310,
+              width: 280,
               render: (_, project) => (
                 <Stack direction="horizontal" gap={1} className="flex-wrap align-items-center">
                   <DeploymentActions project={project} compact />
@@ -406,6 +446,14 @@ export function WarPage() {
         />
       )}
       {editing !== undefined && <WarModal project={editing} onClose={() => setEditing(undefined)} />}
+      {metricsTarget && (
+        <ServiceMetricsModal
+          serviceType="war"
+          serviceId={metricsTarget.id}
+          serviceName={metricsTarget.name}
+          onClose={() => setMetricsTarget(undefined)}
+        />
+      )}
     </Stack>
   )
 }

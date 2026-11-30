@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Dropdown, Spinner } from 'react-bootstrap'
 import { useDocumentTitle } from '@uidotdev/usehooks'
 import { useCallback, useMemo, useState } from 'react'
@@ -10,6 +10,7 @@ import { renderConsolePage } from './console-pages.tsx'
 import { resetDeviceSession } from './device-session.ts'
 import { deleteConsolePanel, getConsolePanel } from './console-panel-cache.ts'
 import { logout } from '../features/auth/api.ts'
+import { getSystemConfig } from '../features/system/api.ts'
 import { queryClient } from './query-client.ts'
 
 interface ConsoleTab {
@@ -46,6 +47,12 @@ export function ConsoleLayout() {
   const [activeKey, setActiveKey] = useState<string>()
   const [collapsed, setCollapsed] = useState(loadSidebarCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const systemConfigQuery = useQuery({
+    queryKey: ['system-config', device.deviceID],
+    queryFn: getSystemConfig,
+    staleTime: 300_000,
+    retry: false,
+  })
 
   const logoutMutation = useMutation({
     mutationFn: logout,
@@ -280,6 +287,20 @@ export function ConsoleLayout() {
               </div>
             ))}
           </nav>
+          <div className="console-sidebar-footer" title={`JarMaster ${systemConfigQuery.data?.version || ''}`}>
+            {collapsed ? (
+              <span className="jm-mono tabular-nums text-truncate" style={{ fontSize: '0.68rem' }}>
+                {systemConfigQuery.data?.version ?? '...'}
+              </span>
+            ) : (
+              <>
+                <span className="text-secondary">版本</span>
+                <span className="jm-mono tabular-nums fw-medium text-body">
+                  {systemConfigQuery.data?.version ?? '-'}
+                </span>
+              </>
+            )}
+          </div>
         </aside>
 
         <div className="console-workspace d-flex flex-column flex-fill">

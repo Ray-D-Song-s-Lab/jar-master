@@ -8,6 +8,7 @@ import (
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/resultutil"
 	"jarmaster-go/util/stringutil"
+	"jarmaster-go/util/versionutil"
 	"os"
 	"path/filepath"
 
@@ -197,7 +198,6 @@ func UploadHandler(c *gin.Context) {
 // SystemHandler 获取系统配置 - POST /api/config/system
 func SystemHandler(c *gin.Context) {
 	result := resultutil.OkResult()
-	version := "go-1.0.0"
-	result.Add("version", version)
+	result.Add("version", versionutil.Current())
 	result.WriteJSON(c)
 }

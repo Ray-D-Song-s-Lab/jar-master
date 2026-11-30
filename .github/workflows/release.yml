@@ -18,6 +18,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     env:
       DEFAULT_PWD: ${{ secrets.DEFAULT_PWD }}
+      JARMASTER_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +48,7 @@ jobs:
         run: |
           node --test scripts/prepare-embed-resources.test.mjs
           go test ./...
-          go test -race ./util/backupjobs ./util/backupservice ./appservice
+          go test -race ./util/backupjobs ./util/backupservice ./appservice ./db/servicemetric ./util/procutil ./api/metrics
           pnpm --dir web check
       - name: Build Windows amd64 binary
         run: task build:windows

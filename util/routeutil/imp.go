@@ -13,6 +13,7 @@ import (
 	"jarmaster-go/api/group"
 	"jarmaster-go/api/machine"
 	"jarmaster-go/api/manage"
+	"jarmaster-go/api/metrics"
 	"jarmaster-go/api/mysqlbackup"
 	"jarmaster-go/api/nativeservice"
 	"jarmaster-go/api/nginx"
@@ -59,6 +60,7 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/war/update", war.UpdateHandler)
 	r.POST(contextpath+"/api/war/delete", war.DeleteHandler)
 	nativeservice.Register(r.Group(contextpath + "/api/native-services"))
+	r.POST(contextpath+"/api/metrics/history", metrics.HistoryHandler)
 
 	r.POST(contextpath+"/api/group/list", group.ListHandler)
 	r.POST(contextpath+"/api/group/detail", group.DetailHandler)

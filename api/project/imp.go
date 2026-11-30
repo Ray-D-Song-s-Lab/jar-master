@@ -4,10 +4,12 @@ import (
 	"jarmaster-go/api/common"
 	"jarmaster-go/db/command"
 	dbproject "jarmaster-go/db/project"
+	"jarmaster-go/db/servicemetric"
 	"jarmaster-go/depoly"
 	"jarmaster-go/util/enviromentutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/procutil"
 	"jarmaster-go/util/resultutil"
 	"jarmaster-go/util/stringutil"
 	"os"
@@ -19,31 +21,34 @@ import (
 
 // projectModel 项目展示模型，包含数据库字段 + 计算字段
 type projectModel struct {
-	ProjectID         string `json:"projectID"`
-	ProjectName       string `json:"projectName"`
-	ServiceName       string `json:"serviceName"`
-	JarPackagePath    string `json:"jarPackagePath"`
-	DepolyPort        string `json:"depolyPort"`
-	DepolyBeforeParam string `json:"depolyBeforeParam"`
-	DepolyAfterParam  string `json:"depolyAfterParam"`
-	CreateDate        string `json:"createDate"`
-	LastDepolyDate    string `json:"lastDepolyDate"`
-	DependService     string `json:"dependService"`
-	DepolyRemark      string `json:"depolyRemark"`
-	DepolyType        string `json:"depolyType"`
-	SortNum           string `json:"sortNum"`
-	GroupGuid         string `json:"groupGuid"`
-	JavaHome          string `json:"javaHome"`
-	JavaRuntime       string `json:"javaRuntime"`
-	NeedWatch         string `json:"needWatch"`
-	ProjectStatus     string `json:"projectStatus"`
-	ConfigFileCount   int    `json:"configFileCount"`
-	CommandCount      int    `json:"commandCount"`
-	GroupName         string `json:"groupName"`
+	ProjectID         string                  `json:"projectID"`
+	ProjectName       string                  `json:"projectName"`
+	ServiceName       string                  `json:"serviceName"`
+	JarPackagePath    string                  `json:"jarPackagePath"`
+	DepolyPort        string                  `json:"depolyPort"`
+	DepolyBeforeParam string                  `json:"depolyBeforeParam"`
+	DepolyAfterParam  string                  `json:"depolyAfterParam"`
+	CreateDate        string                  `json:"createDate"`
+	LastDepolyDate    string                  `json:"lastDepolyDate"`
+	DependService     string                  `json:"dependService"`
+	DepolyRemark      string                  `json:"depolyRemark"`
+	DepolyType        string                  `json:"depolyType"`
+	SortNum           string                  `json:"sortNum"`
+	GroupGuid         string                  `json:"groupGuid"`
+	JavaHome          string                  `json:"javaHome"`
+	JavaRuntime       string                  `json:"javaRuntime"`
+	NeedWatch         string                  `json:"needWatch"`
+	ProjectStatus     string                  `json:"projectStatus"`
+	ConfigFileCount   int                     `json:"configFileCount"`
+	CommandCount      int                     `json:"commandCount"`
+	GroupName         string                  `json:"groupName"`
+	CPUPercent        float64                 `json:"cpuPercent"`
+	MemoryBytes       uint64                  `json:"memoryBytes"`
+	MetricPreview     []servicemetric.Preview `json:"metricPreview,omitempty"`
 }
 
 // toProjectModel 将DB实体转换为展示模型
-func toProjectModel(entity dbproject.Project) projectModel {
+func toProjectModel(entity dbproject.Project, getSnap func() *procutil.Snapshot) projectModel {
 	model := projectModel{
 		ProjectID:         entity.ProjectID,
 		ProjectName:       entity.ProjectName,
@@ -64,12 +69,21 @@ func toProjectModel(entity dbproject.Project) projectModel {
 		NeedWatch:         entity.NeedWatch,
 	}
 	// 检查 jar 文件是否存在 → 获取部署状态
+	depolySvc := depoly.NewDepolyService()
 	filePath := filepath.Join(entity.JarPackagePath, entity.ServiceName+".jar")
 	if _, err := os.Stat(filePath); err == nil {
-		model.ProjectStatus = depoly.NewDepolyService().GetStatus(model.ServiceName)
+		model.ProjectStatus = depolySvc.GetStatus(model.ServiceName)
 	} else {
 		model.ProjectStatus = depoly.UnUpload
 	}
+	model.CPUPercent, model.MemoryBytes, model.MetricPreview = common.ResolveServiceMetrics(
+		servicemetric.ServiceJar,
+		model.ProjectID,
+		model.ServiceName,
+		model.ProjectStatus,
+		depolySvc,
+		getSnap,
+	)
 	// 配置文件数量
 	configFileList := common.GetConfigFileList(entity.JarPackagePath, entity.DepolyType, entity.ServiceName)
 	model.ConfigFileCount = len(configFileList)
@@ -115,9 +129,18 @@ func ListHandler(c *gin.Context) {
 	}
 
 	// 转换为展示模型
+	var snap *procutil.Snapshot
+	var snapReady bool
+	getSnap := func() *procutil.Snapshot {
+		if !snapReady {
+			snap, _ = procutil.NewSnapshot()
+			snapReady = true
+		}
+		return snap
+	}
 	modelList := make([]projectModel, 0, len(entityList))
 	for _, entity := range entityList {
-		modelList = append(modelList, toProjectModel(entity))
+		modelList = append(modelList, toProjectModel(entity, getSnap))
 	}
 
 	// 按 projectStatus 过滤

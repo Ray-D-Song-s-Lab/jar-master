@@ -22,8 +22,10 @@ import (
 	"unicode/utf8"
 
 	db "jarmaster-go/db/nativeservice"
+	"jarmaster-go/db/servicemetric"
 	"jarmaster-go/util/logutil"
 	"jarmaster-go/util/maintenance"
+	"jarmaster-go/util/procutil"
 )
 
 type Status struct {
@@ -231,22 +233,56 @@ type OperationView struct {
 }
 
 type View struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	DataDir     string          `json:"dataDir"`
-	Status      Status          `json:"status"`
-	StatusError string          `json:"statusError,omitempty"`
-	Args        []string        `json:"args"`
-	EnvNames    []string        `json:"envNames"`
-	Autostart   bool            `json:"autostart"`
-	Health      *db.HealthCheck `json:"health"`
-	Active      *db.Version     `json:"active"`
-	Previous    string          `json:"previous"`
-	Last        *OperationView  `json:"last"`
-	Deployment  *OperationView  `json:"deployment"`
+	ID            string                  `json:"id"`
+	Name          string                  `json:"name"`
+	DataDir       string                  `json:"dataDir"`
+	Status        Status                  `json:"status"`
+	StatusError   string                  `json:"statusError,omitempty"`
+	Args          []string                `json:"args"`
+	EnvNames      []string                `json:"envNames"`
+	Autostart     bool                    `json:"autostart"`
+	Health        *db.HealthCheck         `json:"health"`
+	Active        *db.Version             `json:"active"`
+	Previous      string                  `json:"previous"`
+	Last          *OperationView          `json:"last"`
+	Deployment    *OperationView          `json:"deployment"`
+	CPUPercent    float64                 `json:"cpuPercent"`
+	MemoryBytes   uint64                  `json:"memoryBytes"`
+	MetricPreview []servicemetric.Preview `json:"metricPreview,omitempty"`
+}
+
+type CollectedUsage struct {
+	ID      string
+	Running bool
+	Usage   procutil.ProcUsage
+}
+
+func (m *Manager) CollectUsage(snap *procutil.Snapshot) []CollectedUsage {
+	services, err := m.store.List()
+	if err != nil {
+		return nil
+	}
+	out := make([]CollectedUsage, 0, len(services))
+	for _, service := range services {
+		if !ValidID(service.ID) {
+			continue
+		}
+		status, statusErr := m.platform.status(service.ID)
+		running := statusErr == nil && status.State == "running" && status.PID != 0
+		var usage procutil.ProcUsage
+		if running {
+			usage = snap.TreeUsage(int32(status.PID))
+		}
+		out = append(out, CollectedUsage{ID: service.ID, Running: running, Usage: usage})
+	}
+	return out
 }
 
 func (m *Manager) view(service db.Service) (View, error) {
+	return m.viewWithMetrics(service, nil)
+}
+
+func (m *Manager) viewWithMetrics(service db.Service, getSnap func() *procutil.Snapshot) (View, error) {
 	if !ValidID(service.ID) {
 		return View{}, errors.New("服务记录中的 ID 无效")
 	}
@@ -275,6 +311,20 @@ func (m *Manager) view(service db.Service) (View, error) {
 	if err != nil {
 		view.Status.State = "unknown"
 		view.StatusError = err.Error()
+	}
+	latest, previews, hasCached := servicemetric.DefaultCache().Get(servicemetric.ServiceNative, service.ID)
+	view.MetricPreview = previews
+	if view.Status.State == "running" {
+		if hasCached {
+			view.CPUPercent = latest.CPUPercent
+			view.MemoryBytes = latest.MemBytes
+		} else if view.Status.PID != 0 {
+			var snap *procutil.Snapshot
+			if getSnap != nil {
+				snap = getSnap()
+			}
+			view.MemoryBytes = snap.TreeRSS(int32(view.Status.PID))
+		}
 	}
 	for key := range service.Draft.Env {
 		view.EnvNames = append(view.EnvNames, key)
@@ -305,9 +355,18 @@ func (m *Manager) List() ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
+	var snap *procutil.Snapshot
+	var snapReady bool
+	getSnap := func() *procutil.Snapshot {
+		if !snapReady {
+			snap, _ = procutil.NewSnapshot()
+			snapReady = true
+		}
+		return snap
+	}
 	out := make([]View, 0, len(services))
 	for _, service := range services {
-		view, err := m.view(service)
+		view, err := m.viewWithMetrics(service, getSnap)
 		if err != nil {
 			return nil, err
 		}
@@ -321,7 +380,7 @@ func (m *Manager) Detail(id string) (View, []db.Version, error) {
 	if err != nil {
 		return View{}, nil, err
 	}
-	view, err := m.view(service)
+	view, err := m.viewWithMetrics(service, nil)
 	if err != nil {
 		return view, nil, err
 	}

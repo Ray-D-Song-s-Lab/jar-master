@@ -12,6 +12,7 @@ import { DeploymentManageMenu } from '../deployment/deployment-manage-menu.tsx'
 import { ServiceAddressLink } from '../shared/service-address.tsx'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { DataTable } from '../shared/data-table.tsx'
+import { CardTelemetryStrip, ServiceMetricCell, ServiceMetricsModal } from '../shared/metric-charts.tsx'
 import { MultiSelect, SingleSelect } from '../shared/multi-select.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { useDeployViewMode } from '../shared/use-deploy-view-mode.ts'
@@ -212,8 +213,13 @@ export function ProjectPage() {
   const [projectStatus, setProjectStatus] = useState('')
   const [filters, setFilters] = useState({ projectName: '', groupGuid: '', projectStatus: '' })
   const [editingProject, setEditingProject] = useState<Project | null | undefined>()
+  const [metricsTarget, setMetricsTarget] = useState<{ id: string; name: string }>()
   const [viewMode, setViewMode] = useDeployViewMode()
-  const projectsQuery = useQuery({ queryKey: ['projects', filters], queryFn: () => listProjects(filters) })
+  const projectsQuery = useQuery({
+    queryKey: ['projects', filters],
+    queryFn: () => listProjects(filters),
+    refetchInterval: 10_000,
+  })
   const deleteMutation = useMutation({
     mutationFn: deleteProject,
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['projects'] }); toast.success('删除成功') },
@@ -299,6 +305,13 @@ export function ProjectPage() {
                         </Col>
                       )}
                     </Row>
+                    <CardTelemetryStrip
+                      running={project.projectStatus === '运行中'}
+                      cpuPercent={project.cpuPercent}
+                      memoryBytes={project.memoryBytes}
+                      previews={project.metricPreview}
+                      onOpenChart={() => setMetricsTarget({ id: project.projectID, name: project.projectName })}
+                    />
                     <div className="pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
                       <DeploymentActions project={project} compact />
                       <DeploymentManageMenu
@@ -352,7 +365,7 @@ export function ProjectPage() {
             {
               title: '端口 / 地址',
               dataIndex: 'depolyPort',
-              width: 170,
+              width: 155,
               render: (_, project) => project.depolyPort ? (
                 <div className="jm-mono" style={{ fontSize: '0.75rem' }}>
                   <ServiceAddressLink port={project.depolyPort} />
@@ -360,8 +373,34 @@ export function ProjectPage() {
               ) : <span className="text-secondary">-</span>,
             },
             {
+              title: 'CPU',
+              width: 112,
+              render: (_, project) => (
+                <ServiceMetricCell
+                  kind="cpu"
+                  running={project.projectStatus === '运行中'}
+                  value={project.cpuPercent}
+                  previews={project.metricPreview}
+                  onClick={() => setMetricsTarget({ id: project.projectID, name: project.projectName })}
+                />
+              ),
+            },
+            {
+              title: '内存',
+              width: 120,
+              render: (_, project) => (
+                <ServiceMetricCell
+                  kind="memory"
+                  running={project.projectStatus === '运行中'}
+                  value={project.memoryBytes}
+                  previews={project.metricPreview}
+                  onClick={() => setMetricsTarget({ id: project.projectID, name: project.projectName })}
+                />
+              ),
+            },
+            {
               title: '运行时 / 分类',
-              width: 165,
+              width: 145,
               render: (_, project) => (
                 <div>
                   <div>{project.javaHome || (project.javaRuntime === 'embedded-8' ? '内置 JRE 8' : '内置 JRE 17')}</div>
@@ -374,7 +413,7 @@ export function ProjectPage() {
             {
               title: '最近部署',
               dataIndex: 'lastDepolyDate',
-              width: 145,
+              width: 138,
               render: (_, project) => (
                 <span className="jm-mono text-secondary tabular-nums" style={{ fontSize: '0.74rem' }} title={`创建于 ${project.createDate}`}>
                   {project.lastDepolyDate || '-'}
@@ -383,7 +422,7 @@ export function ProjectPage() {
             },
             {
               title: '操作',
-              width: 310,
+              width: 280,
               render: (_, project) => (
                 <Stack direction="horizontal" gap={1} className="flex-wrap align-items-center">
                   <DeploymentActions project={project} compact />
@@ -400,6 +439,14 @@ export function ProjectPage() {
         />
       )}
       {editingProject !== undefined && <ProjectModal project={editingProject} onClose={() => setEditingProject(undefined)} />}
+      {metricsTarget && (
+        <ServiceMetricsModal
+          serviceType="jar"
+          serviceId={metricsTarget.id}
+          serviceName={metricsTarget.name}
+          onClose={() => setMetricsTarget(undefined)}
+        />
+      )}
     </Stack>
   )
 }

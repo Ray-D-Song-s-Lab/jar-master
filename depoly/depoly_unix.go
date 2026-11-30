@@ -10,9 +10,12 @@ import (
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/procutil"
 	"jarmaster-go/util/stringutil"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -109,6 +112,45 @@ func (s *LinuxDepolyService) GetStatus(serviceName string) string {
 		}
 	}
 	return status
+}
+
+// GetMemoryBytes 获取 Linux systemd 服务当前占用的物理内存（字节）
+func (s *LinuxDepolyService) GetMemoryBytes(serviceName string, snap *procutil.Snapshot) uint64 {
+	return s.GetResourceUsage(serviceName, snap).MemoryBytes
+}
+
+// GetResourceUsage 获取 Linux systemd 服务当前进程树的内存与累计 CPU 时间
+func (s *LinuxDepolyService) GetResourceUsage(serviceName string, snap *procutil.Snapshot) procutil.ProcUsage {
+	if serviceName == "" {
+		return procutil.ProcUsage{}
+	}
+	out, err := exec.Command("systemctl", "show", "--", serviceName+".service").Output()
+	if err != nil {
+		return procutil.ProcUsage{}
+	}
+	var mainPID int32
+	var controlGroup string
+	for _, line := range strings.Split(string(out), "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "MainPID":
+			if pid, parseErr := strconv.ParseInt(strings.TrimSpace(value), 10, 32); parseErr == nil && pid > 0 {
+				mainPID = int32(pid)
+			}
+		case "ControlGroup":
+			controlGroup = strings.TrimSpace(value)
+		}
+	}
+	if pids := procutil.CgroupPIDs(controlGroup); len(pids) > 0 {
+		return snap.SumUsage(pids)
+	}
+	if mainPID > 0 {
+		return snap.TreeUsage(mainPID)
+	}
+	return procutil.ProcUsage{}
 }
 
 // saveConfig 生成所有部署文件并启用服务（对应 Java saveConfig）

@@ -3,11 +3,13 @@ package war
 import (
 	"jarmaster-go/api/common"
 	"jarmaster-go/db/command"
+	"jarmaster-go/db/servicemetric"
 	dbwar "jarmaster-go/db/war"
 	"jarmaster-go/depoly"
 	"jarmaster-go/util/enviromentutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/procutil"
 	"jarmaster-go/util/resultutil"
 	"jarmaster-go/util/stringutil"
 	"os"
@@ -19,35 +21,38 @@ import (
 
 // warModel WAR项目展示模型
 type warModel struct {
-	ProjectID         string `json:"projectID"`
-	ProjectName       string `json:"projectName"`
-	ServiceName       string `json:"serviceName"`
-	JarPackagePath    string `json:"jarPackagePath"`
-	DepolyPort        string `json:"depolyPort"`
-	DepolyBeforeParam string `json:"depolyBeforeParam"`
-	DepolyAfterParam  string `json:"depolyAfterParam"`
-	CreateDate        string `json:"createDate"`
-	LastDepolyDate    string `json:"lastDepolyDate"`
-	DependService     string `json:"dependService"`
-	DepolyRemark      string `json:"depolyRemark"`
-	DepolyType        string `json:"depolyType"`
-	SortNum           string `json:"sortNum"`
-	GroupGuid         string `json:"groupGuid"`
-	JavaHome          string `json:"javaHome"`
-	JavaRuntime       string `json:"javaRuntime"`
-	InitMemorySize    string `json:"initMemorySize"`
-	MaxMemorySize     string `json:"maxMemorySize"`
-	ContextPath       string `json:"contextPath"`
-	WarPort           string `json:"warPort"`
-	SkipScan          string `json:"skipScan"`
-	ProjectStatus     string `json:"projectStatus"`
-	ConfigFileCount   int    `json:"configFileCount"`
-	CommandCount      int    `json:"commandCount"`
-	GroupName         string `json:"groupName"`
+	ProjectID         string                  `json:"projectID"`
+	ProjectName       string                  `json:"projectName"`
+	ServiceName       string                  `json:"serviceName"`
+	JarPackagePath    string                  `json:"jarPackagePath"`
+	DepolyPort        string                  `json:"depolyPort"`
+	DepolyBeforeParam string                  `json:"depolyBeforeParam"`
+	DepolyAfterParam  string                  `json:"depolyAfterParam"`
+	CreateDate        string                  `json:"createDate"`
+	LastDepolyDate    string                  `json:"lastDepolyDate"`
+	DependService     string                  `json:"dependService"`
+	DepolyRemark      string                  `json:"depolyRemark"`
+	DepolyType        string                  `json:"depolyType"`
+	SortNum           string                  `json:"sortNum"`
+	GroupGuid         string                  `json:"groupGuid"`
+	JavaHome          string                  `json:"javaHome"`
+	JavaRuntime       string                  `json:"javaRuntime"`
+	InitMemorySize    string                  `json:"initMemorySize"`
+	MaxMemorySize     string                  `json:"maxMemorySize"`
+	ContextPath       string                  `json:"contextPath"`
+	WarPort           string                  `json:"warPort"`
+	SkipScan          string                  `json:"skipScan"`
+	ProjectStatus     string                  `json:"projectStatus"`
+	ConfigFileCount   int                     `json:"configFileCount"`
+	CommandCount      int                     `json:"commandCount"`
+	GroupName         string                  `json:"groupName"`
+	CPUPercent        float64                 `json:"cpuPercent"`
+	MemoryBytes       uint64                  `json:"memoryBytes"`
+	MetricPreview     []servicemetric.Preview `json:"metricPreview,omitempty"`
 }
 
 // toWarModel 将DB实体转换为WAR展示模型
-func toWarModel(entity dbwar.War) warModel {
+func toWarModel(entity dbwar.War, getSnap func() *procutil.Snapshot) warModel {
 	model := warModel{
 		ProjectID:         entity.ProjectID,
 		ProjectName:       entity.ProjectName,
@@ -72,12 +77,21 @@ func toWarModel(entity dbwar.War) warModel {
 		SkipScan:          entity.SkipScan,
 	}
 	// 检查 war 文件是否存在
+	depolySvc := depoly.NewDepolyService()
 	filePath := filepath.Join(entity.JarPackagePath, "webapps", entity.ServiceName+".war")
 	if _, err := os.Stat(filePath); err == nil {
-		model.ProjectStatus = depoly.NewDepolyService().GetStatus(model.ServiceName)
+		model.ProjectStatus = depolySvc.GetStatus(model.ServiceName)
 	} else {
 		model.ProjectStatus = depoly.UnUpload
 	}
+	model.CPUPercent, model.MemoryBytes, model.MetricPreview = common.ResolveServiceMetrics(
+		servicemetric.ServiceWar,
+		model.ProjectID,
+		model.ServiceName,
+		model.ProjectStatus,
+		depolySvc,
+		getSnap,
+	)
 	// 配置文件数量
 	configFileList := common.GetConfigFileList(entity.JarPackagePath, entity.DepolyType, entity.ServiceName)
 	model.ConfigFileCount = len(configFileList)
@@ -121,9 +135,18 @@ func ListHandler(c *gin.Context) {
 		return
 	}
 
+	var snap *procutil.Snapshot
+	var snapReady bool
+	getSnap := func() *procutil.Snapshot {
+		if !snapReady {
+			snap, _ = procutil.NewSnapshot()
+			snapReady = true
+		}
+		return snap
+	}
 	modelList := make([]warModel, 0, len(entityList))
 	for _, entity := range entityList {
-		modelList = append(modelList, toWarModel(entity))
+		modelList = append(modelList, toWarModel(entity, getSnap))
 	}
 
 	// 按 projectStatus 过滤

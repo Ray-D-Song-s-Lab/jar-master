@@ -345,6 +345,7 @@ func initApp() {
 	if err := backupjobs.Init(); err != nil {
 		panic(err)
 	}
+	appservice.InitServiceMetricsCollector()
 	sessionutil.Init()
 	proxymanager.GetManager().Init()
 	enviromentutil.CheckEnvInstall()

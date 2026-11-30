@@ -2,6 +2,7 @@ package depoly
 
 import (
 	"jarmaster-go/db/project"
+	"jarmaster-go/util/procutil"
 )
 
 // DepolyStatus 部署状态常量（对应 Java DepolyStatus）
@@ -30,4 +31,10 @@ type DepolyService interface {
 
 	// GetStatus 获取服务运行状态
 	GetStatus(serviceName string) string
+
+	// GetMemoryBytes 获取服务当前占用的物理内存（字节）
+	GetMemoryBytes(serviceName string, snap *procutil.Snapshot) uint64
+
+	// GetResourceUsage 获取服务当前进程树的内存与累计 CPU 时间
+	GetResourceUsage(serviceName string, snap *procutil.Snapshot) procutil.ProcUsage
 }

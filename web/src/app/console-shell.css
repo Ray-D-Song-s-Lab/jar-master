@@ -269,6 +269,24 @@
   padding: 6px 0;
 }
 
+.console-sidebar-footer {
+  padding: 6px 10px;
+  border-top: 1px solid var(--jm-border);
+  background-color: var(--jm-surface-subtle);
+  font-size: 0.72rem;
+  color: var(--jm-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.console-sidebar.is-collapsed .console-sidebar-footer {
+  justify-content: center;
+  padding: 6px 4px;
+}
+
 /* Workspace */
 .console-workspace {
   min-height: 0;

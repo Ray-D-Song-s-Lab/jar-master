@@ -15,12 +15,15 @@ import (
 	"jarmaster-go/util/converutil"
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/procutil"
 	"jarmaster-go/util/stringutil"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 //go:generate javac --release 8 -cp ../resources/waragent/waragent.jar -d java java/JarMasterWarLauncher.java
@@ -146,6 +149,33 @@ func (s *WindowsDepolyService) GetStatus(serviceName string) string {
 		}
 	}
 	return status
+}
+
+// GetMemoryBytes 获取 Windows 服务及其子进程占用的物理内存（字节）
+func (s *WindowsDepolyService) GetMemoryBytes(serviceName string, snap *procutil.Snapshot) uint64 {
+	return s.GetResourceUsage(serviceName, snap).MemoryBytes
+}
+
+// GetResourceUsage 获取 Windows 服务及其子进程树的内存与累计 CPU 时间
+func (s *WindowsDepolyService) GetResourceUsage(serviceName string, snap *procutil.Snapshot) procutil.ProcUsage {
+	if serviceName == "" {
+		return procutil.ProcUsage{}
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return procutil.ProcUsage{}
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(serviceName)
+	if err != nil {
+		return procutil.ProcUsage{}
+	}
+	defer service.Close()
+	current, err := service.Query()
+	if err != nil || current.State != svc.Running || current.ProcessId == 0 {
+		return procutil.ProcUsage{}
+	}
+	return snap.TreeUsage(int32(current.ProcessId))
 }
 
 // saveConfig 修改 WinSW XML 配置文件（对应 Java saveConfig）
