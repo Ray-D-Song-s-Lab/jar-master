@@ -229,6 +229,54 @@ func DeleteHandler(c *gin.Context) {
 	resultutil.OkResult().WriteJSON(c)
 }
 
+// RenameHandler 重命名Nginx文件/目录 - POST /api/nginx/file/rename
+func RenameHandler(c *gin.Context) {
+	paramMap := resultutil.GetParamMap(c)
+	currentPath := getNginxCurrentPath(paramMap)
+	oldName := stringutil.URLDecode(common.GetString(paramMap, "fileName"))
+	newName := strings.TrimSpace(stringutil.URLDecode(common.GetString(paramMap, "newName")))
+	if oldName == "" || newName == "" {
+		resultutil.ErrorResultWithMsg("文件名不能为空").WriteJSON(c)
+		return
+	}
+	if newName == "." || newName == ".." || strings.ContainsAny(newName, `/\\`) {
+		resultutil.ErrorResultWithMsg("非法文件名称").WriteJSON(c)
+		return
+	}
+	oldPath, err := safeNginxJoin(currentPath, oldName)
+	if err != nil || oldPath == currentPath {
+		resultutil.ErrorResultWithMsg("非法文件路径").WriteJSON(c)
+		return
+	}
+	newPath, err := safeNginxJoin(currentPath, newName)
+	if err != nil {
+		resultutil.ErrorResultWithMsg("非法文件路径").WriteJSON(c)
+		return
+	}
+	if _, err := os.Lstat(oldPath); err != nil {
+		resultutil.ErrorResultWithMsg("文件不存在").WriteJSON(c)
+		return
+	}
+	if oldPath == newPath {
+		resultutil.OkResult().WriteJSON(c)
+		return
+	}
+	if _, err := os.Lstat(newPath); err == nil {
+		resultutil.ErrorResultWithMsg("目标名称已存在").WriteJSON(c)
+		return
+	}
+	if err := os.Rename(oldPath, newPath); err != nil {
+		logutil.Error("NginxFileRenameHandler error: %v", err)
+		resultutil.ErrorResultWithMsg("重命名失败").WriteJSON(c)
+		return
+	}
+	if err := ensureNginxContentReadable(common.GetString(paramMap, "root"), newPath); err != nil {
+		writeNginxPermissionError(c, err)
+		return
+	}
+	resultutil.OkResult().WriteJSON(c)
+}
+
 // DownloadHandler 下载Nginx文件 - GET /api/nginx/file/download
 // 对应Java NginxFileDownLoadSerlvet: GET参数 prefix, fileName
 func DownloadHandler(c *gin.Context) {
@@ -248,6 +296,8 @@ func DownloadHandler(c *gin.Context) {
 		c.String(404, "文件不存在")
 		return
 	}
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.Header("Pragma", "no-cache")
 	c.FileAttachment(fullPath, fileName)
 }
 

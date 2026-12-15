@@ -3,6 +3,7 @@ import { Alert, Button, Card, Form } from 'react-bootstrap'
 import { useForm } from 'react-hook-form'
 import { useLocation, useNavigate } from 'react-router'
 import { queryClient } from '../../app/query-client.ts'
+import { BrandLogo } from '../../app/brand-logo.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { login } from './api.ts'
 
@@ -41,9 +42,7 @@ export function LoginPage() {
       <Card className="w-100" style={{ maxWidth: 380 }}>
         <Card.Body className="p-4">
           <div className="d-flex align-items-center justify-content-center gap-2 mb-1">
-            <span className="console-brand-mark">
-              <i className="bi bi-box-seam-fill" />
-            </span>
+            <BrandLogo size={26} />
             <h4 className="mb-0 fw-bold">JarMaster</h4>
           </div>
           <p className="text-secondary text-center mb-3" style={{ fontSize: '0.78rem' }}>

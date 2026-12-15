@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { LOCAL_DEVICE_ID, setActiveDevice } from '../../api/device-target.ts'
+import { BrandLogo } from '../../app/brand-logo.tsx'
 import { resetDeviceSession } from '../../app/device-session.ts'
 import { loginRemote, verifyRemoteSession } from '../auth/api.ts'
 import { CenteredSpin } from '../shared/centered-spin.tsx'
@@ -125,9 +126,7 @@ export function DevicePage() {
     <div className="min-vh-100 d-flex flex-column" style={{ backgroundColor: 'var(--jm-bg)' }}>
       <header className="console-topbar d-flex align-items-center justify-content-between px-3">
         <div className="console-brand">
-          <span className="console-brand-mark">
-            <i className="bi bi-box-seam-fill" />
-          </span>
+          <BrandLogo size={22} />
           <span>JarMaster</span>
           <span className="text-secondary fw-normal" style={{ fontSize: '0.78rem' }}>/ 主机列表</span>
         </div>

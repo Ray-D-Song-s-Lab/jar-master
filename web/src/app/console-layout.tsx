@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@uidotdev/usehooks'
 import { useCallback, useMemo, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { getActiveDevice } from '../api/device-target.ts'
+import { BrandLogo } from './brand-logo.tsx'
 import { ConsoleIcon } from './console-icons.tsx'
 import { CONSOLE_MENU_GROUPS, findMenuItemByPath, getConsoleMenuItems, type ConsoleMenuItem } from './console-menu.ts'
 import { renderConsolePage } from './console-pages.tsx'
@@ -173,9 +174,7 @@ export function ConsoleLayout() {
             <i className={`bi ${collapsed ? 'bi-layout-sidebar' : 'bi-layout-sidebar-inset'}`} />
           </button>
           <span className="console-brand ms-1 me-2">
-            <span className="console-brand-mark">
-              <i className="bi bi-box-seam-fill" />
-            </span>
+            <BrandLogo size={22} />
             <span className="d-none d-sm-inline">JarMaster</span>
           </span>
         </div>

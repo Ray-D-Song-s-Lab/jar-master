@@ -134,6 +134,7 @@ func InitRouter(r *gin.Engine) {
 	r.POST(contextpath+"/api/nginx/file/detail", nginxfile.DetailHandler)
 	r.POST(contextpath+"/api/nginx/file/update", nginxfile.UpdateHandler)
 	r.POST(contextpath+"/api/nginx/file/delete", nginxfile.DeleteHandler)
+	r.POST(contextpath+"/api/nginx/file/rename", nginxfile.RenameHandler)
 	r.GET(contextpath+"/api/nginx/file/download", nginxfile.DownloadHandler)
 	r.POST(contextpath+"/api/nginx/file/upload", nginxfile.UploadHandler)
 	r.POST(contextpath+"/api/nginx/file/add", nginxfile.AddHandler)

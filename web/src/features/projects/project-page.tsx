@@ -218,7 +218,7 @@ export function ProjectPage() {
   const projectsQuery = useQuery({
     queryKey: ['projects', filters],
     queryFn: () => listProjects(filters),
-    refetchInterval: 10_000,
+    refetchInterval: query => query.state.data?.some(item => item.projectStatus === '启动中' || item.projectStatus === '停止中') ? 2_000 : 10_000,
   })
   const deleteMutation = useMutation({
     mutationFn: deleteProject,

@@ -28,19 +28,6 @@
   user-select: none;
 }
 
-.console-brand-mark {
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
-  background: var(--jm-accent);
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.85rem;
-  flex-shrink: 0;
-}
-
 .console-icon-btn {
   width: 28px;
   height: 28px;

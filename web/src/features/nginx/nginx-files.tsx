@@ -21,6 +21,7 @@ const detail = (root: NginxFileRoot, prefix: string, fileName: string) => post<{
 const save = (root: NginxFileRoot, prefix: string, fileName: string, fileContent: string) => post<void>('api/nginx/file/update', { root, prefix, fileName, fileContent })
 const addFolder = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/add', { root, prefix, fileName, type: 'dir' })
 const remove = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/delete', { root, prefix, fileName })
+const rename = (root: NginxFileRoot, prefix: string, fileName: string, newName: string) => post<void>('api/nginx/file/rename', { root, prefix, fileName, newName })
 const zip = (root: NginxFileRoot, prefix: string, fileName: string, zipGuid: string) => post<{ obj: string }>('api/nginx/file/zip', { root, prefix, fileName, zipGuid }).then(data => data.obj)
 const unzip = (root: NginxFileRoot, prefix: string, fileName: string) => post<void>('api/nginx/file/unzip', { root, prefix, fileName })
 const send = (root: NginxFileRoot, prefix: string, file: File, onProgress: (percent: number) => void) => {
@@ -118,6 +119,55 @@ function NewFolderModal({ root, prefix, onClose, onSuccess }: { root: NginxFileR
   )
 }
 
+function RenameModal({ root, prefix, fileName, onClose, onSuccess }: { root: NginxFileRoot; prefix: string; fileName: string; onClose: () => void; onSuccess: () => Promise<unknown> }) {
+  const toast = useToast()
+  const { register, handleSubmit, formState: { errors } } = useForm<{ newName: string }>({ defaultValues: { newName: fileName } })
+  const mutation = useMutation({
+    mutationFn: ({ newName }: { newName: string }) => rename(root, prefix, fileName, newName.trim()),
+    onSuccess: async () => {
+      await onSuccess()
+      toast.success('重命名成功')
+      onClose()
+    },
+    onError: error => toast.error(error.message),
+  })
+
+  return (
+    <Modal show onHide={onClose}>
+      <Modal.Header closeButton>
+        <Modal.Title>重命名</Modal.Title>
+      </Modal.Header>
+      <Form id="rename-nginx-file-form" onSubmit={handleSubmit(values => mutation.mutate(values))}>
+        <Modal.Body>
+          <Form.Group>
+            <Form.Label>新名称</Form.Label>
+            <Form.Control
+              autoFocus
+              isInvalid={Boolean(errors.newName)}
+              {...register('newName', {
+                validate: value => {
+                  const name = value.trim()
+                  if (name === '') return '请输入新名称'
+                  if (name === '.' || name === '..' || /[\\/]/.test(name)) return '名称不能包含路径分隔符'
+                  return true
+                },
+              })}
+            />
+            <Form.Control.Feedback type="invalid">{errors.newName?.message}</Form.Control.Feedback>
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button type="submit" form="rename-nginx-file-form" variant="primary" disabled={mutation.isPending}>
+            {mutation.isPending && <Spinner animation="border" size="sm" className="me-1" />}
+            确定
+          </Button>
+        </Modal.Footer>
+      </Form>
+    </Modal>
+  )
+}
+
 export function NginxFiles({
   root = 'www',
   rootLabel = '站点根目录',
@@ -134,6 +184,7 @@ export function NginxFiles({
   const [prefix, setPrefix] = useState('')
   const [editing, setEditing] = useState<string>()
   const [newFolderOpen, setNewFolderOpen] = useState(false)
+  const [renaming, setRenaming] = useState<string>()
   const [progress, setProgress] = useState<number>()
   const query = useQuery({ queryKey: ['nginx-files', root, prefix], queryFn: () => list(root, prefix) })
   const refresh = () => client.invalidateQueries({ queryKey: ['nginx-files', root, prefix] })
@@ -237,6 +288,7 @@ export function NginxFiles({
                       <DownloadButton path="api/nginx/file/download" params={{ root, prefix, fileName: file.fileName }} filename={file.fileName} />
                     </>
                   )}
+                  <Button size="sm" variant="outline-secondary" onClick={() => setRenaming(file.fileName)}>重命名</Button>
                   {allowArchive && (
                     <>
                       <Button size="sm" variant="outline-secondary" onClick={() => actionMutation.mutate({ kind: 'zip', file })}>压缩</Button>
@@ -255,6 +307,7 @@ export function NginxFiles({
         />
       )}
       {editing && <FileEditor root={root} prefix={prefix} fileName={editing} onClose={() => setEditing(undefined)} />}
+      {renaming && <RenameModal root={root} prefix={prefix} fileName={renaming} onClose={() => setRenaming(undefined)} onSuccess={refresh} />}
       {newFolderOpen && <NewFolderModal root={root} prefix={prefix} onClose={() => setNewFolderOpen(false)} onSuccess={refresh} />}
     </Stack>
   )

@@ -75,6 +75,7 @@ export async function downloadFile(path: string, params: Record<string, string |
   const url = downloadUrl(path, params)
   const response = await fetch(url, {
     method: 'GET',
+    cache: 'no-store',
     credentials: 'include',
     headers: headers(undefined),
   })

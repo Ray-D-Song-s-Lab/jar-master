@@ -193,6 +193,12 @@ func StartHandler(c *gin.Context) {
 	// route behavior intact while Jar projects go through the shared use case.
 	if !stringutil.IsEmpty(entity.DepolyType) {
 		depoly.NewDepolyService().Start(entity)
+		for i := 0; i < 30; i++ {
+			if depoly.NewDepolyService().GetStatus(entity.ServiceName) == depoly.Running {
+				break
+			}
+			time.Sleep(time.Second)
+		}
 		entity.LastDepolyDate = commonutil.GetDateFormatToSecond()
 		dbproject.Update(*entity)
 		resultutil.OkResult().WriteJSON(c)

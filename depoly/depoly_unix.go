@@ -102,7 +102,13 @@ func (s *LinuxDepolyService) GetStatus(serviceName string) string {
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "Active") {
-			if strings.Contains(trimmed, "inactive (dead)") {
+			if strings.Contains(trimmed, "activating") {
+				status = Startting
+			} else if strings.Contains(trimmed, "deactivating") {
+				status = Stopping
+			} else if strings.Contains(trimmed, "active (exited)") {
+				status = Running
+			} else if strings.Contains(trimmed, "inactive (dead)") {
 				status = Stopped
 			} else if strings.Contains(trimmed, "active (running)") {
 				status = Running
