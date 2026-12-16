@@ -164,7 +164,6 @@ func deletePfPath(projectRoot, prefix, fileName string) error {
 
 // ListHandler 项目文件列表 - POST /api/pfmanage/list
 func ListHandler(c *gin.Context) {
-	result := resultutil.OkResult()
 	paramMap := resultutil.GetParamMap(c)
 	projectID := common.GetString(paramMap, "projectID")
 	if projectID == "" {
@@ -176,14 +175,18 @@ func ListHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
 		return
 	}
-	prefix := common.GetString(paramMap, "prefix")
-	dirPath, err := resolvePfDir(entity.JarPackagePath, prefix)
+	HandleListRoot(c, entity.JarPackagePath, common.GetString(paramMap, "prefix"), common.GetString(paramMap, "search"))
+}
+
+// HandleListRoot 列出指定根目录下的项目文件，供 Jar 项目与独立二进制服务共用。
+func HandleListRoot(c *gin.Context, rootDir, prefix, search string) {
+	result := resultutil.OkResult()
+	dirPath, err := resolvePfDir(rootDir, prefix)
 	if err != nil {
 		resultutil.ErrorResultWithMsg("非法项目文件目录").WriteJSON(c)
 		return
 	}
 	fileList := common.BuildFileInfoList(dirPath)
-	search := common.GetString(paramMap, "search")
 	if !stringutil.IsEmpty(search) {
 		var filtered []map[string]any
 		for _, f := range fileList {
@@ -200,7 +203,6 @@ func ListHandler(c *gin.Context) {
 
 // DetailHandler 读取项目文件内容 - POST /api/pfmanage/detail
 func DetailHandler(c *gin.Context) {
-	result := resultutil.OkResult()
 	paramMap := resultutil.GetParamMap(c)
 	projectID := common.GetString(paramMap, "projectID")
 	if projectID == "" {
@@ -218,7 +220,13 @@ func DetailHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
 		return
 	}
-	fullPath, err := resolvePfTarget(entity.JarPackagePath, prefix, fileName)
+	HandleDetailRoot(c, entity.JarPackagePath, prefix, fileName)
+}
+
+// HandleDetailRoot 读取指定根目录下的文本文件内容，供 Jar 项目与独立二进制服务共用。
+func HandleDetailRoot(c *gin.Context, rootDir, prefix, fileName string) {
+	result := resultutil.OkResult()
+	fullPath, err := resolvePfTarget(rootDir, prefix, fileName)
 	if err != nil {
 		resultutil.ErrorResultWithMsg("非法文件路径").WriteJSON(c)
 		return
@@ -268,7 +276,12 @@ func DownloadHandler(c *gin.Context) {
 		c.String(404, "项目不存在")
 		return
 	}
-	fullPath, err := resolvePfTarget(entity.JarPackagePath, prefix, fileName)
+	HandleDownloadRoot(c, entity.JarPackagePath, prefix, fileName)
+}
+
+// HandleDownloadRoot 下载指定根目录下的单个文件，供 Jar 项目与独立二进制服务共用。
+func HandleDownloadRoot(c *gin.Context, rootDir, prefix, fileName string) {
+	fullPath, err := resolvePfTarget(rootDir, prefix, fileName)
 	if err != nil {
 		c.String(403, "非法文件路径")
 		return
@@ -292,6 +305,11 @@ func UploadHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
 		return
 	}
+	HandleUploadRoot(c, entity.JarPackagePath, c.PostForm("prefix"), nil)
+}
+
+// HandleUploadRoot 上传文件到指定根目录下的子目录，供 Jar 项目与独立二进制服务共用。
+func HandleUploadRoot(c *gin.Context, rootDir, prefix string, postSave func(targetPath string) error) {
 	file, err := c.FormFile("file")
 	if err != nil {
 		resultutil.ErrorResultWithMsg("获取上传文件失败").WriteJSON(c)
@@ -301,7 +319,7 @@ func UploadHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("非法文件名").WriteJSON(c)
 		return
 	}
-	dirPath, err := resolvePfDir(entity.JarPackagePath, c.PostForm("prefix"))
+	dirPath, err := resolvePfDir(rootDir, prefix)
 	if err != nil {
 		resultutil.ErrorResultWithMsg("非法项目文件目录").WriteJSON(c)
 		return
@@ -323,6 +341,13 @@ func UploadHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("上传文件失败").WriteJSON(c)
 		return
 	}
+	if postSave != nil {
+		if err := postSave(targetPath); err != nil {
+			logutil.Error("PfmanageUploadHandler postSave error: %v", err)
+			resultutil.ErrorResultWithMsg("设置文件权限失败").WriteJSON(c)
+			return
+		}
+	}
 	resultutil.OkResult().Add("overwritten", overwritten).WriteJSON(c)
 }
 
@@ -341,7 +366,12 @@ func DeleteHandler(c *gin.Context) {
 		resultutil.ErrorResultWithMsg("项目不存在").WriteJSON(c)
 		return
 	}
-	if err := deletePfPath(entity.JarPackagePath, prefix, fileName); err != nil {
+	HandleDeleteRoot(c, entity.JarPackagePath, prefix, fileName)
+}
+
+// HandleDeleteRoot 删除指定根目录下的文件或目录，供 Jar 项目与独立二进制服务共用。
+func HandleDeleteRoot(c *gin.Context, rootDir, prefix, fileName string) {
+	if err := deletePfPath(rootDir, prefix, fileName); err != nil {
 		logutil.Error("PfmanageDeleteHandler error: %v", err)
 		resultutil.ErrorResultWithMsg("删除文件失败").WriteJSON(c)
 		return

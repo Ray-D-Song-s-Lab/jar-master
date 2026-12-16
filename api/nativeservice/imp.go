@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 
+	"jarmaster-go/api/common"
+	"jarmaster-go/api/pfmanage"
 	"jarmaster-go/appservice/nativeservice"
 	"jarmaster-go/util/resultutil"
 
@@ -57,6 +59,115 @@ func Register(routes *gin.RouterGroup) {
 		log, err := m.Logs(input.ID)
 		return resultutil.OkResult().Add("log", log), err
 	}))
+	registerFileRoutes(routes.Group("/files"), func(id string) (string, error) {
+		m, err := nativeservice.Default()
+		if err != nil {
+			return "", err
+		}
+		return m.ResolveDataDir(id)
+	}, func(id, targetPath string) error {
+		m, err := nativeservice.Default()
+		if err != nil {
+			return err
+		}
+		return m.SyncDataFileOwner(id, targetPath)
+	})
+}
+
+func registerFileRoutes(
+	files *gin.RouterGroup,
+	resolveRoot func(id string) (string, error),
+	syncOwner func(id, targetPath string) error,
+) {
+	files.POST("/list", func(c *gin.Context) {
+		paramMap := resultutil.GetParamMap(c)
+		id := common.GetString(paramMap, "id")
+		if id == "" {
+			resultutil.ErrorResultWithMsg("参数 id 不能为空").WriteJSON(c)
+			return
+		}
+		rootDir, err := resolveRoot(id)
+		if err != nil {
+			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+			return
+		}
+		pfmanage.HandleListRoot(c, rootDir, common.GetString(paramMap, "prefix"), common.GetString(paramMap, "search"))
+	})
+
+	files.POST("/detail", func(c *gin.Context) {
+		paramMap := resultutil.GetParamMap(c)
+		id := common.GetString(paramMap, "id")
+		fileName := common.GetString(paramMap, "fileName")
+		if id == "" {
+			resultutil.ErrorResultWithMsg("参数 id 不能为空").WriteJSON(c)
+			return
+		}
+		if fileName == "" {
+			resultutil.ErrorResultWithMsg("参数 fileName 不能为空").WriteJSON(c)
+			return
+		}
+		rootDir, err := resolveRoot(id)
+		if err != nil {
+			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+			return
+		}
+		pfmanage.HandleDetailRoot(c, rootDir, common.GetString(paramMap, "prefix"), fileName)
+	})
+
+	files.GET("/download", func(c *gin.Context) {
+		id := c.Query("id")
+		fileName := c.Query("fileName")
+		if id == "" {
+			c.String(http.StatusBadRequest, "参数 id 不能为空")
+			return
+		}
+		if fileName == "" {
+			c.String(http.StatusBadRequest, "参数 fileName 不能为空")
+			return
+		}
+		rootDir, err := resolveRoot(id)
+		if err != nil {
+			c.String(http.StatusNotFound, err.Error())
+			return
+		}
+		pfmanage.HandleDownloadRoot(c, rootDir, c.Query("prefix"), fileName)
+	})
+
+	files.POST("/upload", func(c *gin.Context) {
+		id := c.PostForm("id")
+		if id == "" {
+			resultutil.ErrorResultWithMsg("参数 id 不能为空").WriteJSON(c)
+			return
+		}
+		rootDir, err := resolveRoot(id)
+		if err != nil {
+			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+			return
+		}
+		var postSave func(string) error
+		if syncOwner != nil {
+			postSave = func(targetPath string) error {
+				return syncOwner(id, targetPath)
+			}
+		}
+		pfmanage.HandleUploadRoot(c, rootDir, c.PostForm("prefix"), postSave)
+	})
+
+	files.POST("/delete", func(c *gin.Context) {
+		paramMap := resultutil.GetParamMap(c)
+		id := common.GetString(paramMap, "id")
+		fileName := common.GetString(paramMap, "fileName")
+		if id == "" || fileName == "" {
+			resultutil.ErrorResultWithMsg("参数不完整").WriteJSON(c)
+			return
+		}
+		rootDir, err := resolveRoot(id)
+		if err != nil {
+			resultutil.ErrorResultWithMsg(err.Error()).WriteJSON(c)
+			return
+		}
+		pfmanage.HandleDeleteRoot(c, rootDir, common.GetString(paramMap, "prefix"), fileName)
+	})
 }
 
 func withManager(handler func(*gin.Context, *nativeservice.Manager) (*resultutil.Result, error)) gin.HandlerFunc {

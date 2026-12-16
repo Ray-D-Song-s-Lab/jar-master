@@ -15,6 +15,7 @@ import (
 	"jarmaster-go/appservice"
 	"jarmaster-go/appservice/nativeservice"
 	"jarmaster-go/cli"
+	"jarmaster-go/cli/agentcli"
 	"jarmaster-go/component/chrootnginx"
 	"jarmaster-go/component/jreinstall"
 	dbnative "jarmaster-go/db/nativeservice"
@@ -40,6 +41,10 @@ import (
 )
 
 func main() {
+	agentcli.SetSkillMarkdown(embeddedAgentSkillMD)
+	if agentcli.ShouldHandle(os.Args[1:]) {
+		os.Exit(agentcli.Run(os.Args[1:]))
+	}
 	cli.SetEmbeddedBackupWorker(embeddedResources, embeddedResourcesRoot)
 	selinuxtools.SetEmbeddedHelper(embeddedResources, embeddedResourcesRoot+"/selinux/jarmaster-selinux")
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {

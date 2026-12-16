@@ -5,6 +5,7 @@ import { CenteredSpin } from '../shared/centered-spin.tsx'
 import { ConfirmButton } from '../shared/confirm-button.tsx'
 import { DataTable } from '../shared/data-table.tsx'
 import { CardTelemetryStrip, ServiceMetricCell, ServiceMetricsModal } from '../shared/metric-charts.tsx'
+import { ProjectFileModal } from '../project-files/project-file-modal.tsx'
 import { useToast } from '../shared/use-toast.ts'
 import { useDeployViewMode } from '../shared/use-deploy-view-mode.ts'
 import { ViewModeToggle } from '../shared/view-mode-toggle.tsx'
@@ -151,6 +152,7 @@ export function NativeServicePage() {
   const [editor, setEditor] = useState<BinaryService | 'new' | null>(null)
   const [deploy, setDeploy] = useState<string | null>(null)
   const [logs, setLogs] = useState<BinaryService | null>(null)
+  const [filesTarget, setFilesTarget] = useState<BinaryService | null>(null)
   const [uninstallTarget, setUninstallTarget] = useState<BinaryService | null>(null)
   const [metricsTarget, setMetricsTarget] = useState<{ id: string; name: string }>()
   const [viewMode, setViewMode] = useDeployViewMode()
@@ -250,6 +252,7 @@ export function NativeServicePage() {
                           )}
                           <Button size="sm" variant="outline-secondary" disabled={!canControl} onClick={() => run(service.id, 'restart')}>重启</Button>
                           <Button size="sm" variant="outline-secondary" onClick={() => setLogs(service)}>日志</Button>
+                          <Button size="sm" variant="outline-secondary" onClick={() => setFilesTarget(service)}>项目文件</Button>
                         </Stack>
                         <Dropdown align="end">
                           <Dropdown.Toggle size="sm" variant="outline-secondary">管理</Dropdown.Toggle>
@@ -367,6 +370,7 @@ export function NativeServicePage() {
                     )}
                     <Button size="sm" variant="outline-secondary" disabled={!canControl} onClick={() => run(service.id, 'restart')}>重启</Button>
                     <Button size="sm" variant="outline-secondary" onClick={() => setLogs(service)}>日志</Button>
+                    <Button size="sm" variant="outline-secondary" onClick={() => setFilesTarget(service)}>项目文件</Button>
                     <Dropdown align="end">
                       <Dropdown.Toggle size="sm" variant="outline-secondary">管理</Dropdown.Toggle>
                       <Dropdown.Menu popperConfig={{ strategy: 'fixed' }}>
@@ -396,6 +400,14 @@ export function NativeServicePage() {
       }} />}
       {deploy && <DeploymentModal id={deploy} onClose={() => setDeploy(null)} onAction={run} />}
       {logs && <LogsModal service={logs} onClose={() => setLogs(null)} />}
+      {filesTarget && (
+        <ProjectFileModal
+          projectID={filesTarget.id}
+          scope="native-service"
+          title={`项目文件 · ${filesTarget.name}`}
+          onClose={() => setFilesTarget(null)}
+        />
+      )}
       {metricsTarget && (
         <ServiceMetricsModal
           serviceType="native"

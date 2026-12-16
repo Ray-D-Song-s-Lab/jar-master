@@ -20,6 +20,8 @@ import (
 
 type windowsController struct{ root string }
 
+func syncDataFileOwner(dataDir, filePath string) error { return nil }
+
 const administratorACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
 func newController(root string) (controller, error) {

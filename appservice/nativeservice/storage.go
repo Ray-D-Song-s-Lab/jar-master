@@ -27,6 +27,24 @@ func projectDir(root, id string) string { return filepath.Join(base(root), id) }
 
 func DataDir(root, id string) string { return filepath.Join(projectDir(root, id), "data") }
 
+// ResolveDataDir validates the native service ID, verifies the service exists,
+// ensures its DataDir is prepared, and returns the absolute path to DataDir.
+func (m *Manager) ResolveDataDir(id string) (string, error) {
+	if _, err := m.get(id); err != nil {
+		return "", err
+	}
+	if err := m.platform.prepare(id); err != nil {
+		return "", err
+	}
+	return DataDir(m.root, id), nil
+}
+
+// SyncDataFileOwner aligns the ownership of a newly uploaded file inside DataDir
+// with DataDir's owner on Linux so the unprivileged service user can read/write it.
+func (m *Manager) SyncDataFileOwner(id, filePath string) error {
+	return syncDataFileOwner(DataDir(m.root, id), filePath)
+}
+
 func versionPath(root, service, version string) string {
 	if runtime.GOOS == "windows" {
 		version += ".exe"

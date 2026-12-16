@@ -90,6 +90,21 @@ func replaceFile(from, to string) error {
 	return syncDir(filepath.Dir(to))
 }
 
+func syncDataFileOwner(dataDir, filePath string) error {
+	info, err := os.Stat(dataDir)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil
+	}
+	if stat.Uid == 0 && stat.Gid == 0 {
+		return nil
+	}
+	return os.Chown(filePath, int(stat.Uid), int(stat.Gid))
+}
+
 func syncDir(path string) error {
 	dir, err := os.Open(path)
 	if err != nil {
