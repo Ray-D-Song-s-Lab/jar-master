@@ -1,4 +1,4 @@
-import Editor from '@monaco-editor/react'
+import { CodeEditor } from '../shared/code-editor.tsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Form, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
 import { useForm } from 'react-hook-form'
@@ -56,13 +56,11 @@ function FileEditor({ root, prefix, fileName, onClose }: { root: NginxFileRoot; 
         {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? (
           <Alert variant="danger">{query.error.message}</Alert>
         ) : (
-          <Editor
+          <CodeEditor
             height="65vh"
             language={language(fileName)}
-            theme="vs-dark"
             value={content ?? query.data}
-            onChange={value => setContent(value ?? '')}
-            options={{ minimap: { enabled: false }, wordWrap: 'on' }}
+            onChange={value => setContent(value)}
           />
         )}
       </Modal.Body>

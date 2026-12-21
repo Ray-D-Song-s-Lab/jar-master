@@ -1,4 +1,4 @@
-import Editor from '@monaco-editor/react'
+import { CodeEditor } from '../shared/code-editor.tsx'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Modal } from 'react-bootstrap'
 import { useState } from 'react'
@@ -24,13 +24,11 @@ export function AppConfigModal({ type, onClose }: { type: 'base' | 'custom'; onC
       </Modal.Header>
       <Modal.Body>
         {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? <Alert variant="danger">{query.error.message}</Alert> : (
-          <Editor
+          <CodeEditor
             height="65vh"
             language="yaml"
-            theme="vs-dark"
             value={content ?? query.data}
-            onChange={value => setContent(value ?? '')}
-            options={{ readOnly: readonly, minimap: { enabled: false }, wordWrap: 'on' }}
+            onChange={value => setContent(value)} readOnly={readonly}
           />
         )}
       </Modal.Body>

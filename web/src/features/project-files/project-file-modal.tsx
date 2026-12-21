@@ -1,4 +1,4 @@
-import Editor from '@monaco-editor/react'
+import { CodeEditor } from '../shared/code-editor.tsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Modal, ProgressBar, Spinner, Stack } from 'react-bootstrap'
 import { useRef, useState } from 'react'
@@ -26,7 +26,7 @@ function Preview({ projectID, prefix, fileName, scope, onClose }: { projectID: s
       <Modal.Header closeButton><Modal.Title>{fileName}</Modal.Title></Modal.Header>
       <Modal.Body>
         {query.isLoading ? <CenteredSpin variant="modal" /> : query.error ? <Alert variant="danger">{query.error.message}</Alert> : (
-          <Editor height="65vh" language={language(fileName)} theme="vs-dark" value={query.data} options={{ readOnly: true, minimap: { enabled: false }, wordWrap: 'on' }} />
+          <CodeEditor height="65vh" language={language(fileName)} value={query.data} readOnly />
         )}
       </Modal.Body>
       <Modal.Footer><Button onClick={onClose}>关闭</Button></Modal.Footer>

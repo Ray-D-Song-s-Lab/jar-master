@@ -1,4 +1,4 @@
-import Editor from '@monaco-editor/react'
+import { CodeEditor } from '../shared/code-editor.tsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Form, Modal, Stack } from 'react-bootstrap'
 import { Controller, useForm } from 'react-hook-form'
@@ -48,13 +48,11 @@ function CommandEditor({ command, projectID, onClose }: { command: Command | nul
               control={control}
               rules={{ required: '请输入脚本内容' }}
               render={({ field }) => (
-                <Editor
+                <CodeEditor
                   height="60vh"
-                  defaultLanguage="shell"
-                  theme="vs-dark"
+                  language="shell"
                   value={field.value}
-                  onChange={value => field.onChange(value ?? '')}
-                  options={{ minimap: { enabled: false }, wordWrap: 'on', fontSize: 15 }}
+                  onChange={value => field.onChange(value)} fontSize={15}
                 />
               )}
             />

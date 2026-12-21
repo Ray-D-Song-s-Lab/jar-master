@@ -1,4 +1,4 @@
-import Editor from '@monaco-editor/react'
+import { CodeEditor } from '../shared/code-editor.tsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Modal, ProgressBar, Stack } from 'react-bootstrap'
 import { useRef, useState } from 'react'
@@ -28,7 +28,7 @@ function ConfigEditor({ projectID, fileName, onClose }: { projectID: string; fil
       <Modal.Header closeButton><Modal.Title>{`编辑配置文件：${fileName}`}</Modal.Title></Modal.Header>
       <Modal.Body>
         {fileQuery.isLoading ? <CenteredSpin variant="modal" /> : fileQuery.error ? <Alert variant="danger">{fileQuery.error.message}</Alert> : (
-          <Editor height="65vh" language={languageFor(fileName)} theme="vs-dark" value={content ?? fileQuery.data} onChange={value => setContent(value ?? '')} options={{ minimap: { enabled: false }, wordWrap: 'on', fontSize: 15 }} />
+          <CodeEditor height="65vh" language={languageFor(fileName)} value={content ?? fileQuery.data} onChange={value => setContent(value)} fontSize={15} />
         )}
       </Modal.Body>
       <Modal.Footer>
