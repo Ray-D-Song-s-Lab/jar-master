@@ -2,6 +2,8 @@
 
 Go backend + React admin UI for Jar/WAR deployment and component lifecycle (Redis, RabbitMQ, MySQL, PostgreSQL, Nginx).
 
+On Linux, new installations keep components, data, configuration, logs, and backups under `run/` next to the executable by default. See the [installation layout](docs/home-install-linux.md) and [offline reinstall guide](docs/offline-reinstall-linux.md) for an example using a dedicated `/data` volume.
+
 ## Development
 
 ```bash

@@ -17,20 +17,20 @@ description: Linux/Windows 发 Jar，并装 Redis/RabbitMQ
 
 ### 把服务跑起来
 
-放到 `/opt/jarmaster`，不要在别的目录直接跑：
+全新安装时选择 root 管理的专用目录。下面以独立数据盘上的 `/data/jarmaster` 为例，先确认 `/data` 已挂载、可写且允许执行。组件默认随程序安装在该目录的 `run/` 下，显式指定的路径优先。详见 [Linux 集中存储与重装](docs/home-install-linux.md)。
 
 ```shell
-sudo install -d -m 755 /opt/jarmaster
-sudo install -m 755 ./jarmaster-linux-amd64 /opt/jarmaster/
-cd /opt/jarmaster
-sudo chmod +x ./jarmaster-linux-amd64
+findmnt --target /data
+sudo install -d -o root -g root -m 755 /data/jarmaster
+sudo install -o root -g root -m 700 ./jarmaster-linux-amd64 /data/jarmaster/
+cd /data/jarmaster
 sudo ./jarmaster-linux-amd64 init
 ```
 
-根目录可用容量小于 200 GiB 时，终端会问：
+集中安装检查程序所在分区的可用容量。小于 200 GiB 时会出现以下提示。
 
 ```text
-根目录可用容量过小（当前 …，建议至少 200 GiB），是否继续安装？[Y/N]
+安装目录 /data/jarmaster 所在分区可用容量过小（当前 …，建议至少 200 GiB），是否继续安装？[Y/N]
 ```
 
 输入 `Y` 或 `N`。非 TTY（脚本）会打印警告并继续。答 `N` 会取消。
@@ -46,8 +46,8 @@ sudo ./jarmaster-linux-amd64 init
 **成功：** 终端打印（路径随安装目录变化）：
 
 ```text
-内置 JRE 8 已就绪: /opt/jarmaster/run/components/jre/8
-内置 JRE 17 已就绪: /opt/jarmaster/run/components/jre/17
+内置 JRE 8 已就绪: /data/jarmaster/run/components/jre/8
+内置 JRE 17 已就绪: /data/jarmaster/run/components/jre/17
 JarMaster 服务已启动，访问 http://127.0.0.1:18555/
 ```
 
@@ -60,7 +60,7 @@ JarMaster 服务已启动，访问 http://127.0.0.1:18555/
 
 浏览器打开该地址，标签页标题为 `JarMaster`。改过端口或 context path 后，用新地址。默认端口 `18555`，context path `/`。
 
-Linux 必须以 root 跑服务命令；普通用户用上面的 `sudo`。可执行文件不在 `/opt/jarmaster` 时会提示迁移。SELinux Enforcing 且程序在家目录等受限路径时，必须迁到 `/opt/jarmaster` 再 `init`。
+Linux 服务命令需要 root 权限。全新安装应看到“集中存储已启用”，并确认 `run/install-layout.json` 的 `root` 与程序所在目录一致。未标记的旧安装保留原路径。
 
 ### 登录
 
@@ -101,7 +101,7 @@ Linux 必须以 root 跑服务命令；普通用户用上面的 `sudo`。可执�
 命令行只能启动**已经建好的**项目（不会替你建项目、传包）。`projectID` 在库 `run/database/manage.db` 表 `DepolyProject` 的 `ProjectID`，控制台卡片不展示该 ID：
 
 ```shell
-cd /opt/jarmaster
+cd /data/jarmaster
 sudo ./jarmaster-linux-amd64 start jar <projectID>
 ```
 
@@ -119,8 +119,8 @@ Jar 服务已启动: status=… installed=…
 
 1. 点 **安装 Redis**。
 2. 弹窗可留空用默认：
-   - 安装路径：`/opt/chroot-redis`（约 200 MB）
-   - 数据目录：`/var/lib/chroot-redis/data`
+   - 安装路径：`/data/jarmaster/run/components/redis`（约 200 MB）
+   - 数据目录：`/data/jarmaster/run/data/redis`
    - 端口：`6379`
    - 绑定地址：`0.0.0.0`（只本机可改 `127.0.0.1`；对公网必须配防火墙）
    - 访问密码：留空则用发行包默认密码；未注入时安装脚本生成随机密码。密码写入 `requirepass`，也可稍后在页面改。
@@ -133,14 +133,12 @@ Jar 服务已启动: status=… installed=…
 2. **添加 Key** → 填 Key、类型选 `string`、过期 `-1` 为永久、填值 → **保存**，提示「添加成功」。
 3. 对该 Key **查看/编辑**，应看到刚写入的值。
 
-点 **查看凭据** 可看地址、密码、凭据文件（默认 `/etc/chroot-redis/credentials`）。不要把密码写进文档。
+点 **查看凭据** 可看地址、密码、凭据文件（默认 `/data/jarmaster/run/conf/redis/credentials`）。不要把密码写进文档。
 
-命令行等价（在 `/opt/jarmaster`，参数省略则用默认；`--password` 会出现在命令历史和进程列表，优先用控制台）：
+命令行等价（在 `/data/jarmaster`，参数省略则用默认；`--password` 会出现在命令历史和进程列表，优先用控制台）：
 
 ```shell
 sudo ./jarmaster-linux-amd64 install redis \
-  --install-path /opt/chroot-redis \
-  --data-path /var/lib/chroot-redis/data \
   --port 6379 \
   --listen 0.0.0.0
 ```
@@ -163,10 +161,10 @@ Redis 安装成功: <host>:<port> (available=true)
 
 1. 点 **安装 RabbitMQ（含延时插件）**。
 2. 弹窗默认可留空或按需改：
-   - 安装路径：`/opt/chroot-rabbitmq`
-   - 数据路径：`/var/lib/chroot-rabbitmq/data`
-   - 配置路径：`/etc/chroot-rabbitmq/conf`
-   - 日志路径：`/var/log/chroot-rabbitmq`
+   - 安装路径：`/data/jarmaster/run/components/rabbitmq`
+   - 数据路径：`/data/jarmaster/run/data/rabbitmq`
+   - 配置路径：`/data/jarmaster/run/conf/rabbitmq/conf`
+   - 日志路径：`/data/jarmaster/run/logs/rabbitmq`
    - AMQP 端口：`5672`
    - 管理端口：`15672`
    - 绑定地址：`0.0.0.0`（只本机改 `127.0.0.1`）
@@ -181,10 +179,6 @@ RabbitMQ 安装成功: <host>:<port> (available=true delayedPlugin=true)
 
 ```shell
 sudo ./jarmaster-linux-amd64 install rabbitmq \
-  --install-path /opt/chroot-rabbitmq \
-  --data-path /var/lib/chroot-rabbitmq/data \
-  --conf-path /etc/chroot-rabbitmq/conf \
-  --log-path /var/log/chroot-rabbitmq \
   --port 5672 \
   --management-port 15672 \
   --bind-address 0.0.0.0
@@ -200,8 +194,8 @@ Broker 通但管理接口不通时，页面会提示：确认 `rabbitmq_manageme
 
 ### 马上会挡住的失败
 
-- **没放进 `/opt/jarmaster`：** 提示把可执行文件迁过去再 `init`。
-- **SELinux Enforcing + 家目录等路径：** `SELinux 当前为 Enforcing，无法将位于 … 的 JarMaster 注册为 systemd 服务`。迁到 `/opt/jarmaster` 重试。
+- **沿用旧布局** 时，先检查旧服务和 `run/` 内容。全新重装请选择空目录，并先确认旧服务已卸载。
+- **权限、挂载或 SELinux 检查失败** 时，按提示核对安装目录和父目录的属主、权限、挂载选项和安全标签。不要放宽个人家目录权限或关闭 SELinux。
 - **非 root：** `jarmaster 在 Linux 上必须以 root 用户运行，请执行: sudo ./jarmaster-linux-arm64 init`（arm64 文案；amd64 同样加 `sudo`）。
 - **直接运行没 `init`：** 只警告、不注册服务，浏览器打不开稳定入口。
 - **linux-arm64 发 Jar 没填 Java：** `当前平台未内置 JRE；请填写自定义 Java 路径或配置 JAVA_HOME`。自定义路径无效会报 `自定义 Java 路径无效`。
@@ -283,7 +277,7 @@ Windows 不提供内置 MySQL / PostgreSQL 自动安装。
 | --- | --- |
 | 控制台 | `http://127.0.0.1:18555/` |
 | 服务名 | `jarmaster`（显示名 JarMaster Service） |
-| Linux 安装目录 | `/opt/jarmaster`，服务以 root 运行 |
+| Linux 安装目录 | root 管理的专用目录，例如 `/data/jarmaster`，服务以 root 运行 |
 | 管理员用户名 | `admin` |
 | 配置 | `run/resources/application.yml`，覆盖用 `run/resources/application-custom.yml` |
 | 库 | `run/database/manage.db` |
@@ -316,11 +310,11 @@ Windows 不提供内置 MySQL / PostgreSQL 自动安装。
 | 内置 JRE 8/17 | 是 | 否，要外部 Java | 是 |
 | 内置 Redis | chroot，服务 `chroot-redis` | 否，接外部 | zip，服务 `jarmaster-redis` |
 | 内置 RabbitMQ + 延时插件 | chroot，服务 `chroot-rabbitmq` | 否，接外部 | zip，服务 `jarmaster-rabbitmq` |
-| 内置 MySQL | chroot `/opt/chroot-mysql`，服务 `chroot-mysql`，用户 `root` | 否 | 否 |
-| 内置 PostgreSQL | chroot `/opt/chroot-pg`，服务 `chroot-pg`，用户 `postgres` | 否 | 否 |
-| 内置 Nginx | chroot `/opt/chroot-nginx`，服务 `chroot-nginx`，站点 `/var/lib/chroot-nginx/www` | 否 | zip，服务 `jarmaster-nginx`，默认口 `80` |
+| 内置 MySQL | chroot `/data/jarmaster/run/components/mysql`，服务 `chroot-mysql`，用户 `root` | 否 | 否 |
+| 内置 PostgreSQL | chroot `/data/jarmaster/run/components/postgres`，服务 `chroot-pg`，用户 `postgres` | 否 | 否 |
+| 内置 Nginx | chroot `/data/jarmaster/run/components/nginx`，服务 `chroot-nginx`，站点 `/data/jarmaster/run/data/nginx/www` | 否 | zip，服务 `jarmaster-nginx`，默认口 `80` |
 
-Linux chroot 凭据文件（root-only）：Redis `/etc/chroot-redis/credentials`；RabbitMQ `/etc/chroot-rabbitmq/credentials`；MySQL `/etc/chroot-mysql/credentials`；PostgreSQL `/etc/chroot-pg/credentials`。
+Linux 集中安装时，Redis、RabbitMQ、MySQL 和 PostgreSQL 的凭据默认保存在 `run/conf/<组件>/credentials`，仅 root 可读写。
 
 MySQL / PostgreSQL / Nginx 不在最短路径里。linux-amd64 可在左侧 **MySQL** / **PostgreSQL** / **Nginx管理** 安装；解包约 2–5 分钟（库）或按页面提示。命令行：
 
@@ -350,13 +344,14 @@ sudo ./jarmaster-linux-amd64 install nginx
 
 **Windows：** 双击一份**不同路径**的新 exe（已提权）。若本机已注册 `jarmaster` 服务，会停服务、覆盖已注册的那份 exe，再对目标路径执行 `init --windows-auto-init`。双击**正在使用的那份**则不会走覆盖。
 
-**Linux：** 原地升级步骤文档未记载。`init` 可重复执行，但替换二进制的标准做法未写。
+**Linux** 原地升级时，保留完整的 `run/` 及布局记录，停服后在原目录替换程序并执行 `init`。旧布局不会自动迁移。
 
 ## 卸载
 
 在安装目录、提权后：
 
 ```shell
+sudo ./jarmaster-linux-amd64 stop
 sudo ./jarmaster-linux-amd64 uninstall
 ```
 
@@ -368,4 +363,4 @@ jarmaster-windows-amd64.exe uninstall
 
 成功：`Service uninstall successful`。Windows 会先停服务再删注册。
 
-这只注销 JarMaster 自身服务。内置 Redis / RabbitMQ / MySQL / PostgreSQL / Nginx 以及已部署的 Jar 服务如何一并卸掉，文档未记载。
+该命令卸载 JarMaster 及独立备份服务。请先备份，单独卸载部署的应用和中间件。Linux 操作顺序见 [旧安装与全新重装](docs/home-install-linux.md#旧安装与全新重装)。
