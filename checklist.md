@@ -3,9 +3,9 @@
 ## 1. 安装与访问
 
 - [ ] **Windows 初始化：**双击 `jarmaster-windows-amd64.exe`，在 UAC 窗口选择“是”。等待提示“JarMaster 服务已启动”，在浏览器打开 `http://127.0.0.1:18555/`。
-- [ ] **Linux 初始化：**将 `jarmaster-linux-amd64` 或 `jarmaster-linux-arm64` 放入专用目录（建议 `/opt/jarmaster`），执行 `chmod +x ./jarmaster-linux-amd64`，再执行 `sudo ./jarmaster-linux-amd64 init`。命令提示服务已启动后，在浏览器打开 `http://127.0.0.1:18555/`。
-- [ ] Linux 普通用户可通过 sudo 完成初始化；全新 `/home` 专用目录安装按[集中安装文档](docs/home-install-linux.md)验证权限、SELinux 和分区。
-- [ ] `/home` 新安装的组件程序、数据、配置和备份默认跟随程序目录；旧安装和其他位置的新安装维持原路径。
+- [ ] **Linux 初始化**时将对应架构的程序安装到专用目录（例如 `/data/jarmaster`），程序由 root 所有且可执行。进入该目录执行 `sudo ./jarmaster-linux-amd64 init`。命令提示服务已启动后，在浏览器打开 `http://127.0.0.1:18555/`。
+- [ ] Linux 普通用户可通过 sudo 完成初始化。按[集中安装文档](docs/home-install-linux.md)验证权限、SELinux 和分区。
+- [ ] 在 `/data/jarmaster`、`/opt/jarmaster` 或 `/home/jarmaster` 新安装时，组件程序、数据、配置和备份默认跟随程序目录。旧布局升级和显式指定的路径保持不变。
 - [ ] 根目录可用空间低于 200 GiB 时，交互式 Linux 初始化会要求确认。直接运行程序时会提示使用 `init` 注册服务。
 - [ ] 再次执行 Windows 双击或 Linux `sudo ./jarmaster-linux-amd64 init`，服务保持可访问且不会出现重复安装错误。
 - [ ] 能使用初始管理员账号登录，修改密码、退出并重新登录均正常。

@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"jarmaster-go/util/backupjobs"
 	"jarmaster-go/util/backupservice"
+	"jarmaster-go/util/installlayout"
 	"path"
+	"path/filepath"
 	"runtime"
 )
 
@@ -15,7 +17,25 @@ func BackupServices(root, action, engine, source string) error {
 	if engine == "" {
 		engine = "all"
 	}
-	if source == "" && (action == "install" || action == "upgrade") {
+	engines := []string{engine}
+	if engine == "all" {
+		engines = []string{"mysql", "postgres"}
+	}
+	installing := action == "install" || action == "upgrade"
+	// Check both units before starting either one. A previous installation
+	// can leave stopped backup services pointing at its old run directory.
+	// An explicit upgrade can re-register workers after a completed migration.
+	if action == "install" && installlayout.Root() != "" {
+		for _, e := range engines {
+			if !backupjobs.ValidEngine(e) {
+				return fmt.Errorf("invalid engine")
+			}
+			if err := installlayout.CheckService("jarmaster-backup-"+e, filepath.Join(root, "run", "backup-worker"), root); err != nil {
+				return err
+			}
+		}
+	}
+	if source == "" && installing {
 		var err error
 		source, err = embeddedBackupSource(root)
 		if err != nil {
@@ -25,12 +45,8 @@ func BackupServices(root, action, engine, source string) error {
 	if err := backupjobs.Init(); err != nil {
 		return err
 	}
-	engines := []string{engine}
-	if engine == "all" {
-		engines = []string{"mysql", "postgres"}
-	}
 	for _, e := range engines {
-		if action == "install" || action == "upgrade" {
+		if installing {
 			_, workerErr := backupservice.Status("jarmaster-backup-" + e)
 			if errors.Is(workerErr, service.ErrNotInstalled) {
 				if status, err := backupservice.Status("jarmaster"); err == nil && status == service.StatusRunning {

@@ -52,3 +52,40 @@ esac
 		}
 	}
 }
+
+func TestManagedPathsIncludesAllComponentDirectories(t *testing.T) {
+	prefix, paths := managedPaths([]string{"install.sh", "--prefix", "/data/jm/run/components/nginx",
+		"--conf-dir", "/conf", "--www-dir", "/www", "--certs-dir", "/certs",
+		"--service-name", "chroot-nginx", "--log-dir", "/log", "--data-dir", "/data/db",
+		"--credentials-file", "/conf/credentials", "--port", "8080"})
+	if prefix != "/data/jm/run/components/nginx" || strings.Join(paths, ",") != "/conf,/www,/certs,/log,/data/db,/conf/credentials" {
+		t.Fatalf("prefix=%q paths=%v", prefix, paths)
+	}
+}
+
+func TestComponentSELinuxOnDedicatedVolumes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "install-layout.sh")
+	const source = `layout_prepare() {
+  layout_home=0
+  if [[ "$path" == /home/* ]]; then layout_home=1; fi
+  layout_check_paths || return 1
+  [[ "$layout_home" == 1 ]] || return 0
+  layout_selinux_enabled || return 0
+  layout_rule "$PREFIX" usr_t || return 1
+}
+`
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := enableLayoutSELinux(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	want := strings.Replace(source, `  [[ "$layout_home" == 1 ]] || return 0`+"\n", "", 1)
+	if err != nil || string(got) != want {
+		t.Fatalf("unexpected component script: %s %v", got, err)
+	}
+	if err := enableLayoutSELinux(path); err == nil {
+		t.Fatal("unrecognized layout script accepted")
+	}
+}

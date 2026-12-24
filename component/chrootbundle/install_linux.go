@@ -10,6 +10,7 @@ import (
 	"jarmaster-go/util/fileutil"
 	"jarmaster-go/util/installlayout"
 	"jarmaster-go/util/logutil"
+	"jarmaster-go/util/privatefile"
 	"jarmaster-go/util/privilegeutil"
 	"jarmaster-go/util/selinuxtools"
 	"os"
@@ -37,13 +38,12 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 		return fmt.Errorf("安装 %s 需要 root 权限，请以 root 运行 JarMaster", b.Label)
 	}
 	if installlayout.Root() != "" {
-		installArgs := args("")
-		for i, arg := range installArgs {
-			if arg == "--prefix" && i+1 < len(installArgs) {
-				if err := installlayout.CheckService(b.ServiceName, installArgs[i+1]); err != nil {
-					return err
-				}
-			}
+		prefix, paths := managedPaths(args(""))
+		if prefix == "" {
+			return fmt.Errorf("%s 缺少安装目录", b.Label)
+		}
+		if err := installlayout.CheckService(b.ServiceName, prefix, paths...); err != nil {
+			return err
 		}
 	}
 
@@ -69,13 +69,16 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	}
 	if installlayout.Root() != "" {
 		if _, err := os.Stat(filepath.Join(packageDir, "install-layout.sh")); err != nil {
-			return fmt.Errorf("%s 安装包不支持 /home 集中布局，请更新组件安装包后重试", b.Label)
+			return fmt.Errorf("%s 安装包不支持跟随安装目录的集中布局，请更新组件安装包后重试", b.Label)
 		}
 		enabled, err := installlayout.SELinuxEnabled()
 		if err != nil {
 			return err
 		}
 		if enabled {
+			if err := enableLayoutSELinux(filepath.Join(packageDir, "install-layout.sh")); err != nil {
+				return err
+			}
 			path, cleanup, err := selinuxtools.ComponentPath()
 			if err != nil {
 				return err
@@ -100,6 +103,44 @@ func (b Bundle) RunInstall(args func(script string) []string, extraEnv []string,
 	b.saveManifest(packageDir, emit)
 	emit("安装完成，服务 %s 已启动", b.ServiceName)
 	return nil
+}
+
+// All five install.sh adapters emit a script followed by flag/value pairs.
+func managedPaths(args []string) (prefix string, paths []string) {
+	for i := 1; i+1 < len(args); i += 2 {
+		switch args[i] {
+		case "--prefix":
+			prefix = args[i+1]
+		case "--data-dir", "--conf-dir", "--certs-dir", "--www-dir", "--log-dir", "--credentials-file":
+			paths = append(paths, args[i+1])
+		}
+	}
+	return prefix, paths
+}
+
+// The pinned chroot bundles gate layout_prepare's SELinux block on /home.
+// Adapt only the temporary extracted copy, keeping the original rules, checks
+// and layout_apply timing (before initdb or the first service start).
+func enableLayoutSELinux(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("组件布局脚本必须为普通文件: %s", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	const guard = "\n" + `  [[ "$layout_home" == 1 ]] || return 0` + "\n"
+	script := string(raw)
+	if strings.Count(script, guard) != 1 {
+		return fmt.Errorf("无法确认组件安装包的 SELinux 布局检查: %s", path)
+	}
+	// The script is sourced by root. Replace it atomically rather than
+	// writing through a potential archive hard link.
+	return privatefile.Write(path, []byte(strings.Replace(script, guard, "\n", 1)))
 }
 
 func needsLegacySystemd(service string) bool {

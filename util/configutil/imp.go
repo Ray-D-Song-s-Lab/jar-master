@@ -423,8 +423,11 @@ func Init() {
 		customConfig = defaultConfig
 	}
 	if installlayout.Root() != "" {
-		if err := os.Chmod(customConfigPath, 0600); err != nil {
-			panic(fmt.Errorf("保护含凭据的配置文件失败: %w", err))
+		// The release template also contains component credentials.
+		for _, path := range []string{defaultConfigPath, customConfigPath} {
+			if err := os.Chmod(path, 0600); err != nil && !(path == defaultConfigPath && os.IsNotExist(err)) {
+				panic(fmt.Errorf("保护含凭据的配置文件失败: %w", err))
+			}
 		}
 	}
 }

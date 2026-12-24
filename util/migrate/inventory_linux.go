@@ -182,7 +182,7 @@ func trustedSyslogLogDirectory(path string, info syscall.Stat_t, group string) b
 }
 
 func checkHome(target string, empty bool) (string, uint64, error) {
-	if !installlayout.IsHome(target) || !safePath.MatchString(target) || filepath.Clean(target) != target {
+	if !strings.HasPrefix(target, "/home/") || !safePath.MatchString(target) || filepath.Clean(target) != target {
 		return "", 0, fmt.Errorf("目标必须为 /home 下的专用绝对路径: %s", target)
 	}
 	if err := secureDir(filepath.Dir(target)); err != nil {

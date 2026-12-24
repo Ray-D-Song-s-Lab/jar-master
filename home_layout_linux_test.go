@@ -16,17 +16,23 @@ import (
 	"jarmaster-go/util/installlayout"
 )
 
-// Exercise the same persisted home layout through config, status-path helpers
+// Exercise the same persisted installation layout through config, status-path helpers
 // and credentials, without installing services or changing SELinux policy.
-func TestHomeLayoutDefaultsAndExplicitPaths(t *testing.T) {
+func TestLinuxLayoutDefaultsAndExplicitPaths(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("requires root-owned /home fixture")
+		t.Skip("requires root-owned fixture")
 	}
+	for _, parent := range []string{"/home", "/opt"} {
+		t.Run(filepath.Base(parent), func(t *testing.T) { testComponentDefaults(t, parent) })
+	}
+}
+
+func testComponentDefaults(t *testing.T, parent string) {
 	previous, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := os.MkdirTemp("/home", "jarmaster-defaults-test-")
+	root, err := os.MkdirTemp(parent, "jarmaster-defaults-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +97,10 @@ func TestHomeLayoutDefaultsAndExplicitPaths(t *testing.T) {
 	if chrootrabbitmq.CredentialsPathForConf(rabbit.ConfPath) != filepath.Join(root, "run/conf/rabbitmq/credentials") {
 		t.Fatal("rabbitmq credential mismatch")
 	}
-	info, err := os.Stat(filepath.Join(resources, "application-custom.yml"))
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("config mode: %v", err)
+	for _, file := range []string{"application.yml", "application-custom.yml"} {
+		info, err := os.Stat(filepath.Join(resources, file))
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("config mode for %s: %v", file, err)
+		}
 	}
 }

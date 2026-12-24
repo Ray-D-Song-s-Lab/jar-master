@@ -104,6 +104,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if createLayout {
+		if root := installlayout.Root(); root != "" {
+			fmt.Printf("集中存储已启用，组件和数据的默认目录位于 %s 下。\n", filepath.Join(root, "run"))
+		} else {
+			fmt.Fprintln(os.Stderr, "警告：检测到已有服务或非空 run 目录，沿用旧布局，组件可能仍写入系统盘。全新安装请先卸载旧服务并选择空的专用目录。")
+		}
+	}
 	if autoInit {
 		upgraded, upgradeErr := updater.RunInteractiveUpgrade()
 		if upgradeErr != nil {
@@ -179,11 +186,6 @@ func main() {
 	if len(commandArgs) > 0 {
 		action := commandArgs[0]
 		if action == "init" || action == "install" {
-			if installlayout.Root() == "" {
-				if warning := privilegeutil.LinuxInstallDirWarning(); warning != "" {
-					fmt.Fprintln(os.Stderr, warning)
-				}
-			}
 			if pathErr := privilegeutil.ValidateServiceInstallPath(); pathErr != nil {
 				if autoInit {
 					cli.ShowAutoInitResult(false, pathErr.Error())

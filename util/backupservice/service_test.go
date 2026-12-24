@@ -26,6 +26,9 @@ func TestWorkerServicesAreIndependent(t *testing.T) {
 		if !strings.Contains(linuxUnit, "KillMode=control-group") {
 			t.Fatal("orphan tool protection missing")
 		}
+		if !strings.Contains(linuxUnit, "RequiresMountsFor={{.WorkingDirectory|cmd}}") {
+			t.Fatal("worker must wait for the installation volume")
+		}
 	}
 }
 

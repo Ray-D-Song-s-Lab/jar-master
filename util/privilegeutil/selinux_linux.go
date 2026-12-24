@@ -38,7 +38,7 @@ func ValidateServiceInstallPath() error {
 		if label == "" {
 			label = "无法读取"
 		}
-		return fmt.Errorf("SELinux 当前为 Enforcing，无法将位于 %s 的 JarMaster 注册为 systemd 服务（安全标签：%s）。请将程序移动到 /opt/jarmaster 后重试，例如：sudo install -d -m 755 /opt/jarmaster && sudo install -m 755 %s /opt/jarmaster/jarmaster-linux-amd64 && cd /opt/jarmaster && sudo ./jarmaster-linux-amd64 init", exe, label, exe)
+		return fmt.Errorf("SELinux 当前为 Enforcing，旧布局中的程序 %s 位于受限路径（安全标签：%s）。请检查原安装位置和标签，全新安装请使用 root 管理的空目录", exe, label)
 	}
 	return nil
 }

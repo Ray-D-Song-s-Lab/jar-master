@@ -73,10 +73,10 @@ func (p *inventory) addNativeServices() error {
 			return err
 		}
 		file := &p.Files[len(p.Files)-1]
-		if !bytes.Equal(file.Before, native.LinuxUnit(legacyRoot, item.ID, *item.Active, false)) {
+		if !bytes.Equal(file.Before, native.LinuxUnit(legacyRoot, item.ID, *item.Active, "")) {
 			return fmt.Errorf("独立二进制服务定义已被修改，拒绝自动迁移: %s", file.Path)
 		}
-		file.After = native.LinuxUnit(p.Target, item.ID, *item.Active, true)
+		file.After = native.LinuxUnit(p.Target, item.ID, *item.Active, "/home")
 	}
 	p.NativeServices = len(services) > 0
 	return nil

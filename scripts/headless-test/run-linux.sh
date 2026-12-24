@@ -12,7 +12,7 @@ KEEP=false
 JARMaster_BIN="${JARMaster_BIN:-$ROOT/build/jarmaster-linux-amd64}"
 
 usage() {
-  echo "usage: $0 [--platform ubuntu|centos7|alma9] [--binary PATH] [--layout legacy|home|migration] [--keep]" >&2
+  echo "usage: $0 [--platform ubuntu|centos7|alma9] [--binary PATH] [--layout legacy|home|data|migration] [--keep]" >&2
   exit 2
 }
 
@@ -26,7 +26,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
 done
-[[ "$LAYOUT" == legacy || "$LAYOUT" == home || "$LAYOUT" == migration ]] || usage
+[[ "$LAYOUT" == legacy || "$LAYOUT" == home || "$LAYOUT" == data || "$LAYOUT" == migration ]] || usage
 
 if [[ ! "$JARMaster_BIN" = /* ]]; then
   JARMaster_BIN="$ROOT/$JARMaster_BIN"
@@ -70,7 +70,7 @@ RABBITMQ_LOG="/var/log/chroot-rabbitmq-test-$TEST_ID"
 REDIS_CREDENTIALS=/etc/chroot-redis/credentials
 MYSQL_CREDENTIALS=/etc/chroot-mysql/credentials
 PG_CREDENTIALS=/etc/chroot-pg/credentials
-set_home_paths() {
+set_layout_paths() {
   INSTALL_DIR="$1"
   JAR_DIR="$INSTALL_DIR/run/projects/hello"
   REDIS_PREFIX="$INSTALL_DIR/run/components/redis"
@@ -96,7 +96,10 @@ set_home_paths() {
   PG_CREDENTIALS="$INSTALL_DIR/run/conf/postgres/credentials"
 }
 if [[ "$LAYOUT" == home ]]; then
-  set_home_paths "/home/jarmaster-headless-$TEST_ID"
+  set_layout_paths "/home/jarmaster-headless-$TEST_ID"
+elif [[ "$LAYOUT" == data ]]; then
+  set_layout_paths "/data/jarmaster-headless-$TEST_ID"
+  [[ ! -e "$INSTALL_DIR" && ! -L "$INSTALL_DIR" ]] || { echo "Refusing to replace $INSTALL_DIR" >&2; exit 1; }
 elif [[ "$LAYOUT" == migration ]]; then
   require_command rsync
   [[ "$(findmnt -n -o TARGET -T /home)" == /home ]] || { echo 'Migration requires a dedicated /home filesystem' >&2; exit 1; }
@@ -127,7 +130,7 @@ elif [[ "$LAYOUT" == migration ]]; then
     [[ ! -e "$path" && ! -L "$path" ]] || { echo "Refusing to replace existing path: $path" >&2; exit 1; }
   done
 fi
-# A home install must exercise empty options, not merely custom explicit paths.
+# New installations exercise empty options so all defaults come from the layout.
 request_path() { if [[ "$LAYOUT" == legacy ]]; then printf '%s' "$1"; fi; }
 ADMIN_PASSWORD='abcd@1234'
 API_BASE='http://127.0.0.1:18555/api'
@@ -229,7 +232,16 @@ fi
 echo "==> prepare jarmaster ($TEST_ID on $PLATFORM)"
 mkdir -p "$INSTALL_DIR"
 install -m 0755 "$JARMaster_BIN" "$INSTALL_DIR/jarmaster"
+# Legacy and migration cases start with an unmarked pre-upgrade run tree.
+if [[ "$LAYOUT" == legacy || "$LAYOUT" == migration ]]; then
+  mkdir -p "$INSTALL_DIR/run/database"
+fi
 (cd "$INSTALL_DIR" && ./jarmaster init)
+if [[ "$LAYOUT" == home || "$LAYOUT" == data ]]; then
+  jq -e --arg dir "$INSTALL_DIR" '.version == 1 and .root == $dir' "$INSTALL_DIR/run/install-layout.json" >/dev/null
+else
+  [[ ! -e "$INSTALL_DIR/run/install-layout.json" ]]
+fi
 wait_http "http://127.0.0.1:18555/"
 
 run_step() {
@@ -883,7 +895,7 @@ if [[ "$LAYOUT" == migration ]]; then
   "$JARMaster_BIN" migrate status | grep -F committed
   [[ ! -e /opt/jarmaster ]]
   systemctl is-active --quiet jarmaster
-  set_home_paths "$MIGRATION_TARGET"
+  set_layout_paths "$MIGRATION_TARGET"
   (cd "$INSTALL_DIR" && ./jarmaster backup-service upgrade all)
   REDIS_CLI=(chroot "$REDIS_PREFIX/rootfs" /usr/bin/redis-cli -h 127.0.0.1 -p "$REDIS_PORT")
   wait_http "http://127.0.0.1:$NGINX_PORT/jarmaster-health"

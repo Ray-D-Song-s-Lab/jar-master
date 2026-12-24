@@ -117,7 +117,11 @@ func extractEmbeddedDir(efs fs.FS, srcRoot, dstRoot string, preserveCustomYml, c
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(targetPath, data, 0644); err != nil {
+		mode := os.FileMode(0644)
+		if (relPath == "application.yml" || relPath == "application-custom.yml") && installlayout.Root() != "" {
+			mode = 0600
+		}
+		if err := os.WriteFile(targetPath, data, mode); err != nil {
 			logutil.Error("Failed to extract %s: %v", targetPath, err)
 			if writeErr == nil {
 				writeErr = err

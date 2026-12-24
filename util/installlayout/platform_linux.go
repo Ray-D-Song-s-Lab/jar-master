@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -16,8 +17,8 @@ import (
 )
 
 func validateRoot(root string) error {
-	if !regexp.MustCompile(`^/home/[a-zA-Z0-9_./-]+$`).MatchString(root) || filepath.Clean(root) != root {
-		return fmt.Errorf("专用安装路径只能包含 ASCII 字母、数字、点、下划线与连字符: %s", root)
+	if !validRootPath(root) {
+		return fmt.Errorf("请使用专用绝对目录（仅限 ASCII 字母、数字、点、下划线与连字符），不能直接安装到系统目录: %s", root)
 	}
 	for path := root; ; path = filepath.Dir(path) {
 		info, err := os.Lstat(path)
@@ -25,8 +26,8 @@ func validateRoot(root string) error {
 			return err
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != 0 || info.Mode().Perm()&0022 != 0 || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("专用安装目录及父目录必须由 root 管理且不可被其他用户改写: %s；建议使用 /home/jarmaster，不会自动修改个人家目录权限", path)
+		if !ok || !info.IsDir() || stat.Uid != 0 || info.Mode().Perm()&0022 != 0 {
+			return fmt.Errorf("专用安装目录及父目录必须由 root 管理且不可被其他用户改写: %s；不会自动放宽目录权限", path)
 		}
 		if path == "/" {
 			break
@@ -56,17 +57,17 @@ func output(name string, args ...string) (string, error) {
 	return result, nil
 }
 
-func CheckService(name, root string) error {
-	_, err := serviceInstalled(name, root)
+func CheckService(name, root string, paths ...string) error {
+	_, err := serviceInstalled(name, root, paths...)
 	return err
 }
 
-func serviceInstalled(name, root string) (bool, error) {
+func serviceInstalled(name, root string, paths ...string) (bool, error) {
 	props, err := ServiceProperties(name)
 	if err != nil {
 		return false, err
 	}
-	if err := checkServiceProperties(name, root, props); err != nil {
+	if err := checkServiceProperties(name, root, props, paths...); err != nil {
 		return false, err
 	}
 	return props["LoadState"] != "not-found", nil
@@ -107,7 +108,7 @@ func parseServiceProperties(data string) map[string]string {
 	return props
 }
 
-func checkServiceProperties(name, root string, props map[string]string) error {
+func checkServiceProperties(name, root string, props map[string]string, paths ...string) error {
 	if props["LoadState"] == "not-found" {
 		return nil
 	}
@@ -117,11 +118,24 @@ func checkServiceProperties(name, root string, props map[string]string) error {
 	// systemctl's serialized command includes path= before argv[]. Match the
 	// executable, not an argument which might happen to contain the new root.
 	executable := regexp.MustCompile(`(?:^|[ {;])path=([^ ;}]+)`).FindStringSubmatch(props["ExecStart"])
-	if len(executable) != 2 || !strings.HasPrefix(executable[1], root+"/") {
+	if len(executable) != 2 || !strings.HasPrefix(executable[1], root+"/") || (name == "jarmaster" && filepath.Dir(executable[1]) != root) {
 		return fmt.Errorf("同名服务 %s 已安装在其他位置，拒绝接管: %s", name, props["ExecStart"])
 	}
-	if protect := props["ProtectHome"]; protect != "" && protect != "no" && protect != "false" {
-		return fmt.Errorf("服务 %s 的 ProtectHome=%s 阻止 /home 安装，请检查该服务的 systemd 配置", name, protect)
+	if work := props["WorkingDirectory"]; name == "jarmaster" && work != "" && filepath.Clean(work) != root {
+		return fmt.Errorf("服务 %s 的工作目录 %s 与安装目录 %s 不一致", name, work, root)
+	}
+	for _, path := range append(paths, root) {
+		if err := checkServicePath(name, filepath.Clean(path), props); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkServicePath(name, root string, props map[string]string) error {
+	home := strings.HasPrefix(root, "/home/") || strings.HasPrefix(root, "/root/") || strings.HasPrefix(root, "/run/user/")
+	if protect := props["ProtectHome"]; home && protect != "" && protect != "no" && protect != "false" {
+		return fmt.Errorf("服务 %s 的 ProtectHome=%s 限制安装目录 %s，请检查该服务的 systemd 配置", name, protect, root)
 	}
 	for _, key := range []string{"InaccessiblePaths", "ReadOnlyPaths"} {
 		for _, path := range strings.Fields(props[key]) {
@@ -171,6 +185,22 @@ func selinuxEnabled() (bool, error) {
 // SELinuxEnabled is also used by the offline migration preflight.
 func SELinuxEnabled() (bool, error) { return selinuxEnabled() }
 
+// MountPoint returns the actual containing mount for systemd assertions.
+// RequiresMountsFor handles ordering. The root filesystem needs no assertion.
+func MountPoint(root string) (string, error) {
+	target, err := output("findmnt", "--noheadings", "--output", "TARGET", "--target", root)
+	if err != nil {
+		return "", err
+	}
+	if target == "/" {
+		return "", nil
+	}
+	if !filepath.IsAbs(target) || (target != root && !strings.HasPrefix(root, target+"/")) {
+		return "", fmt.Errorf("无法确认 %s 的挂载点: %s", root, target)
+	}
+	return target, nil
+}
+
 // Prepare is used for explicit installation, never for a periodic task.
 func Prepare(root string, reportSpace bool) error {
 	if err := validateRoot(root); err != nil {
@@ -184,7 +214,7 @@ func Prepare(root string, reportSpace bool) error {
 	if err != nil {
 		return err
 	}
-	if !strings.HasPrefix(exe, root+"/") {
+	if filepath.Dir(exe) != root {
 		return fmt.Errorf("程序不在安装根目录内: %s", exe)
 	}
 	if err := validateOwnedFile(exe, false); err != nil {
@@ -212,7 +242,7 @@ func Prepare(root string, reportSpace bool) error {
 		fmt.Printf("安装目录 %s；分区 %s (%s)，可用 %.2f GiB\n", root, fields[0], fields[1], float64(space.Bavail)*float64(space.Bsize)/(1<<30))
 		var rootStat, targetStat syscall.Stat_t
 		if syscall.Stat("/", &rootStat) == nil && syscall.Stat(root, &targetStat) == nil && rootStat.Dev == targetStat.Dev {
-			fmt.Println("提示：安装目录与 / 位于同一分区，使用 /home 不会增加可用容量。")
+			fmt.Println("提示：安装目录与 / 位于同一分区，组件数据将占用根分区空间。")
 		}
 	}
 	enabled, err := selinuxEnabled()
@@ -222,19 +252,16 @@ func Prepare(root string, reportSpace bool) error {
 	if err := selinuxtools.Check(); err != nil {
 		return err
 	}
-	for path := filepath.Dir(root); path != "/home" && path != "/"; path = filepath.Dir(path) {
+	for path := filepath.Dir(root); path != "/"; path = filepath.Dir(path) {
 		context, err := output("ls", "-Zd", path)
 		if err != nil {
 			return err
 		}
 		if strings.Contains(context, ":user_home_dir_t:") || strings.Contains(context, ":user_home_t:") {
-			return fmt.Errorf("父目录仍为个人家目录 SELinux 标签: %s；请使用 /home/jarmaster 等专用目录，不会修改个人家目录标签", path)
+			return fmt.Errorf("父目录仍为个人家目录 SELinux 标签: %s；请使用专用安装目录，不会修改个人家目录标签", path)
 		}
 	}
-	if err := ensureRule(regexp.QuoteMeta(root)+"(/.*)?", "usr_t"); err != nil {
-		return err
-	}
-	if err := ensureRule(regexp.QuoteMeta(exe), "bin_t"); err != nil {
+	if err := ensureInstallRules(root, exe); err != nil {
 		return err
 	}
 	for _, path := range []string{root, exe} {
@@ -243,6 +270,21 @@ func Prepare(root string, reportSpace bool) error {
 		}
 	}
 	return nil
+}
+
+func ensureInstallRules(root, exe string) error {
+	// Only label the directory itself and managed content. An installation
+	// directly on /data must not change the policy for unrelated siblings.
+	base := regexp.QuoteMeta(root)
+	// Older installs already have a recursive rule. Adding another one now
+	// would take precedence over their more specific component labels.
+	legacy := base + "(/.*)?"
+	for _, pattern := range []string{base, base + "/run(/.*)?"} {
+		if err := ensureRule(pattern, "usr_t", legacy); err != nil {
+			return err
+		}
+	}
+	return ensureRule(regexp.QuoteMeta(exe), "bin_t")
 }
 
 func checkMount(fs, options string) error {
@@ -265,20 +307,25 @@ func EnsureSELinuxRule(pattern, label string) error {
 	return ensureRule(pattern, label)
 }
 
-func ensureRule(pattern, label string) error {
+func ensureRule(pattern, label string, covering ...string) error {
 	current, err := output("semanage", "fcontext", "-l", "-C")
 	if err != nil {
 		return err
 	}
+	found := false
 	for _, line := range strings.Split(current, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 1 && fields[0] == pattern {
+		if len(fields) > 1 && (fields[0] == pattern || slices.Contains(covering, fields[0])) {
 			parts := strings.Split(fields[len(fields)-1], ":")
 			if len(parts) >= 3 && parts[2] == label {
-				return nil
+				found = true
+				continue
 			}
 			return fmt.Errorf("SELinux 本地规则冲突，不会覆盖: %s", line)
 		}
+	}
+	if found {
+		return nil
 	}
 	_, err = output("semanage", "fcontext", "-a", "-t", label, pattern)
 	return err

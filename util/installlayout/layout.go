@@ -1,4 +1,4 @@
-// Package installlayout records the opt-in layout of new Linux home installs.
+// Package installlayout records the installation-relative layout of new Linux installs.
 package installlayout
 
 import (
@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
-	"strings"
 	"sync"
 )
 
@@ -20,7 +20,7 @@ type Record struct {
 
 func decodeRecord(data []byte, root string) (Record, error) {
 	var record Record
-	if err := json.Unmarshal(data, &record); err != nil || record.Version != 1 || record.Root != root || !IsHome(root) {
+	if err := json.Unmarshal(data, &record); err != nil || record.Version != 1 || record.Root != root || !validRootPath(root) {
 		return Record{}, fmt.Errorf("安装布局记录无效或目录已移动: %s；不支持自动迁移", filepath.Join(root, Marker))
 	}
 	return record, nil
@@ -70,8 +70,19 @@ func Path(fallback string, parts ...string) string {
 	return fallback
 }
 
-func IsHome(root string) bool {
-	return strings.HasPrefix(filepath.Clean(root), "/home/")
+var safePath = regexp.MustCompile(`^/[a-zA-Z0-9_./-]+$`)
+
+// Dedicated mount points such as /data are valid. Never manage a system
+// directory itself (in particular, "/" would make run/ the system /run).
+func validRootPath(root string) bool {
+	switch root {
+	case "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64",
+		"/media", "/mnt", "/opt", "/proc", "/root", "/run", "/sbin", "/srv",
+		"/sys", "/tmp", "/usr", "/usr/bin", "/usr/local", "/usr/local/bin",
+		"/var", "/var/lib", "/var/log", "/var/tmp":
+		return false
+	}
+	return safePath.MatchString(root) && filepath.Clean(root) == root
 }
 
 // Initialize must run before resource/config initialization, which creates
@@ -89,19 +100,24 @@ func Initialize(root string, create bool) error {
 	if err != nil {
 		return err
 	}
+	if root == "/" && create {
+		return fmt.Errorf("不能直接安装在 /，请选择专用安装目录")
+	}
 	marker := filepath.Join(root, Marker)
-	data, err := os.ReadFile(marker)
+	runDir := filepath.Dir(marker)
+	_, err = os.Lstat(marker)
 	if err == nil {
-		if _, err := decodeRecord(data, root); err != nil {
-			return err
-		}
-		if err := validateRoot(root); err != nil {
-			return err
-		}
-		if err := validateRoot(filepath.Dir(marker)); err != nil {
+		if err := validateRoot(runDir); err != nil {
 			return err
 		}
 		if err := validateOwnedFile(marker, true); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(marker)
+		if err != nil {
+			return err
+		}
+		if _, err := decodeRecord(data, root); err != nil {
 			return err
 		}
 		setRoot(root)
@@ -110,8 +126,16 @@ func Initialize(root string, create bool) error {
 	if !os.IsNotExist(err) {
 		return err
 	}
-	if !create || !IsHome(root) {
+	if !create {
 		return nil
+	}
+	run, err := os.Lstat(runDir)
+	if err == nil {
+		if !run.IsDir() {
+			return fmt.Errorf("运行目录必须为真实目录，不能是符号链接: %s", runDir)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	if existing, err := existingInstallation(root); err != nil {
 		return err
@@ -121,12 +145,10 @@ func Initialize(root string, create bool) error {
 	if err := validateRoot(root); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Dir(marker)); err == nil {
-		if err := validateRoot(filepath.Dir(marker)); err != nil {
+	if run != nil {
+		if err := validateRoot(runDir); err != nil {
 			return err
 		}
-	} else if !os.IsNotExist(err) {
-		return err
 	}
 	if installed, err := serviceInstalled("jarmaster", root); err != nil {
 		return err
@@ -137,13 +159,13 @@ func Initialize(root string, create bool) error {
 	if err := Prepare(root, false); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(marker), 0755); err != nil {
+	if err := os.MkdirAll(runDir, 0755); err != nil {
 		return err
 	}
-	if err := Relabel(filepath.Dir(marker), false); err != nil {
+	if err := Relabel(runDir, false); err != nil {
 		return err
 	}
-	data, _ = json.Marshal(Record{Version: 1, Root: root})
+	data, _ := json.Marshal(Record{Version: 1, Root: root})
 	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err

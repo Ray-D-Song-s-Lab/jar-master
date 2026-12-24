@@ -20,6 +20,7 @@ func Config(root, engine, executable string) *service.Config {
 const linuxUnit = `[Unit]
 Description={{.Description}}
 After=network.target local-fs.target
+RequiresMountsFor={{.WorkingDirectory|cmd}}
 
 [Service]
 Type=simple

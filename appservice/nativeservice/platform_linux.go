@@ -202,14 +202,14 @@ func (c *linuxController) status(id string) (Status, error) {
 }
 
 // LinuxUnit is also used by migration to verify and regenerate a managed unit.
-func LinuxUnit(root, id string, launch db.Launch, mountedHome bool) []byte {
+func LinuxUnit(root, id string, launch db.Launch, mountPoint string) []byte {
 	data := DataDir(root, id)
 	executable := versionPath(root, id, launch.Version)
 	var out strings.Builder
 	out.WriteString(unitMarker(id))
 	out.WriteString("[Unit]\nDescription=JarMaster binary service " + id + "\nAfter=network.target\n")
-	if mountedHome {
-		out.WriteString("AssertPathIsMountPoint=/home\n")
+	if mountPoint != "" {
+		fmt.Fprintf(&out, "AssertPathIsMountPoint=%s\n", unitPathValue(mountPoint))
 	}
 	fmt.Fprintf(&out, "RequiresMountsFor=%s %s\n\n", unitQuote(data), unitQuote(executable))
 	out.WriteString("[Service]\nType=simple\n")
@@ -248,14 +248,6 @@ func environmentFile(env map[string]string) []byte {
 		fmt.Fprintf(&result, "%s=\"%s\"\n", key, escape.Replace(env[key]))
 	}
 	return []byte(result.String())
-}
-
-func mountedHome(root string) bool {
-	if !installlayout.IsHome(root) {
-		return false
-	}
-	var home, main unix.Stat_t
-	return unix.Stat("/home", &home) == nil && unix.Stat("/", &main) == nil && home.Dev != main.Dev
 }
 
 func accountName(id string) string { return "jm-native-" + id }
@@ -364,7 +356,11 @@ func (c *linuxController) apply(id string, launch db.Launch) error {
 	if err := installlayout.Relabel(environmentPath(c.root, id), false); err != nil {
 		return err
 	}
-	if err := atomicFile(unitPath(id), LinuxUnit(c.root, id, launch, mountedHome(c.root)), 0644); err != nil {
+	mountPoint, err := installlayout.MountPoint(c.root)
+	if err != nil {
+		return err
+	}
+	if err := atomicFile(unitPath(id), LinuxUnit(c.root, id, launch, mountPoint), 0644); err != nil {
 		return err
 	}
 	if err := installlayout.Relabel(unitPath(id), false); err != nil {
